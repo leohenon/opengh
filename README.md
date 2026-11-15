@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark-jetbrains.png" />
-    <img src="docs/assets/logo-light-jetbrains.png" alt="opengh" width="360" />
+    <img src="docs/assets/logo-light-jetbrains.png" alt="opengh" width="280" />
   </picture>
 </p>
 

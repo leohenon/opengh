@@ -21,7 +21,12 @@
     "smoke": "bun scripts/smoke.ts",
     "npm:pack": "bun scripts/npm.ts",
     "brew:formula": "bun scripts/homebrew.ts",
-    "release": "bun scripts/release.ts"
+    "release": "bun scripts/release.ts",
+    "site:build": "bun site/build.ts",
+    "site:dev": "OPENGH_SITE_URL=http://localhost:4321/ bun run site:build && bun site/serve.ts",
+    "site:check": "tsc -p site/tsconfig.json && tsc -p site/demo/tsconfig.json && bun run site:build && bun site/check.ts",
+    "site:test": "bun test site/demo/browser.test.js site/docs-search.test.js",
+    "site:browser-check": "bun site/browser-check.ts"
   },
   "dependencies": {
     "@opentui/core": "0.6.6",

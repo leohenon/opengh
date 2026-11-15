@@ -1,0 +1,94 @@
+# yamllint disable rule:line-length
+name: Site
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "docs/**"
+      - "README.md"
+      - "src/**"
+      # Keep this list aligned with those links when adding new source files.
+      - "skills/opengh/SKILL.md"
+      - ".agents/skills/github-api/SKILL.md"
+      - "package.json"
+      - "tsconfig.json"
+      - "bun.lock"
+      - "bunfig.toml"
+      - "patches/**"
+      - "test/setup.ts"
+      - ".github/workflows/site.yml"
+  pull_request:
+    branches: [main]
+    # Keep this allowlist in sync with push.paths.
+    paths:
+      - "site/**"
+      - "docs/**"
+      - "README.md"
+      - "src/**"
+      - "skills/opengh/SKILL.md"
+      - ".agents/skills/github-api/SKILL.md"
+      - "package.json"
+      - "tsconfig.json"
+      - "bun.lock"
+      - "bunfig.toml"
+      - "patches/**"
+      - "test/setup.ts"
+      - ".github/workflows/site.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - id: pages
+        if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - run: bun run site:check
+        env:
+          OPENGH_SITE_URL: ${{ steps.pages.outputs.base_url || 'https://example.test/project/' }}
+      - run: bun run site:test
+      - name: Browser checks
+        if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/playwright"
+          (cd "$RUNNER_TEMP/playwright" && bun add --exact playwright@1.64.1)
+          OPENGH_PLAYWRIGHT_PATH="$RUNNER_TEMP/playwright/node_modules/playwright/index.mjs" bun run site:browser-check
+      - if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site/dist
+
+  deploy:
+    name: Deploy
+    needs: build
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

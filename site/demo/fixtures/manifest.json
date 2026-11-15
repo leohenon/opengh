@@ -1,0 +1,495 @@
+{
+  "schemaVersion": 1,
+  "capturedAt": "2026-11-11T21:14:11.865Z",
+  "repository": "https://github.com/anomalyco/opentui",
+  "apiOrigin": "https://api.github.com",
+  "authentication": "None. HTTPS GET only; no credentials, cookies, gh, tokens, or remote writes.",
+  "pinned": {
+    "defaultBranch": "main",
+    "defaultBranchSha": "fe1a1bbf4904420b2470970271953876bc5ff997",
+    "commits": [
+      "8e96ae7c30d5de5a608e24cac2cbb9b0cea10dca",
+      "f91f4c932c384af56caf66f317ffddd00b24b0bb",
+      "6182d870bb390c2183c6e5e424b6da7c3dffa340"
+    ],
+    "pulls": [
+      {
+        "number": 209,
+        "baseSha": "63d6b70d348e27bd4b9c7131e88130ef8ff23d76",
+        "headSha": "0b6b1e6893e09223cc27d5cf528b84f59691577e"
+      },
+      {
+        "number": 2011,
+        "baseSha": "462025a848d0d5e9c5ed43186bf7a2624dff4d66",
+        "headSha": "6182d870bb390c2183c6e5e424b6da7c3dffa340"
+      }
+    ],
+    "issues": [3, 11],
+    "readme": {
+      "path": "README.md",
+      "blobSha": "de5a13a2101d808b04925610ae09302f4abb2bd2"
+    },
+    "license": {
+      "path": "LICENSE",
+      "blobSha": "3cd7ff6e31124b3077894c19747e4b4751a08968"
+    },
+    "workflowRun": {
+      "id": 43206459230,
+      "attempt": 1
+    }
+  },
+  "limits": {
+    "pagesPerRoute": 1,
+    "perPage": 20,
+    "maxRequests": 40,
+    "maxResponseBytes": 1000000,
+    "maxFixtureBytes": 2000000
+  },
+  "routeKeySchema": "API pathname without query, fixed source query only. github.json preserves parsed public responses.",
+  "selection": "PRs #209 (React testing, requested) and #2011 (one-file documentation change); actual issues #3 and #11; first two commits of PR #209 and first commit of PR #2011, each with complete detail. No synthetic list routes. Other linked resources are not fetched.",
+  "trimming": "Raw GitHub JSON unmodified. Commit diff display selects one complete small file patch per commit (commitDiffs); no hunk lines shortened or invented. Collections capture one page; Actions runs expose one selected record, jobs must fit a complete page.",
+  "truncatedCollections": [
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/actions/runs",
+      "nextPage": "https://api.github.com/repositories/1023522611/actions/runs?per_page=20&page=2"
+    }
+  ],
+  "patchOmissions": [],
+  "consistency": "Sequential capture, not an atomic GitHub transaction. README/LICENSE and selected commit details are SHA-pinned. PRs, comments, reviews and timelines reflect their individual fetch times and may change on refresh.",
+  "sources": [
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui",
+      "url": "https://api.github.com/repos/anomalyco/opentui",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:01.015Z",
+      "bytes": 6256,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"1c987e0cbe42fe0c6877ff34bb5b95cd98be2f96d9a25b5b214d3959199fafe5\"",
+      "lastModified": "Wed, 11 Nov 2026 21:06:55 GMT"
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/git/ref/heads/main",
+      "url": "https://api.github.com/repos/anomalyco/opentui/git/ref/heads/main",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:01.220Z",
+      "bytes": 332,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"1b3bc36bcd5db2779d6c0ca008b1acbcff623adb58319a719c4d1c7b12d93483\"",
+      "lastModified": "Wed, 11 Nov 2026 21:06:55 GMT"
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/pulls/209",
+      "url": "https://api.github.com/repos/anomalyco/opentui/pulls/209",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:01.559Z",
+      "bytes": 19503,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "\"6e9f380ff5c3cc29d23d4088706569dae6d20cb3d6c4348cc08215d9759de9df\"",
+      "lastModified": "Tue, 03 Nov 2026 09:43:30 GMT"
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/issues/209",
+      "url": "https://api.github.com/repos/anomalyco/opentui/issues/209",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:01.855Z",
+      "bytes": 3610,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"867dbf4a3402db01204bd401e664b8aa70bc861e5f518911dd2a396b833b7ae2\"",
+      "lastModified": "Tue, 03 Nov 2026 09:43:30 GMT"
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/pulls/209/files",
+      "url": "https://api.github.com/repos/anomalyco/opentui/pulls/209/files?per_page=20&page=1",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:02.190Z",
+      "bytes": 11050,
+      "items": 5,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"74f18780eeb389baf729a69cc32e78eb3bed1f2246ad6b65df168111ce24991b\"",
+      "lastModified": "Tue, 03 Nov 2026 09:43:30 GMT"
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/pulls/209/commits",
+      "url": "https://api.github.com/repos/anomalyco/opentui/pulls/209/commits?per_page=20&page=1",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:02.979Z",
+      "bytes": 16294,
+      "items": 5,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"ab3a16de71f8b3f8e9820f865d5121b55783d94a6c4d49a4d2273e51c6b4eea0\"",
+      "lastModified": "Tue, 03 Nov 2026 09:43:30 GMT"
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/pulls/209/reviews",
+      "url": "https://api.github.com/repos/anomalyco/opentui/pulls/209/reviews?per_page=20&page=1",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:03.485Z",
+      "bytes": 3863,
+      "items": 1,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"8e1c07a7865c564f545934d51c543ef11ac8cabba38c2d8a41bf3bba54084c9f\"",
+      "lastModified": null
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/pulls/209/comments",
+      "url": "https://api.github.com/repos/anomalyco/opentui/pulls/209/comments?per_page=20&page=1",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:03.912Z",
+      "bytes": 9864,
+      "items": 3,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"959c6614f49fc242476a41d8d33ab4c0490810c53ee5f1bb8549f20261577938\"",
+      "lastModified": null
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/issues/209/comments",
+      "url": "https://api.github.com/repos/anomalyco/opentui/issues/209/comments?per_page=20&page=1",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:04.277Z",
+      "bytes": 5370,
+      "items": 3,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"41fd02bc859c373365894566ec66d2b93cd61814a05fdd7628f550c17e863fdf\"",
+      "lastModified": null
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/issues/209/timeline",
+      "url": "https://api.github.com/repos/anomalyco/opentui/issues/209/timeline?per_page=20&page=1",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:04.929Z",
+      "bytes": 38027,
+      "items": 18,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"bbaf11cf4adaffed107bc12c6277a3bb5634a9e688b7db4cc757a81516fe195e\"",
+      "lastModified": null
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/pulls/2011",
+      "url": "https://api.github.com/repos/anomalyco/opentui/pulls/2011",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:05.470Z",
+      "bytes": 17758,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "\"46c91b2a8bef01c860a2f6999f2284a3fa17fdc2435f46e78e38d7016a84eb3b\"",
+      "lastModified": "Wed, 11 Nov 2026 02:52:52 GMT"
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/issues/2011",
+      "url": "https://api.github.com/repos/anomalyco/opentui/issues/2011",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:05.854Z",
+      "bytes": 3477,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"30c35fdc0718a45e780d72a10d2e0e992fe5bf5c052490263e56fdf12ed1c160\"",
+      "lastModified": "Wed, 11 Nov 2026 02:52:54 GMT"
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/pulls/2011/files",
+      "url": "https://api.github.com/repos/anomalyco/opentui/pulls/2011/files?per_page=20&page=1",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:06.401Z",
+      "bytes": 1043,
+      "items": 1,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"c1a35db08a14054298e156ea9b8dfff92783590db6ce41cdee14815f7b0e3022\"",
+      "lastModified": "Wed, 11 Nov 2026 02:52:52 GMT"
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/pulls/2011/commits",
+      "url": "https://api.github.com/repos/anomalyco/opentui/pulls/2011/commits?per_page=20&page=1",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:07.149Z",
+      "bytes": 3160,
+      "items": 1,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"66051462552c3fff71c72a8c0f84522f96252e160d7c51babb3741e5753cd0fa\"",
+      "lastModified": "Wed, 11 Nov 2026 02:52:52 GMT"
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/pulls/2011/reviews",
+      "url": "https://api.github.com/repos/anomalyco/opentui/pulls/2011/reviews?per_page=20&page=1",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:07.462Z",
+      "bytes": 2,
+      "items": 0,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "\"74d1db57f0fec3481bb6b4d9bcdc020d656635ec6c53ee589d27a8831cbbe280\"",
+      "lastModified": null
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/pulls/2011/comments",
+      "url": "https://api.github.com/repos/anomalyco/opentui/pulls/2011/comments?per_page=20&page=1",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:07.685Z",
+      "bytes": 2,
+      "items": 0,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "\"74d1db57f0fec3481bb6b4d9bcdc020d656635ec6c53ee589d27a8831cbbe280\"",
+      "lastModified": null
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/issues/2011/comments",
+      "url": "https://api.github.com/repos/anomalyco/opentui/issues/2011/comments?per_page=20&page=1",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:07.920Z",
+      "bytes": 2,
+      "items": 0,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "\"74d1db57f0fec3481bb6b4d9bcdc020d656635ec6c53ee589d27a8831cbbe280\"",
+      "lastModified": null
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/issues/2011/timeline",
+      "url": "https://api.github.com/repos/anomalyco/opentui/issues/2011/timeline?per_page=20&page=1",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:08.347Z",
+      "bytes": 9622,
+      "items": 5,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"a7aae2d6562df9a41e4acc54cac6139aaa507497dab5f0f3786eb4839c674b79\"",
+      "lastModified": null
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/issues/3",
+      "url": "https://api.github.com/repos/anomalyco/opentui/issues/3",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:08.629Z",
+      "bytes": 3796,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"2669a97a63990ecb98a1849b7eb63a08ed01a271dbdbd4554f491e157bfc5a7d\"",
+      "lastModified": "Tue, 10 Nov 2026 13:03:20 GMT"
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/issues/3/comments",
+      "url": "https://api.github.com/repos/anomalyco/opentui/issues/3/comments?per_page=20&page=1",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:08.915Z",
+      "bytes": 5016,
+      "items": 3,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"ba5f7602b9b41da1b130bdeed751e7fc4a0abe007c500d0d8d1f077839979c11\"",
+      "lastModified": null
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/issues/3/timeline",
+      "url": "https://api.github.com/repos/anomalyco/opentui/issues/3/timeline?per_page=20&page=1",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:09.407Z",
+      "bytes": 48766,
+      "items": 13,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"ca9dd20815419c73247148a9b76667eecc773db0dde09dd43d5f4b04e3ded27c\"",
+      "lastModified": null
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/issues/11",
+      "url": "https://api.github.com/repos/anomalyco/opentui/issues/11",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:09.698Z",
+      "bytes": 10181,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"08f6599269c89f835cac2493f6f301245e5c25bb60130eba6087c5fe54e3d391\"",
+      "lastModified": "Tue, 27 Oct 2026 20:03:22 GMT"
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/issues/11/comments",
+      "url": "https://api.github.com/repos/anomalyco/opentui/issues/11/comments?per_page=20&page=1",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:09.975Z",
+      "bytes": 5117,
+      "items": 3,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"9e8244235184d8090676af42ec61d1665ff5634ff1ef2f7475336e2b00030ae0\"",
+      "lastModified": null
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/issues/11/timeline",
+      "url": "https://api.github.com/repos/anomalyco/opentui/issues/11/timeline?per_page=20&page=1",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:10.489Z",
+      "bytes": 31098,
+      "items": 10,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"b62914b81d695fb322fe9513f53b6360b12973f122fd0eacb4c3ea50eb48a223\"",
+      "lastModified": null
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/commits/8e96ae7c30d5de5a608e24cac2cbb9b0cea10dca",
+      "url": "https://api.github.com/repos/anomalyco/opentui/commits/8e96ae7c30d5de5a608e24cac2cbb9b0cea10dca?per_page=20&page=1",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:10.815Z",
+      "bytes": 13850,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"f815c0ee608fbecc3a865af25bd8668b7892e2668578ec5378ecb570f6a6e9b2\"",
+      "lastModified": "Thu, 09 Oct 2025 16:01:23 GMT"
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/commits/f91f4c932c384af56caf66f317ffddd00b24b0bb",
+      "url": "https://api.github.com/repos/anomalyco/opentui/commits/f91f4c932c384af56caf66f317ffddd00b24b0bb?per_page=20&page=1",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:11.134Z",
+      "bytes": 19504,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"b0a3d08166073e3de5daa9206d441c65241d9e64c7816749822e91b692c3b366\"",
+      "lastModified": "Thu, 09 Oct 2025 16:27:38 GMT"
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/commits/6182d870bb390c2183c6e5e424b6da7c3dffa340",
+      "url": "https://api.github.com/repos/anomalyco/opentui/commits/6182d870bb390c2183c6e5e424b6da7c3dffa340?per_page=20&page=1",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:11.421Z",
+      "bytes": 4258,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"1c0cd8b22c781b5f243f3bcebbd922ddc7ae54cfe895fe5644dc9209d801b7b9\"",
+      "lastModified": "Wed, 11 Nov 2026 02:45:05 GMT"
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/readme",
+      "url": "https://api.github.com/repos/anomalyco/opentui/readme?ref=fe1a1bbf4904420b2470970271953876bc5ff997",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:11.644Z",
+      "bytes": 6025,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"de5a13a2101d808b04925610ae09302f4abb2bd2\"",
+      "lastModified": "Wed, 11 Nov 2026 20:46:05 GMT"
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/contents/LICENSE",
+      "url": "https://api.github.com/repos/anomalyco/opentui/contents/LICENSE?ref=fe1a1bbf4904420b2470970271953876bc5ff997",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-11T21:14:11.865Z",
+      "bytes": 2395,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "\"3cd7ff6e31124b3077894c19747e4b4751a08968\"",
+      "lastModified": "Wed, 11 Nov 2026 20:46:05 GMT"
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/actions/runs",
+      "url": "https://api.github.com/repos/anomalyco/opentui/actions/runs?per_page=20&page=1",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-12T11:20:13.869Z",
+      "bytes": 281492,
+      "truncated": true,
+      "nextPage": "https://api.github.com/repositories/1023522611/actions/runs?per_page=20&page=2",
+      "etag": "W/\"4ecf66e7dce65327c53c07faace857597cb39e271925ecb9294068bdc6c793e5\"",
+      "lastModified": null
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/actions/runs/43206459230",
+      "url": "https://api.github.com/repos/anomalyco/opentui/actions/runs/43206459230",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-12T11:20:14.185Z",
+      "bytes": 13446,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"fbf43a28a6be786ba45cb6faf55a3e1e05c8342852d33d70ec4e069cb60e893a\"",
+      "lastModified": null
+    },
+    {
+      "file": "github.json",
+      "key": "/repos/anomalyco/opentui/actions/runs/43206459230/attempts/1/jobs",
+      "url": "https://api.github.com/repos/anomalyco/opentui/actions/runs/43206459230/attempts/1/jobs?per_page=20&page=1",
+      "accept": "application/vnd.github+json",
+      "capturedAt": "2026-11-12T11:20:14.663Z",
+      "bytes": 9111,
+      "truncated": false,
+      "nextPage": null,
+      "etag": "W/\"3b9d1ec550202186bec1e0d5943bc0d050f075184ad515e59d4d16fbeac1791b\"",
+      "lastModified": null
+    }
+  ],
+  "commitDiffs": [
+    {
+      "sha": "8e96ae7c30d5de5a608e24cac2cbb9b0cea10dca",
+      "filename": "packages/react/src/reconciler/reconciler.ts",
+      "capturedFiles": 3,
+      "displayedFiles": 1,
+      "sourceKey": "/repos/anomalyco/opentui/commits/8e96ae7c30d5de5a608e24cac2cbb9b0cea10dca",
+      "sourceField": "files[].patch",
+      "maxPatchBytes": 8000,
+      "selection": "First supported text file with captured patch <=8000 bytes. The website shows this one-file subset, not the full commit diff; hunk lines unmodified."
+    },
+    {
+      "sha": "f91f4c932c384af56caf66f317ffddd00b24b0bb",
+      "filename": "packages/core/src/testing/test-renderer.ts",
+      "capturedFiles": 5,
+      "displayedFiles": 1,
+      "sourceKey": "/repos/anomalyco/opentui/commits/f91f4c932c384af56caf66f317ffddd00b24b0bb",
+      "sourceField": "files[].patch",
+      "maxPatchBytes": 8000,
+      "selection": "First supported text file with captured patch <=8000 bytes. The website shows this one-file subset, not the full commit diff; hunk lines unmodified."
+    },
+    {
+      "sha": "6182d870bb390c2183c6e5e424b6da7c3dffa340",
+      "filename": "packages/core/README.md",
+      "capturedFiles": 1,
+      "displayedFiles": 1,
+      "sourceKey": "/repos/anomalyco/opentui/commits/6182d870bb390c2183c6e5e424b6da7c3dffa340",
+      "sourceField": "files[].patch",
+      "maxPatchBytes": 8000,
+      "selection": "First supported text file with captured patch <=8000 bytes. The website shows this one-file subset, not the full commit diff; hunk lines unmodified."
+    }
+  ],
+  "actionsSelection": "One workflow run from captured first page, shown as captured (completed); all attempt jobs/steps captured. Only selected run exposed; displayed total_count=1 is selection size, not live total."
+}

@@ -1,0 +1,7 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "include": ["detail-frames.tsx", "../../src/ui/parsers/assets.d.ts"]
+}
