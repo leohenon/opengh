@@ -37,7 +37,8 @@ export function CommandDialog(props: {
   let cancelled = false
   let disposed = false
   let scroll: ScrollBoxRenderable | undefined
-  const running = () => phase() === "Running" || phase() === "Cancelling"
+  const canCancel = () => phase() === "Running"
+  const running = () => canCancel() || phase() === "Cancelling"
   const requestClose = () => {
     if (!running()) props.onClose()
   }
@@ -62,7 +63,7 @@ export function CommandDialog(props: {
     if (!disposed) setOutput(outputBuffer.append(chunk))
   }
   const cancel = () => {
-    if (!running()) return
+    if (!canCancel()) return
     cancelled = true
     abort.abort()
     setPhase("Cancelling")
@@ -209,7 +210,7 @@ export function CommandDialog(props: {
             <Show
               when={phase() === "Preview"}
               fallback={
-                <Action id="command-cancel" disabled={phase() === "Cancelling"} onActivate={cancel}>
+                <Action id="command-cancel" disabled={!canCancel()} onActivate={cancel}>
                   Cancel
                 </Action>
               }

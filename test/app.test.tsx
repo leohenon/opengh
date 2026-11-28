@@ -1796,7 +1796,15 @@ describe("opengh TUI", () => {
     setCanSwitchBranch(false)
     await clickControl(view, "branch-dropdown")
     expect(view.captureCharFrame()).not.toContain("Switch branch")
+    view.mockInput.pressTab()
+    await view.flush()
+    expect(view.captureCharFrame()).not.toContain("Switch branch")
+
     setCanSwitchBranch(true)
+    view.mockInput.pressTab()
+    await view.flush()
+    expect(view.captureCharFrame()).toContain("Switch branch")
+    await view.mockMouse.click(0, 0)
     await clickControl(view, "branch-dropdown")
     await clickControl(view, "picker-row-0") // The current branch closes without changing or reloading it.
     expect(branch()).toBe("")

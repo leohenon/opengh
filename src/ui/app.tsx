@@ -2068,7 +2068,7 @@ function AppContent(props: AppProps) {
     selectOverviewDocument(available[(current + delta + available.length) % available.length]!.id)
   }
   const openRepositoryPicker = () => {
-    if (overlay() !== undefined || !props.onSwitchRepository) return
+    if (overlay() !== undefined || !props.onSwitchRepository) return false
     setOverlay("switch-repo")
     void props.onRefreshRecentRepositories?.().catch(() => {})
   }
@@ -2219,7 +2219,8 @@ function AppContent(props: AppProps) {
     props.onWorkFindChange && workFindKind() ? [{ label: "Find…", run: openWorkFind }] : []
   const workFindDisabled = () => operations().refresh.status === "loading" || operations().branch.status === "loading"
   const openBranchPicker = () => {
-    if (overlay() !== undefined || page() !== "commits" || activeCommitSha() || diffTarget() || props.canSwitchBranch === false) return
+    if (overlay() !== undefined || page() !== "commits" || activeCommitSha() || diffTarget()) return false
+    if (props.canSwitchBranch === false) return
     const branches = data().branches
     if (branches.status === "error" && branches.phase === "load") props.onRetryResource?.({ kind: "branches" })
     if (branches.value) setOverlay("branch-picker")
@@ -2292,7 +2293,7 @@ function AppContent(props: AppProps) {
     if (id) for (const key of [`resource:run:${id}:resource`, `resource:run:${id}:jobs`, `pagination:run:${id}`]) shownFailures.delete(key)
   }
   const cloneRepository = () => {
-    if (!canClone()) return
+    if (!canClone()) return false
     const repository = data().repo.nameWithOwner
     openCommand({
       title: `Clone ${repository}`,
@@ -2759,11 +2760,7 @@ function AppContent(props: AppProps) {
         if (!canToggleTabBar()) return false
         props.onToggleTabBar?.()
       },
-      "global.switchRepository": () => {
-        if (!props.onSwitchRepository) return false
-        setOverlay("switch-repo")
-        void props.onRefreshRecentRepositories?.().catch(() => {})
-      },
+      "global.switchRepository": openRepositoryPicker,
       "navigation.back": () => {
         if (clearWorkFind() !== false) return
         if (!canGoBack()) return false
@@ -2872,21 +2869,8 @@ function AppContent(props: AppProps) {
         if (diffTarget() || !(activeIssueNumber() || activePullNumber() || activeCommitSha()) || !activeMenuItems().length) return false
         setOverlay("issue-references")
       },
-      "command.clone": () => {
-        if (page() !== "overview" || !canClone()) return false
-        const repository = data().repo.nameWithOwner
-        openCommand({
-          title: `Clone ${repository}`,
-          destination: cloneDestination(repository.split("/")[1]!, props.cwd!),
-          command: (destination) => cloneCommand(repository, destination, props.cwd!),
-        })
-      },
-      "commits.chooseBranch": () => {
-        if (page() !== "commits" || activeCommitSha() || diffTarget()) return false
-        const branches = data().branches
-        if (branches.status === "error" && branches.phase === "load") props.onRetryResource?.({ kind: "branches" })
-        if (branches.value) setOverlay("branch-picker")
-      },
+      "command.clone": () => (page() === "overview" ? cloneRepository() : false),
+      "commits.chooseBranch": openBranchPicker,
       "work.find": openWorkFind,
       "work.create": createNew,
       "work.toggleState": () => {

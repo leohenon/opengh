@@ -62,6 +62,7 @@ test("command overlay isolates destination input and retains logs; Ctrl+C cancel
   let cancel: (() => void) | undefined
   let complete!: (result: CommandResult) => void
   let calls = 0
+  let cancellations = 0
   const view = await testRender(
     () => {
       // Mirrors Root's earlier listener and its command cancellation coordination.
@@ -92,7 +93,7 @@ test("command overlay isolates destination input and retains logs; Ctrl+C cancel
             output("stdout\nstderr\rprogress\n")
             return {
               cancel: () => {
-                complete({ exitCode: 143, cancelled: true })
+                cancellations++
               },
               result: new Promise((done) => {
                 complete = done
@@ -167,7 +168,15 @@ test("command overlay isolates destination input and retains logs; Ctrl+C cancel
     expect(quit).toBe(0)
     view.mockInput.pressKey("c", { ctrl: true })
     await view.flush()
+    expect(view.captureCharFrame()).toContain("Cancelling")
+    view.mockInput.pressKey("c", { ctrl: true })
+    await view.mockMouse.click(0, 0)
+    await view.flush()
+    expect(cancellations).toBe(1)
     expect(quit).toBe(0)
+    expect(view.captureCharFrame()).toContain("Cancelling")
+    complete({ exitCode: 143, cancelled: true })
+    await view.flush()
     expect(view.captureCharFrame()).toContain("Cancelled (exit 143)")
     expect(view.captureCharFrame()).toContain("stderr")
     expect(view.renderer.root.findDescendantById("command-copy")).toBeUndefined()
@@ -189,6 +198,9 @@ test("command overlay isolates destination input and retains logs; Ctrl+C cancel
     await clickControl(view, "command-confirm")
     expect(calls).toBe(2)
     await clickControl(view, "command-cancel")
+    expect(view.captureCharFrame()).toContain("Cancelling")
+    complete({ exitCode: 143, cancelled: true })
+    await view.flush()
     expect(view.captureCharFrame()).toContain("Cancelled (exit 143)")
     expect(quit).toBe(0)
     await view.mockMouse.click(0, 0)

@@ -1625,7 +1625,6 @@ export function DiffScreen(props: {
               ])
             }}
             onSelect={revealFile}
-            onActivate={revealFile}
           >
             {(file) => (
               <box flexGrow={1} flexBasis={0} minWidth={0}>
