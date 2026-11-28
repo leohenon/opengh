@@ -49,6 +49,27 @@ async function settle(view: Awaited<ReturnType<typeof testRender>>) {
   }
 }
 
+test("switching through plain text creates fresh Markdown block state for identical content", async () => {
+  const [plain, setPlain] = createSignal(false)
+  const view = await testRender(() => <MarkdownSample content="Same words" plainText={plain()} />, { width: 40, height: 8 })
+  const markdown = () => view.renderer.root.getChildren().find((child) => child instanceof MarkdownRenderable)
+  try {
+    await settle(view)
+    const previous = markdown()!.renderNode
+    expect(previous).toBeDefined()
+    setPlain(true)
+    await settle(view)
+    expect(markdown()).toBeUndefined()
+    expect(view.captureCharFrame()).toContain("Same words")
+    setPlain(false)
+    await settle(view)
+    expect(markdown()!.renderNode).not.toBe(previous)
+    expect(view.captureCharFrame()).toContain("Same words")
+  } finally {
+    view.renderer.destroy()
+  }
+})
+
 test("rejected Markdown uses bounded plain text and recovers in rich and minimal modes", async () => {
   const [content, setContent] = createSignal("# Initial\n\n```text\nstale code\n```")
   let resolveAnchor: MarkdownAnchorResolver | undefined

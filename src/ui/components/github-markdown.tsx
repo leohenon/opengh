@@ -82,6 +82,7 @@ export function GitHubMarkdown(props: {
     }
   })
   const content = () => prepared().content
+  const markdownContent = createMemo(() => (prepared().markdown ? content() : undefined))
   let markdown: MarkdownRenderable | undefined
   let plain: TextRenderable | undefined
   const codeNodes = (node: Renderable | undefined = markdown): CodeRenderable[] =>
@@ -177,7 +178,7 @@ export function GitHubMarkdown(props: {
     borderColor: colors.border,
   }))
   const renderNode = createMemo<MarkdownOptions["renderNode"]>(() => {
-    content()
+    markdownContent()
     targets = new Map<string, MarkdownRenderedAnchor>()
     prose = new Set<CodeRenderable>()
     const anchorTargets = targets

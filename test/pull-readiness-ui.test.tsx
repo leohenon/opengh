@@ -1,12 +1,15 @@
 import { expect, test } from "bun:test"
+import type { ScrollBoxRenderable } from "@opentui/core"
+import { TestRecorder } from "@opentui/core/testing"
 import { testRender } from "@opentui/solid"
 import { createSignal } from "solid-js"
 import type { PullCheck, PullContext, PullRequestDetail } from "../src/models"
 import { PullReadinessPanel } from "../src/ui/components/pull-context-panel"
 import type { PullDetailState } from "../src/repository-state"
 import { App } from "../src/ui/app"
-import { githubDataFixture, repositoryOperationsFixture } from "./fixtures/github-data"
+import { githubDataFixture, issueCommentsFixture, repositoryOperationsFixture } from "./fixtures/github-data"
 import { clickControl } from "./fixtures/mouse"
+import { waitForText } from "./fixtures/wait"
 
 const checks: PullCheck[] = [
   { id: "pass-1", name: "Passing one", state: "success", url: "https://example.com/check/1" },
@@ -260,6 +263,61 @@ test("read-only PR actions toggle checks in sync with mouse disclosure and reset
       expect(view.captureCharFrame()).toContain("▾ Fewer checks")
     }
   } finally {
+    view.renderer.destroy()
+  }
+})
+
+test("settling merge readiness keeps scrolled comment text visible on every frame", async () => {
+  const initial = pullDetail()
+  const resolved = context([])
+  const body = Array.from({ length: 40 }, (_, i) => `Comment paragraph **${i}**.`).join("\n\n")
+  const comments = { items: [{ ...issueCommentsFixture[0]!, body }], page: 1, hasMore: false }
+  const [detail, setDetail] = createSignal<PullDetailState>({
+    ...initial,
+    resource: { status: "ready", value: { ...initial.resource.value!, commentCount: 1 } },
+    comments: { status: "ready", value: comments },
+    context: {
+      status: "ready",
+      value: { ...resolved, readiness: { ...resolved.readiness, mergeable: "UNKNOWN", mergeablePending: true } },
+    },
+  })
+  const view = await testRender(
+    () => (
+      <App
+        data={githubDataFixture}
+        operations={repositoryOperationsFixture}
+        pullDetail={detail()}
+        initialNavigation={{ detail: { kind: "pull", number: initial.number } }}
+      />
+    ),
+    { width: 120, height: 40 },
+  )
+  const recorder = new TestRecorder(view.renderer)
+  const paragraphs = (frame: string) => frame.match(/Comment paragraph \d+\./g) ?? []
+  try {
+    await waitForText(view, "Comment paragraph 0.")
+    const scroll = view.renderer.root.findDescendantById("pull-detail-scroll") as ScrollBoxRenderable
+    scroll.scrollTo(35)
+    await view.flush()
+    const top = scroll.scrollTop
+    const visible = paragraphs(view.captureCharFrame())
+    expect(top).toBeGreaterThan(0)
+    expect(visible.length).toBeGreaterThan(1)
+
+    recorder.rec()
+    setDetail((current) => ({ ...current, context: { status: "ready", value: resolved } }))
+    await view.renderOnce()
+    await view.flush()
+    recorder.stop()
+    expect(recorder.recordedFrames.length).toBeGreaterThan(0)
+    for (const { frame } of recorder.recordedFrames) expect(paragraphs(frame)).toEqual(visible)
+    expect(scroll.scrollTop).toBe(top)
+
+    const edited = { ...comments, items: [{ ...comments.items[0]!, body: body.replaceAll("Comment paragraph", "Edited paragraph") }] }
+    setDetail((current) => ({ ...current, comments: { status: "ready", value: edited } }))
+    await waitForText(view, visible[0]!.replace("Comment", "Edited"))
+  } finally {
+    recorder.stop()
     view.renderer.destroy()
   }
 })
