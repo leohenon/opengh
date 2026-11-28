@@ -1851,6 +1851,7 @@ describe("opengh TUI", () => {
       iconStyle: "unicode",
     })
     let saves = 0
+    const firstSave = Promise.withResolvers<void>()
     const view = await testRender(
       () => (
         <App
@@ -1858,7 +1859,7 @@ describe("opengh TUI", () => {
           operations={repositoryOperationsFixture}
           config={config()}
           onConfigChange={async (next) => {
-            saves++
+            if (++saves === 1) await firstSave.promise
             setConfig(next)
           }}
         />
@@ -1917,10 +1918,17 @@ describe("opengh TUI", () => {
     await view.flush()
     expect(view.captureCharFrame()).toContain("Usability")
     expect(view.captureCharFrame()).toContain("Show vertical scrollbars")
+    const footer = () => view.captureCharFrame().trimEnd().split("\n").at(-1)
+    const hints = footer()
+    expect(hints).toContain("change")
     view.mockInput.pressArrow("right")
-    await Bun.sleep(0)
     await view.flush()
     expect(saves).toBe(1)
+    expect(config().showScrollbars).toBe(false)
+    expect(footer()).toBe(hints)
+    firstSave.resolve()
+    await Bun.sleep(0)
+    await view.flush()
     expect(config()).toEqual({
       showScrollbars: true,
       theme: "github",

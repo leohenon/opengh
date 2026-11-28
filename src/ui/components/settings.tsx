@@ -90,15 +90,13 @@ export function Settings(props: {
   const split = () => dimensions().width >= 110
   createEffect(() =>
     props.onHintChange?.(
-      busy()
-        ? "Updating settings…"
-        : screen() === "themes"
-          ? keys.hints(["picker.accept", "confirm"], ["dialog.close", "back"])
-          : keys.hints(
-              ["navigation.activate", selected() === "theme" ? "open" : "change"],
-              ["dialog.close", "close"],
-              ["search.start", "search"],
-            ),
+      screen() === "themes"
+        ? keys.hints(["picker.accept", "confirm"], ["dialog.close", "back"])
+        : keys.hints(
+            ["navigation.activate", selected() === "theme" ? "open" : "change"],
+            ["dialog.close", "close"],
+            ["search.start", "search"],
+          ),
     ),
   )
   onCleanup(() => props.onHintChange?.(undefined))
