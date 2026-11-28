@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import type { ScrollBoxRenderable } from "@opentui/core"
+import { CodeRenderable, type Renderable, type ScrollBoxRenderable } from "@opentui/core"
 import { TestRecorder } from "@opentui/core/testing"
 import { testRender } from "@opentui/solid"
 import { createSignal } from "solid-js"
@@ -298,6 +298,10 @@ test("settling merge readiness keeps scrolled comment text visible on every fram
     await waitForText(view, "Comment paragraph 0.")
     const scroll = view.renderer.root.findDescendantById("pull-detail-scroll") as ScrollBoxRenderable
     scroll.scrollTo(35)
+    await view.renderOnce()
+    const highlights = (node: Renderable): Promise<void>[] =>
+      node instanceof CodeRenderable ? [node.highlightingDone] : node.getChildren().flatMap(highlights)
+    await Promise.all(highlights(scroll))
     await view.flush()
     const top = scroll.scrollTop
     const visible = paragraphs(view.captureCharFrame())
