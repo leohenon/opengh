@@ -580,7 +580,8 @@ function AppContent(props: AppProps) {
     canChangeDraft(true) ||
     canChangeDraft(false) ||
     canOfferReview() ||
-    canToggleChecks()
+    canToggleChecks() ||
+    (!diffTarget() && replyThreads().length > 0)
   const openIssueAction = (kind: IssueActionKind) => {
     const number = activePullNumber() ?? activeIssueNumber()
     const parent = activePullNumber() ? "pull" : undefined
@@ -869,8 +870,14 @@ function AppContent(props: AppProps) {
       const value = resourceForDiff(target).value
       if (value?.kind !== "patch" || value.headSha !== detail.context.value.readiness.headSha) return []
     }
-    return detail.context.value.threads.filter((thread) => thread.canReply)
+    return detail.context.value.threads.filter((thread) => thread.canReply && thread.comments.length)
   })
+  const openReplyPicker = () => {
+    const count = replyThreads().length
+    if (!count || inlineDraftFocused()[page()]) return false
+    setReplyPickerHeight(6 + Math.min(6, count) * REPLY_PICKER_ROW_HEIGHT)
+    setOverlay("reply-picker")
+  }
   const replyKey = (number: number, threadId: string) => `${data().repo.id}:${number}:${threadId}`
   const replyLabel = (thread: PullReviewThread) => {
     const line = thread.line ?? thread.originalLine
@@ -2858,12 +2865,7 @@ function AppContent(props: AppProps) {
           else props.onRefresh?.()
         }
       },
-      "pull.reply": () => {
-        const count = replyThreads().length
-        if (!count || inlineDraftFocused()[page()]) return false
-        setReplyPickerHeight(6 + Math.min(6, count) * REPLY_PICKER_ROW_HEIGHT)
-        setOverlay("reply-picker")
-      },
+      "pull.reply": openReplyPicker,
       "issue.comment": () => {
         if (diffTarget() || !canComment()) return false
         openComment()
@@ -3397,7 +3399,7 @@ function AppContent(props: AppProps) {
                                       if (context) saveInlineDraft(context, body)
                                     }}
                                     threads={threadsForDiff(target)}
-                                    onReply={target.kind === "pull" && props.onPostReviewReply ? openReply : undefined}
+                                    onReply={diffTarget() === target && replyThreads().length ? openReply : undefined}
                                     reply={owner === "pulls" && diffTarget() === target ? replyEditor() : undefined}
                                     replies={owner === "pulls" && diffTarget() === target ? replyEditors() : undefined}
                                     repositoryUrl={data().repo.url}
@@ -3561,6 +3563,7 @@ function AppContent(props: AppProps) {
                                 }
                               : undefined
                           }
+                          onReply={replyThreads().length ? openReplyPicker : undefined}
                           onOpenGitHub={
                             props.onOpenInBrowser
                               ? () => {

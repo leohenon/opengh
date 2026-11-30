@@ -27,11 +27,13 @@ export function IssueActionsMenu(props: {
   draftAction?: "draft" | "ready"
   onChangeDraft?(draft: boolean): void
   onReview?(): void
+  onReply?(): void
   checks?: { expanded: boolean; onToggle(): void }
   onOpenGitHub?(): void
   onClose(): void
 }) {
   const { colors } = useTheme()
+  const keys = useKeybindings()
   const [selected, setSelected] = createSignal(0)
   const items = createMemo(() => {
     const actions: { kind: Exclude<IssueActionKind, "comment">; label: string }[] =
@@ -43,7 +45,7 @@ export function IssueActionsMenu(props: {
         : [{ kind: "reopen", label: `Reopen ${props.parent === "pull" ? "PR" : "issue"}…` }]
     actions.push({ kind: "assignees", label: "Edit assignees…" })
     const visible: {
-      kind: Exclude<IssueActionKind, "comment"> | "merge" | "github" | "review" | "draft" | "ready" | "checks"
+      kind: Exclude<IssueActionKind, "comment"> | "merge" | "github" | "review" | "reply" | "draft" | "ready" | "checks"
       label: string
       disabled?: boolean
     }[] = actions.filter((item) => !(props.parent === "pull" && item.kind === "duplicate") && props.permissions?.[item.kind])
@@ -57,7 +59,11 @@ export function IssueActionsMenu(props: {
     if (props.parent === "pull" && props.checks)
       visible.push({ kind: "checks", label: props.checks.expanded ? "Show fewer checks" : "Show all checks" })
     if (props.parent === "pull") {
-      const order = ["review", "merge", "assignees", "draft", "ready", "close", "reopen", "checks", "github"]
+      if (props.onReply) {
+        const shortcut = keys.key("pull.reply")
+        visible.push({ kind: "reply", label: `Reply to review thread…${shortcut ? `  (${shortcut})` : ""}` })
+      }
+      const order = ["review", "reply", "merge", "assignees", "draft", "ready", "close", "reopen", "checks", "github"]
       visible.sort((left, right) => order.indexOf(left.kind) - order.indexOf(right.kind))
     }
     return visible
@@ -84,6 +90,7 @@ export function IssueActionsMenu(props: {
     setSelected(index)
     if (item.kind === "merge") props.onMerge?.()
     else if (item.kind === "review") props.onReview?.()
+    else if (item.kind === "reply") props.onReply?.()
     else if (item.kind === "checks") props.checks?.onToggle()
     else if (item.kind === "github") props.onOpenGitHub?.()
     else if (item.kind === "draft" || item.kind === "ready") props.onChangeDraft?.(item.kind === "draft")
@@ -95,6 +102,7 @@ export function IssueActionsMenu(props: {
       "navigation.up": () => move(-1),
       "navigation.down": () => move(1),
       "navigation.activate": () => activate(),
+      "pull.reply": () => props.onReply?.(),
     },
     { priority: 100, modal: true },
   )
