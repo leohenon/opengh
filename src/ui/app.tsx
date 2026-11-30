@@ -687,7 +687,10 @@ function AppContent(props: AppProps) {
     ]),
   )
   createEffect(on(checksIdentity, () => setChecksExpanded(false)))
-  const canToggleChecks = () => Boolean(activePullNumber() && (pullDetail().context.value?.readiness.checks.length ?? 0) > 5)
+  const canToggleChecks = () =>
+    Boolean(
+      activePullNumber() && pullDetail().resource.value?.state === "open" && (pullDetail().context.value?.readiness.checks.length ?? 0) > 5,
+    )
   const canActOnPull = (kind: IssueActionKind) => {
     const number = activePullNumber()
     const pull = pullDetail().resource.value

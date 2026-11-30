@@ -267,6 +267,36 @@ test("read-only PR actions toggle checks in sync with mouse disclosure and reset
   }
 })
 
+test.each(["closed", "merged"])("%s PR actions omit the checks toggle but keep Edit assignees", async (status) => {
+  const detail = pullDetail()
+  const pull = detail.resource.value!
+  detail.resource = {
+    status: "ready",
+    value: { ...pull, state: "closed", merged: status === "merged", permissions: { ...pull.permissions!, assignees: true } },
+  }
+  const view = await testRender(
+    () => (
+      <App
+        data={githubDataFixture}
+        operations={repositoryOperationsFixture}
+        initialNavigation={{ detail: { kind: "pull", number: detail.number } }}
+        pullDetail={detail}
+        onSubmitIssueAction={async () => ({})}
+      />
+    ),
+    { width: 120, height: 60 },
+  )
+  try {
+    await view.flush()
+    view.mockInput.pressKey("a")
+    await view.flush()
+    expect(view.renderer.root.findDescendantById("issue-menu-assignees")).toBeDefined()
+    expect(view.renderer.root.findDescendantById("issue-menu-checks")).toBeUndefined()
+  } finally {
+    view.renderer.destroy()
+  }
+})
+
 test("settling merge readiness keeps scrolled comment text visible on every frame", async () => {
   const initial = pullDetail()
   const resolved = context([])
