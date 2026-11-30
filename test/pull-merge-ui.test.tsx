@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import { testRender } from "@opentui/solid"
 import type { TextareaRenderable } from "@opentui/core"
 import { createSignal } from "solid-js"
@@ -19,6 +19,8 @@ test("merge UI hides unauthorized actions, explains blockers, confirms methods a
   const calls: Array<[number, PullMergeMethod, string, PullMergeMessage | undefined]> = []
   let defaultLoads = 0
   const pending = Promise.withResolvers<PullRequestDetail>()
+  const defaultDescription =
+    "GitHub default description for the squash commit. This intentionally long sentence wraps onto another row without inserting a newline."
   const pull = (): PullRequestDetail => ({
     ...summary,
     state: merged() ? "closed" : "open",
@@ -76,7 +78,7 @@ test("merge UI hides unauthorized actions, explains blockers, confirms methods a
         onOpenInBrowser={async () => {}}
         onLoadPullMergeMessage={async (_number, sha) => {
           defaultLoads++
-          return { headSha: sha, headline: "GitHub default title", body: "GitHub default description" }
+          return { headSha: sha, headline: "GitHub default title", body: defaultDescription }
         }}
         onMergePull={async (number, method, sha, message) => {
           calls.push([number, method, sha, message])
@@ -124,14 +126,28 @@ test("merge UI hides unauthorized actions, explains blockers, confirms methods a
     expect(view.captureCharFrame()).toContain("GitHub default title")
     expect(view.captureCharFrame()).toContain("GitHub default description")
     const bodyEditor = view.renderer.root.findDescendantById("merge-message-body") as TextareaRenderable
-    expect(bodyEditor.width).toBe(82)
-    expect(bodyEditor.height).toBeGreaterThanOrEqual(15)
+    expect(bodyEditor.width).toBe(95)
+    expect(bodyEditor.height).toBeGreaterThanOrEqual(18)
     view.resize(58, 20)
     await settle()
     expect(bodyEditor.width).toBe(52)
     expect(view.captureCharFrame()).toContain("Continue")
     view.resize(110, 34)
     await settle()
+    const focused = () => view.renderer.currentFocusedRenderable?.id
+    expect(focused()).toBe("merge-message-headline")
+    view.mockInput.pressArrow("down")
+    await settle()
+    expect(focused()).toBe("merge-message-body")
+    bodyEditor.gotoBufferEnd()
+    await settle()
+    expect(bodyEditor.visualCursor.visualRow).toBe(1)
+    view.mockInput.pressArrow("up")
+    await settle()
+    expect([focused(), bodyEditor.visualCursor.visualRow]).toEqual(["merge-message-body", 0])
+    view.mockInput.pressArrow("up")
+    await settle()
+    expect(focused()).toBe("merge-message-headline")
     view.mockInput.pressKey("a", { ctrl: true })
     view.mockInput.pressKey("k", { ctrl: true })
     await settle()
@@ -149,8 +165,11 @@ test("merge UI hides unauthorized actions, explains blockers, confirms methods a
     const headlineEditor = view.renderer.root.findDescendantById("merge-message-headline") as TextareaRenderable
     await clickControl(view, "merge-message-continue")
     expect(view.captureCharFrame()).toContain("Custom squash title")
-    expect(view.captureCharFrame()).toContain("Second line")
-    expect(view.captureCharFrame()).toContain(`Squash and merge PR #${summary.number}?`)
+    expect(view.captureCharFrame()).not.toContain("Second line")
+    expect(view.captureCharFrame()).not.toContain("Custom description")
+    expect(view.captureCharFrame()).not.toContain("Head commit:")
+    expect(view.captureCharFrame()).not.toContain("Continue")
+    expect(view.captureCharFrame()).toContain("Confirm merge")
     expect(calls).toEqual([])
     setHead("b".repeat(40))
     await settle()
@@ -193,11 +212,50 @@ test("merge UI hides unauthorized actions, explains blockers, confirms methods a
     view.mockInput.pressKey("z", { ctrl: true })
     await settle()
     expect(view.captureCharFrame()).toContain("GitHub default title")
+
+    const externalTitle =
+      "Edited squash title with a deliberately long ending to verify that narrow terminals keep the complete title visible"
+    const externalBody = [defaultDescription, "", ...Array.from({ length: 40 }, (_, i) => `Review detail ${i + 1}`), "[END]"].join("\n")
+    const editedBody = view.renderer.root.findDescendantById("merge-message-body") as TextareaRenderable
+    const previous = process.env.VISUAL
+    const suspend = spyOn(view.renderer, "suspend").mockResolvedValue(undefined)
+    const resume = spyOn(view.renderer, "resume").mockResolvedValue(undefined)
+    try {
+      process.env.VISUAL = "exit 1; #"
+      view.mockInput.pressKey("g", { ctrl: true })
+      for (let i = 0; i < 40 && !view.captureCharFrame().includes("Draft kept unchanged."); i++) await settle()
+      expect(view.captureCharFrame()).toContain("Draft kept unchanged.")
+      expect(editedBody.plainText).toBe(defaultDescription)
+      process.env.VISUAL = `printf '%s' '<!-- opengh: title -->\n${externalTitle}\n\n<!-- opengh: description -->\n${externalBody}' >`
+      view.mockInput.pressKey("g", { ctrl: true })
+      for (let i = 0; i < 40 && editedBody.plainText !== externalBody; i++) await settle()
+      expect(editedBody.plainText).toBe(externalBody)
+      expect(editedBody.focused).toBe(true)
+      expect(suspend).toHaveBeenCalledTimes(2)
+      expect(resume).toHaveBeenCalledTimes(2)
+    } finally {
+      suspend.mockRestore()
+      resume.mockRestore()
+      if (previous === undefined) delete process.env.VISUAL
+      else process.env.VISUAL = previous
+    }
     await clickControl(view, "merge-message-continue")
+    view.resize(58, 20)
+    await settle()
+    const { x, y, width, height } = view.renderer.root.findDescendantById("merge-squash-confirm-title")!
+    expect(height).toBeGreaterThan(1)
+    const frame = view.captureCharFrame()
+    const wrappedTitle = frame
+      .split("\n")
+      .slice(y, y + height)
+      .map((row) => row.slice(x, x + width).trim())
+      .join(" ")
+    expect(wrappedTitle).toBe(externalTitle)
+    expect(frame).not.toContain("Review detail 1")
+    expect(frame).not.toContain("[END]")
+    expect(frame).toContain("Confirm merge")
     await clickControl(view, "merge-confirm")
-    expect(calls).toEqual([
-      [summary.number, "squash", "b".repeat(40), { headline: "GitHub default title", body: "GitHub default description" }],
-    ])
+    expect(calls).toEqual([[summary.number, "squash", "b".repeat(40), { headline: externalTitle, body: externalBody }]])
     expect(view.renderer.root.findDescendantById("merge-confirm")).toBeUndefined()
     await Bun.sleep(220)
     await view.flush()

@@ -364,7 +364,7 @@ export const keybindingContexts: Record<string, KeyAction[]> = {
   references: [...dialogs, ...navigationActions, "navigation.activate", "item.open", "item.copy", "references.switchTab"],
   issueMenu: [...dialogs, "navigation.up", "navigation.down", "navigation.activate"],
   mergeMethods: [...dialogs, "navigation.up", "navigation.down", "navigation.activate", "dialog.submit"],
-  mergeMessage: [...dialogs, "dialog.submit", "dialog.nextField", "dialog.previousField"],
+  mergeMessage: [...dialogs, "dialog.submit", "dialog.nextField", "dialog.previousField", "dialog.externalEditor"],
   newIssue: [...dialogs, "dialog.submit", "dialog.discard", "dialog.togglePreview", "dialog.externalEditor", "dialog.nextField"],
   newPullBranches: [
     ...dialogs,
@@ -380,7 +380,7 @@ export const keybindingContexts: Record<string, KeyAction[]> = {
     "item.diff",
   ],
   newPullConfirmation: [...dialogs, "dialog.confirm", "navigation.previousTab", "navigation.nextTab", "dialog.nextField"],
-  mergeConfirmation: [...dialogs, "dialog.confirm", "navigation.up", "navigation.down", "navigation.pageUp", "navigation.pageDown"],
+  mergeConfirmation: [...dialogs, "dialog.confirm"],
   reviewMenu: [...dialogs, "navigation.up", "navigation.down", "navigation.activate"],
   reviewWriter: [
     ...dialogs,

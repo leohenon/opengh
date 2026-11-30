@@ -3,7 +3,7 @@ import { useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js"
 import type { ComposeDraft } from "../../compose-drafts"
 import type { HintEntry } from "../../keybindings"
-import { editMarkdownExternally } from "../external-editor"
+import { editComposeDraftExternally } from "../external-editor"
 import { KeyInput, replaceEditorText, useKeyActions, useKeybindings, type KeyHandlers } from "../keybindings"
 import { createReactiveMarkdownStyle } from "../markdown-style"
 import { createScrollbarVisibility } from "../scrollbar-visibility"
@@ -14,38 +14,6 @@ import { MarkdownTextarea } from "./markdown-textarea"
 import { insetPopupSize, Popup } from "./popup"
 import { wrappedRows } from "../format"
 import { wrapAtWhitespace } from "../whitespace-wrap"
-
-const titleLabel = "<!-- opengh: title -->"
-const descriptionLabel = "<!-- opengh: description -->"
-const labelLines = (label: string) => new RegExp(`^${label}[ \\t]*(?:\\r?\\n|$)`, "gm")
-
-export function draftEditorText(draft: ComposeDraft) {
-  return `${titleLabel}\n${draft.title}\n\n${descriptionLabel}\n${draft.body}`
-}
-
-export function parseDraftEditorText(text: string): ComposeDraft {
-  const titleMatch = labelLines(titleLabel).exec(text)
-  const descriptionPattern = labelLines(descriptionLabel)
-  descriptionPattern.lastIndex = titleMatch ? titleMatch.index + titleMatch[0].length : 0
-  const descriptionMatch = titleMatch && descriptionPattern.exec(text)
-  if (titleMatch && descriptionMatch) {
-    const lines = text.slice(titleMatch.index + titleMatch[0].length, descriptionMatch.index).split(/\r?\n/)
-    const first = lines.findIndex((line) => line.trim())
-    const rest =
-      first < 0
-        ? ""
-        : lines
-            .slice(first + 1)
-            .join("\n")
-            .trim()
-    const body = text.slice(descriptionMatch.index + descriptionMatch[0].length)
-    return { title: first < 0 ? "" : lines[first]!, body: rest ? `${rest}\n\n${body}` : body }
-  }
-  const plain = text.replace(labelLines(titleLabel), "").replace(labelLines(descriptionLabel), "")
-  const newline = /\r?\n/.exec(plain)
-  if (!newline) return { title: plain, body: "" }
-  return { title: plain.slice(0, newline.index), body: plain.slice(newline.index + newline[0].length).replace(/^\r?\n/, "") }
-}
 
 export type ComposeTop = {
   label: string
@@ -131,7 +99,7 @@ export function ComposeDialog(props: {
     setEditorError(undefined)
     setExternalEditing(true)
     try {
-      const next = parseDraftEditorText(await editMarkdownExternally(renderer, draftEditorText({ title: title(), body: body() })))
+      const next = await editComposeDraftExternally(renderer, { title: title(), body: body() })
       if (disposed || writer.isDestroyed || titleInput.isDestroyed) return
       setExternalEditing(false)
       if (next.title !== title()) replaceEditorText(titleInput, next.title)

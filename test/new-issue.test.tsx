@@ -8,7 +8,7 @@ import { keybindingContexts, resolveKeybindings } from "../src/keybindings"
 import type { InputRenderable, TextareaRenderable } from "@opentui/core"
 import type { IssueDetail, IssueTemplate } from "../src/models"
 import { App } from "../src/ui/app"
-import { draftEditorText as issueEditorText, parseDraftEditorText as parseIssueEditorText } from "../src/ui/components/compose-dialog"
+import { draftEditorText as issueEditorText, parseDraftEditorText as parseIssueEditorText } from "../src/ui/external-editor"
 import { githubDataFixture, repositoryOperationsFixture } from "./fixtures/github-data"
 
 const active: Array<{ renderer: { destroy(): void; isDestroyed: boolean } }> = []

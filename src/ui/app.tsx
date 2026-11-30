@@ -581,8 +581,7 @@ function AppContent(props: AppProps) {
     canChangeDraft(true) ||
     canChangeDraft(false) ||
     canOfferReview() ||
-    canToggleChecks() ||
-    (!diffTarget() && replyThreads().length > 0)
+    canToggleChecks()
   const openIssueAction = (kind: IssueActionKind) => {
     const number = activePullNumber() ?? activeIssueNumber()
     const parent = activePullNumber() ? "pull" : undefined
@@ -873,12 +872,6 @@ function AppContent(props: AppProps) {
     }
     return detail.context.value.threads.filter((thread) => thread.canReply && thread.comments.length)
   })
-  const openReplyPicker = () => {
-    const count = replyThreads().length
-    if (!count || inlineDraftFocused()[page()]) return false
-    setReplyPickerHeight(6 + Math.min(6, count) * REPLY_PICKER_ROW_HEIGHT)
-    setOverlay("reply-picker")
-  }
   const replyKey = (number: number, threadId: string) => `${data().repo.id}:${number}:${threadId}`
   const replyLabel = (thread: PullReviewThread) => {
     const line = thread.line ?? thread.originalLine
@@ -2862,7 +2855,12 @@ function AppContent(props: AppProps) {
           else props.onRefresh?.()
         }
       },
-      "pull.reply": openReplyPicker,
+      "pull.reply": () => {
+        const count = replyThreads().length
+        if (!count || inlineDraftFocused()[page()]) return false
+        setReplyPickerHeight(6 + Math.min(6, count) * REPLY_PICKER_ROW_HEIGHT)
+        setOverlay("reply-picker")
+      },
       "issue.comment": () => {
         if (diffTarget() || !canComment()) return false
         openComment()
@@ -3569,7 +3567,6 @@ function AppContent(props: AppProps) {
                                 }
                               : undefined
                           }
-                          onReply={replyThreads().length ? openReplyPicker : undefined}
                           onOpenGitHub={
                             props.onOpenInBrowser
                               ? () => {
@@ -3860,7 +3857,6 @@ function AppContent(props: AppProps) {
                             methods={pullDetail().resource.value?.merge?.methods ?? []}
                             reason={mergeDialogBlocker()}
                             checking={checkingMerge()}
-                            showScrollbar={config().showScrollbars}
                             onLoadMessage={async () => {
                               if (!props.onLoadPullMergeMessage) throw new Error("Loading GitHub's commit message is unavailable.")
                               return props.onLoadPullMergeMessage(target.number, target.headSha)

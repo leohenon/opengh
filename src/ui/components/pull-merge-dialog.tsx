@@ -1,15 +1,17 @@
-import { TextAttributes, type ScrollBoxRenderable, type TextareaRenderable } from "@opentui/core"
+import { TextAttributes, type InputRenderable, type TextareaRenderable } from "@opentui/core"
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
 import type { PullMergeDraft, PullMergeMessage, PullMergeMethod } from "../../models"
-import { KeyInput, KeyTextarea, useKeyActions, useKeybindings } from "../keybindings"
+import { KeyInput, replaceEditorText, useKeyActions, useKeybindings } from "../keybindings"
+import { editComposeDraftExternally } from "../external-editor"
 import { mouseClick, mouseHover } from "../mouse"
 import { useTheme } from "../theme"
 import { Action } from "./action"
 import { LoadingText } from "./loading-text"
+import { MarkdownTextarea } from "./markdown-textarea"
 import { insetPopupSize, Popup } from "./popup"
 import { wrappedRows } from "../format"
-import { useTerminalDimensions } from "@opentui/solid"
-import { createScrollbarVisibility } from "../scrollbar-visibility"
+import { useRenderer, useTerminalDimensions } from "@opentui/solid"
+import { wrapAtWhitespace } from "../whitespace-wrap"
 
 const labels: Record<PullMergeMethod, string> = {
   merge: "Merge pull request",
@@ -23,7 +25,6 @@ export function PullMergeDialog(props: {
   methods: PullMergeMethod[]
   reason?: string
   checking?: boolean
-  showScrollbar?: boolean
   onLoadMessage(): Promise<PullMergeDraft>
   onSubmit(method: PullMergeMethod, headSha: string, message?: PullMergeMessage): void
   onHintChange(hint: string | undefined): void
@@ -32,18 +33,25 @@ export function PullMergeDialog(props: {
   const { colors } = useTheme()
   const keys = useKeybindings()
   const dimensions = useTerminalDimensions()
+  const renderer = useRenderer()
   const [selected, setSelected] = createSignal(0)
   const [method, setMethod] = createSignal<PullMergeMethod>()
   const [stage, setStage] = createSignal<"methods" | "edit" | "confirm">("methods")
-  const popupWidth = () => (stage() === "edit" ? 86 : 64)
+  const expanded = () => stage() !== "methods" && method() === "squash"
+  const confirmSquash = () => stage() === "confirm" && method() === "squash"
+  const popupWidth = () => (expanded() ? 86 : 64)
+  const reason = () => (props.checking ? undefined : props.reason)
+  const noticeRows = (width: number) => (reason() ? 1 + Math.min(8, wrappedRows(reason()!, width)) : 0)
+  const confirmTextWidth = () => insetPopupSize(dimensions().width, 64) - 4
   const [message, setMessage] = createSignal<PullMergeDraft>()
   const [field, setField] = createSignal<"headline" | "body">("headline")
   const [loading, setLoading] = createSignal(false)
   const [loadError, setLoadError] = createSignal<string>()
+  const [externalEditing, setExternalEditing] = createSignal(false)
+  const [editorError, setEditorError] = createSignal<string>()
   let disposed = false
+  let titleInput: InputRenderable | undefined
   let writer: TextareaRenderable | undefined
-  let preview: ScrollBoxRenderable | undefined
-  const bindScrollbar = createScrollbarVisibility(() => props.showScrollbar === true)
   const active = () => Math.min(selected(), Math.max(0, props.methods.length - 1))
   const validMessage = () => !!message()?.headline.trim() && !/[\r\n]/.test(message()!.headline)
   const available = () => !props.reason && !!method() && props.methods.includes(method()!)
@@ -51,8 +59,28 @@ export function PullMergeDialog(props: {
   const changeMessage = (update: Partial<PullMergeDraft>) => {
     const current = message()
     if (!current || loading()) return
-    const next = { ...current, ...update }
-    setMessage(next)
+    setMessage({ ...current, ...update })
+  }
+  const openExternalEditor = async () => {
+    const draft = message()
+    const title = titleInput
+    const body = writer
+    if (!draft || loading() || externalEditing() || !title || !body) return
+    setEditorError(undefined)
+    setExternalEditing(true)
+    try {
+      const next = await editComposeDraftExternally(renderer, { title: draft.headline, body: draft.body })
+      if (disposed || title.isDestroyed || body.isDestroyed) return
+      if (next.title !== title.plainText) replaceEditorText(title, next.title)
+      if (next.body !== body.plainText) replaceEditorText(body, next.body)
+    } catch (error) {
+      if (!disposed) setEditorError(error instanceof Error ? error.message : "Could not open editor. Draft kept unchanged.")
+    } finally {
+      if (!disposed) {
+        setExternalEditing(false)
+        setField("body")
+      }
+    }
   }
   const loadMessage = async () => {
     if (loading() || message()) return
@@ -75,16 +103,18 @@ export function PullMergeDialog(props: {
     if (next === "squash") void loadMessage()
   }
   const reviewMessage = () => {
-    if (!available() || loading() || !validMessage()) return
+    if (!available() || loading() || externalEditing() || !validMessage()) return
     setStage("confirm")
   }
   const close = () => {
+    if (externalEditing()) return
     if (stage() === "confirm") setStage(method() === "squash" ? "edit" : "methods")
     else if (stage() === "edit") {
       setStage("methods")
       setMessage(undefined)
       setField("headline")
       setLoadError(undefined)
+      setEditorError(undefined)
     } else props.onClose()
   }
   const submit = () => {
@@ -96,11 +126,18 @@ export function PullMergeDialog(props: {
       stage() === "confirm"
         ? keys.hints(["dialog.confirm", "merge"], ["dialog.close", "back"])
         : stage() === "edit"
-          ? loading()
-            ? keys.hints(["dialog.close", "back"])
-            : loadError()
-              ? keys.hints(["dialog.submit", "retry"], ["dialog.close", "back"])
-              : keys.hints(["dialog.submit", "review"], ["dialog.close", "back"], [["dialog.nextField", "dialog.previousField"], "field"])
+          ? externalEditing()
+            ? undefined
+            : loading()
+              ? keys.hints(["dialog.close", "back"])
+              : loadError()
+                ? keys.hints(["dialog.submit", "retry"], ["dialog.close", "back"])
+                : keys.hints(
+                    ["dialog.submit", "review"],
+                    ["dialog.close", "back"],
+                    [["dialog.nextField", "dialog.previousField"], "field"],
+                    ["dialog.externalEditor", "editor"],
+                  )
           : keys.hints(["navigation.activate", "select"], ["dialog.close", "cancel"]),
     ),
   )
@@ -118,6 +155,7 @@ export function PullMergeDialog(props: {
     },
     { when: () => stage() === "methods", priority: 100, modal: true },
   )
+  useKeyActions({}, { when: externalEditing, priority: 200, modal: true })
   const nextField = () => setField((current) => (current === "headline" ? "body" : "headline"))
   useKeyActions(
     {
@@ -125,6 +163,7 @@ export function PullMergeDialog(props: {
       "dialog.submit": () => (loadError() ? void loadMessage() : reviewMessage()),
       "dialog.nextField": nextField,
       "dialog.previousField": nextField,
+      "dialog.externalEditor": () => void openExternalEditor(),
     },
     { when: () => stage() === "edit", priority: 100, modal: true },
   )
@@ -132,22 +171,18 @@ export function PullMergeDialog(props: {
     {
       "dialog.close": close,
       "dialog.confirm": submit,
-      "navigation.up": () => preview?.scrollBy(-1),
-      "navigation.down": () => preview?.scrollBy(1),
-      "navigation.pageUp": () => preview?.scrollBy(-(preview.viewport.height || 1)),
-      "navigation.pageDown": () => preview?.scrollBy(preview.viewport.height || 1),
     },
     { when: () => stage() === "confirm", priority: 150, modal: true },
   )
 
-  return (
+  const mergePopup = (
     <Popup
+      visible={!confirmSquash()}
       width={popupWidth()}
+      expanded={expanded()}
       height={
-        (stage() === "edit" ? 27 : stage() === "confirm" ? (method() === "squash" ? 18 : 10) : props.methods.length + 6) +
-        (props.reason && !props.checking
-          ? 1 + Math.min(8, wrappedRows(props.reason, insetPopupSize(dimensions().width, popupWidth()) - 4))
-          : 0)
+        (expanded() ? 27 : stage() === "confirm" ? 10 : props.methods.length + 6) +
+        noticeRows(insetPopupSize(dimensions().width, popupWidth(), expanded()) - 4)
       }
       placement="center"
       zIndex={250}
@@ -219,11 +254,19 @@ export function PullMergeDialog(props: {
               </text>
               <KeyInput
                 id="merge-message-headline"
+                ref={(value) => {
+                  titleInput = value
+                }}
                 width="100%"
                 value={message()?.headline ?? ""}
-                focused={stage() === "edit" && field() === "headline"}
+                focused={stage() === "edit" && !externalEditing() && field() === "headline"}
                 onMouseDown={() => setField("headline")}
                 onSubmit={() => setField("body")}
+                onKeyDown={(event) => {
+                  if (!keys.matches(event, "editor.move-down")) return
+                  event.preventDefault()
+                  setField("body")
+                }}
                 textColor={colors.text}
                 focusedTextColor={colors.text}
                 backgroundColor={colors.panel}
@@ -234,18 +277,25 @@ export function PullMergeDialog(props: {
               <text height={1} flexShrink={0} marginTop={1} fg={colors.muted}>
                 Description (optional)
               </text>
-              <KeyTextarea
+              <MarkdownTextarea
                 id="merge-message-body"
                 ref={(value) => {
                   writer = value
                 }}
                 initialValue={message()?.body ?? ""}
                 flexGrow={1}
+                flexBasis={0}
                 minHeight={1}
                 width="100%"
                 wrapMode="word"
-                focused={stage() === "edit" && field() === "body"}
+                focused={stage() === "edit" && !externalEditing() && field() === "body"}
                 onMouseDown={() => setField("body")}
+                onKeyDown={(event) => {
+                  if (!writer || !keys.matches(event, "editor.move-up") || writer.scrollY !== 0 || writer.visualCursor.visualRow !== 0)
+                    return
+                  event.preventDefault()
+                  setField("headline")
+                }}
                 textColor={colors.text}
                 focusedTextColor={colors.text}
                 backgroundColor={colors.panel}
@@ -256,48 +306,35 @@ export function PullMergeDialog(props: {
                 }}
               />
             </Show>
+            <Show when={editorError()}>
+              <text fg={colors.red} flexShrink={0} wrapMode="word">
+                {editorError()}
+              </text>
+            </Show>
             <box flexGrow={message() ? 0 : 1} minHeight={1} />
             <box height={1} flexShrink={0}>
-              <Action id="merge-message-continue" disabled={!available() || loading() || !validMessage()} onActivate={reviewMessage}>
+              <Action
+                id="merge-message-continue"
+                disabled={!available() || loading() || externalEditing() || !validMessage()}
+                onActivate={reviewMessage}
+              >
                 Continue
               </Action>
             </box>
           </box>
         </Show>
-        <Show when={stage() === "confirm"}>
+        <Show when={stage() === "confirm" && !confirmSquash()}>
           <text marginTop={1} flexShrink={0} fg={colors.text} wrapMode="word">
             {method() === "merge" ? "Merge pull request" : `${labels[method()!]} PR`} #{props.number}?
           </text>
-          <Show when={method() === "squash"}>
-            <scrollbox
-              ref={(value) => {
-                preview = value
-                bindScrollbar(value)
-              }}
-              marginTop={1}
-              flexGrow={1}
-              minHeight={0}
-              scrollY
-              focusable={false}
-            >
-              <text fg={colors.text} attributes={TextAttributes.BOLD} wrapMode="word">
-                {message()?.headline}
-              </text>
-              <Show when={message()?.body}>
-                <text marginTop={1} fg={colors.text} wrapMode="word">
-                  {message()?.body}
-                </text>
-              </Show>
-            </scrollbox>
-          </Show>
         </Show>
-        <Show when={props.reason && !props.checking}>
+        <Show when={reason()}>
           <text marginTop={1} flexShrink={0} fg={colors.yellow} wrapMode="word">
-            {props.reason}
+            {reason()}
           </text>
         </Show>
-        <Show when={stage() === "confirm"}>
-          <box flexGrow={method() === "squash" ? 0 : 1} minHeight={1} />
+        <Show when={stage() === "confirm" && !confirmSquash()}>
+          <box flexGrow={1} minHeight={1} />
           <box height={1} flexShrink={0} flexDirection="row">
             <Action id="merge-confirm" disabled={!canConfirm()} onActivate={submit}>
               Confirm merge
@@ -306,5 +343,43 @@ export function PullMergeDialog(props: {
         </Show>
       </box>
     </Popup>
+  )
+
+  return (
+    <>
+      {mergePopup}
+      <Show when={confirmSquash()}>
+        <Popup
+          width={64}
+          height={4 + wrappedRows(message()?.headline ?? "", confirmTextWidth()) + noticeRows(confirmTextWidth())}
+          placement="center"
+          zIndex={300}
+          onClose={close}
+        >
+          <box flexGrow={1} minHeight={0} paddingX={2} paddingBottom={1} flexDirection="column">
+            <text
+              id="merge-squash-confirm-title"
+              ref={(node) => wrapAtWhitespace(renderer, node)}
+              minHeight={0}
+              fg={colors.text}
+              attributes={TextAttributes.BOLD}
+              wrapMode="word"
+            >
+              {message()?.headline}
+            </text>
+            <Show when={reason()}>
+              <text marginTop={1} fg={colors.yellow} wrapMode="word">
+                {reason()}
+              </text>
+            </Show>
+            <box height={1} flexShrink={0} marginTop={1}>
+              <Action id="merge-confirm" disabled={!canConfirm()} onActivate={submit}>
+                Confirm merge
+              </Action>
+            </box>
+          </box>
+        </Popup>
+      </Show>
+    </>
   )
 }

@@ -646,7 +646,7 @@ async function replyFixture(options: { files?: number; commenting?: boolean; lon
               ...summary,
               draft: false,
               merged: false,
-              permissions: options.commenting ? { comment: true } : undefined,
+              permissions: options.commenting ? { comment: true, close: true } : undefined,
               body: "PR body",
               headSha,
               url: `${githubDataFixture.repo.url}/pull/${number}`,
@@ -765,37 +765,34 @@ async function replyFixture(options: { files?: number; commenting?: boolean; lon
   }
 }
 
-test("PR Actions and Shift+R offer the same picker only when there is a thread to reply to", async () => {
-  const { setup, settle, setThreads } = await replyFixture()
+test("PR Actions omits thread replies, but Shift+R still opens the picker from the PR", async () => {
+  const { setup, settle, setThreads } = await replyFixture({ commenting: true })
+  const find = (id: string) => setup.renderer.root.findDescendantById(id)?.id
   try {
     await settle()
     setup.mockInput.pressKey("a")
     await settle()
-    expect(setup.captureCharFrame()).toContain("Reply to review thread…  (R)")
-    await clickControl(setup, "issue-menu-reply")
+    expect(find("issue-menu-close")).toBeDefined()
+    expect(find("issue-menu-reply")).toBeUndefined()
+    setup.mockInput.pressKey("R")
     await settle()
-    expect(setup.captureCharFrame()).toContain("Reply to a review thread")
-    expect(setup.renderer.root.findDescendantById("issue-menu-reply")).toBeUndefined()
-    expect(setup.renderer.root.findDescendantById("picker-row-1")).toBeUndefined()
+    expect(find("issue-menu-close")).toBeDefined()
+    expect(find("picker-query")).toBeUndefined()
     setup.mockInput.pressEscape()
     await settle()
 
-    setup.mockInput.pressKey("a")
-    await settle()
     setup.mockInput.pressKey("R")
     await settle()
     expect(setup.captureCharFrame()).toContain("Reply to a review thread")
+    expect(find("picker-row-1")).toBeUndefined()
     setup.mockInput.pressEscape()
     await settle()
 
     setThreads((threads) => threads.map((thread) => (thread.canReply ? { ...thread, comments: [] } : thread)))
     await settle()
-    setup.mockInput.pressKey("a")
-    await settle()
-    expect(setup.renderer.root.findDescendantById("issue-menu-reply")).toBeUndefined()
     setup.mockInput.pressKey("R")
     await settle()
-    expect(setup.renderer.root.findDescendantById("picker-query")).toBeUndefined()
+    expect(find("picker-query")).toBeUndefined()
   } finally {
     setup.renderer.destroy()
   }
