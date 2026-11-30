@@ -38,8 +38,9 @@ const required = [
 
 describe("themes", () => {
   test("includes the OpenCode built-in themes and custom bundled themes", () => {
-    expect(themeNames).toHaveLength(36)
+    expect(themeNames).toHaveLength(37)
     expect(themeNames).toContain("opengh")
+    expect(themeNames).toContain("lucent-blue")
     expect(themeNames).not.toContain("github-light")
     expect(themeNames).toContain("terminal-minimal")
     expect(themeNames).toContain("terminal-native")
@@ -55,6 +56,23 @@ describe("themes", () => {
         for (const key of required) expect(theme[key], `${name}.${mode}.${key}`).toMatch(/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i)
         expect(appColors(theme).canvas).toBe(theme.background)
       }
+    }
+  })
+
+  test("lucent-blue pairs transparent surfaces with blue accents and tinted changes", () => {
+    for (const [mode, primary, diffAddedBg, diffRemovedBg] of [
+      ["dark", "#79b8ff", "#122a22", "#331e27"],
+      ["light", "#0969da", "#dafbe1", "#ffebe9"],
+    ] as const) {
+      expect(resolveTheme("lucent-blue", mode)).toMatchObject({
+        background: "#00000000",
+        backgroundPanel: "#00000000",
+        backgroundElement: "#00000000",
+        primary,
+        markdownLink: primary,
+        diffAddedBg,
+        diffRemovedBg,
+      })
     }
   })
 

@@ -57,6 +57,7 @@ export const themeNames = [
   "github",
   "gruvbox",
   "kanagawa",
+  "lucent-blue",
   "lucent-orng",
   "material",
   "matrix",
@@ -122,6 +123,35 @@ const githubTheme: ThemeJson = {
   },
 }
 
+const lucentBlueTheme: ThemeJson = {
+  ...lucentOrng,
+  theme: {
+    ...lucentOrng.theme,
+    primary: { dark: "#79b8ff", light: "#0969da" },
+    secondary: { dark: "#a5c7f3", light: "#325f9a" },
+    accent: { dark: "#a5d6ff", light: "#0550ae" },
+    warning: { dark: "#e3b341", light: "#9a6700" },
+    success: { dark: "#3fb950", light: "#1a7f37" },
+    textMuted: { dark: "#9aa8ba", light: "#57606a" },
+    backgroundMenu: { dark: "#192333", light: "#f0f5fb" },
+    border: { dark: "#475569", light: "#596b82" },
+    borderActive: "primary",
+    diffAdded: "success",
+    diffHighlightAdded: "success",
+    diffAddedBg: { dark: "#122a22", light: "#dafbe1" },
+    diffRemovedBg: { dark: "#331e27", light: "#ffebe9" },
+    markdownHeading: "primary",
+    markdownLink: "primary",
+    markdownListItem: "primary",
+    markdownImage: "primary",
+    markdownStrong: "secondary",
+    markdownBlockQuote: "accent",
+    syntaxKeyword: { dark: "#94bdfc", light: "#185cb0" },
+    syntaxFunction: "secondary",
+    syntaxNumber: "accent",
+  },
+}
+
 const terminalNativeTheme: ThemeJson = {
   ...terminal,
   theme: {
@@ -156,6 +186,7 @@ const themes: Record<ThemeName, ThemeJson> = {
   github: githubTheme,
   gruvbox: gruvbox as ThemeJson,
   kanagawa: kanagawa as ThemeJson,
+  "lucent-blue": lucentBlueTheme,
   "lucent-orng": lucentOrng as ThemeJson,
   material: material as ThemeJson,
   matrix: matrix as ThemeJson,

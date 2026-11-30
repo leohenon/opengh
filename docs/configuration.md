@@ -6,6 +6,9 @@ Press `,` for settings. Changes save immediately.
 
 Using a [Nerd Font](https://www.nerdfonts.com/)? Select **Nerd** under **Icon style**.
 
+For a transparent background, try `lucent-blue` or `lucent-orng`. To see your
+wallpaper through opengh, enable transparency in your terminal too.
+
 ## Edit the config file
 
 Edit `~/.config/opengh/config.json`, then press `ctrl+r` to reload:
