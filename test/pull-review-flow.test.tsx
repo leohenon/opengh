@@ -389,7 +389,9 @@ test("draft PR inline comments open from Hunk's [+] in opengh's editor and publi
       url: "https://github.com/example/comment",
     })
     await settle()
-    expect(setup.captureCharFrame()).toContain("Inline comment posted")
+    const postedFrame = setup.captureCharFrame()
+    expect(postedFrame).toContain("Comment posted")
+    expect(postedFrame).not.toContain("Comment posted:")
     expect(setup.captureCharFrame()).toContain("Please explain this change.")
     expect(composer()).toBeUndefined()
     expect(savedDraftMarkers()).toHaveLength(1)

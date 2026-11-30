@@ -1850,6 +1850,7 @@ describe("opengh TUI", () => {
       diffWrap: false,
       diffFullscreen: true,
       copyOnSelect: true,
+      showToasts: true,
       showStatusBarHints: true,
       showTabShortcuts: true,
       showTabCounts: true,
@@ -1949,6 +1950,7 @@ describe("opengh TUI", () => {
       diffWrap: false,
       diffFullscreen: true,
       copyOnSelect: true,
+      showToasts: true,
       showStatusBarHints: true,
       showTabShortcuts: true,
       showTabCounts: true,
@@ -2119,7 +2121,7 @@ describe("opengh TUI", () => {
     view.mockInput.pressKey(",")
     await view.flush()
     expect(view.captureCharFrame()).toContain("Diffs")
-    for (let i = 0; i < 14; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 15; i++) view.mockInput.pressArrow("down")
     await view.flush()
     expect(view.captureCharFrame()).toContain("Diff layout")
     expect(view.captureCharFrame()).toContain("‹ auto ›")
@@ -2167,6 +2169,7 @@ describe("opengh TUI", () => {
       diffWrap: false,
       diffFullscreen: true,
       copyOnSelect: true,
+      showToasts: true,
       showStatusBarHints: true,
       showTabShortcuts: true,
       showTabCounts: true,
@@ -2288,6 +2291,7 @@ describe("opengh TUI", () => {
       diffWrap: false,
       diffFullscreen: true,
       copyOnSelect: true,
+      showToasts: true,
       showStatusBarHints: true,
       showTabShortcuts: true,
       showTabCounts: true,
@@ -2348,6 +2352,7 @@ describe("opengh TUI", () => {
             diffWrap: false,
             diffFullscreen: true,
             copyOnSelect: true,
+            showToasts: true,
             showStatusBarHints: true,
             showTabShortcuts: true,
             showTabCounts: true,

@@ -168,7 +168,14 @@ type Overlay =
   | "new-pull"
 const REPLY_PICKER_ROW_HEIGHT = 2
 
-type ToastState = { id: number; title: string; message: string; duration?: number; tone?: "error" | "success" | "info" }
+type ToastState = {
+  id: number
+  title: string
+  message: string
+  duration?: number
+  tone?: "error" | "success" | "info"
+  whenMuted?: "status"
+}
 type ConversationCommentTarget = { repository: string; number: number; parent?: IssueActionParent }
 const conversationCommentKey = (target: ConversationCommentTarget) =>
   JSON.stringify([target.repository, target.parent ?? "issue", target.number])
@@ -1136,6 +1143,7 @@ function AppContent(props: AppProps) {
         title: "Pull request updated",
         message: "Your comment draft was kept. Reopen it on its line to continue.",
         tone: "info",
+        whenMuted: "status",
       })
     })
   })
@@ -1233,8 +1241,8 @@ function AppContent(props: AppProps) {
       ])
       setToast({
         id: ++toastId,
-        title: "Inline comment posted",
-        message: `${context.anchor.path}:${context.anchor.line}`,
+        title: "Comment posted",
+        message: "",
         duration: 2000,
         tone: "success",
       })
@@ -3431,6 +3439,8 @@ function AppContent(props: AppProps) {
                             message={current.message}
                             duration={current.duration}
                             tone={current.tone}
+                            enabled={config().showToasts}
+                            whenMuted={current.whenMuted}
                             onDismiss={() => setToast((value) => (value?.id === current.id ? undefined : value))}
                           />
                         )}

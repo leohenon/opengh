@@ -21,6 +21,7 @@ type Setting =
   | "page-width"
   | "details-placement"
   | "status-bar-hints"
+  | "show-toasts"
   | "icon-style"
   | "compact-header"
   | "hide-documents-tab"
@@ -35,7 +36,7 @@ type Section = (typeof sectionOrder)[number]
 const sectionSettings: Record<Section, readonly Setting[]> = {
   Appearance: ["theme", "color-mode", "markdown-style"],
   Layout: ["compact-header", "tab-counts", "hide-documents-tab", "page-width", "details-placement"],
-  Usability: ["icon-style", "status-bar-hints", "scrollbars", "reduced-motion", "tab-shortcuts", "copy-on-select"],
+  Usability: ["icon-style", "status-bar-hints", "scrollbars", "reduced-motion", "tab-shortcuts", "copy-on-select", "show-toasts"],
   Diffs: ["diff-layout", "diff-wrap", "diff-fullscreen"],
 }
 const settingOrder = sectionOrder.flatMap((section) => sectionSettings[section])
@@ -57,6 +58,7 @@ const settingDefinitions: Record<Setting, { title: string; value: (config: Confi
   scrollbars: { title: "Scrollbars", value: (config) => (config.showScrollbars ? "on" : "off") },
   "reduced-motion": { title: "Reduced motion", value: (config) => (config.reducedMotion ? "on" : "off") },
   "copy-on-select": { title: "Copy on selection", value: (config) => (config.copyOnSelect ? "on" : "off") },
+  "show-toasts": { title: "Show toasts", value: (config) => (config.showToasts ? "on" : "off") },
   "diff-layout": { title: "Diff layout", value: (config) => config.diffLayout },
   "diff-wrap": { title: "Diff wrapping", value: (config) => (config.diffWrap ? "on" : "off") },
   "diff-fullscreen": { title: "Fullscreen diffs", value: (config) => (config.diffFullscreen ? "on" : "off") },
@@ -165,6 +167,7 @@ export function Settings(props: {
     key:
       | "reducedMotion"
       | "copyOnSelect"
+      | "showToasts"
       | "showScrollbars"
       | "showStatusBarHints"
       | "compactHeader"
@@ -301,6 +304,9 @@ export function Settings(props: {
         break
       case "copy-on-select":
         void toggleBoolean("copyOnSelect")
+        break
+      case "show-toasts":
+        void toggleBoolean("showToasts")
         break
       case "markdown-style":
         void changeMarkdownStyle()
@@ -472,6 +478,11 @@ export function Settings(props: {
       return {
         title: "Copy on selection",
         description: "Copy selected text to the clipboard on mouse release. When off, the text stays selected.",
+      }
+    if (selected() === "show-toasts")
+      return {
+        title: "Show toasts",
+        description: "Show brief notifications. Errors still appear when toasts are off.",
       }
     if (selected() === "markdown-style")
       return {

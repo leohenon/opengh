@@ -952,6 +952,88 @@ describe("application root", () => {
     expect(view.renderer.getSelection()).toBeNull()
   })
 
+  test("mutes toasts immediately, preserves errors, and does not replay muted notices", async () => {
+    let config = defaultConfig
+    const copies: string[] = []
+    let failCopy = false
+    const view = await testRender(
+      () => (
+        <Root
+          cwd="/work"
+          services={{
+            checkForUpdate: async () => undefined,
+            createPullReviewSession: createTestReviewSession,
+            resolveRepository: async () => "cli/cli",
+            resolveLocalRepository: async () => undefined,
+            loadRecentRepositories: async () => [],
+            rememberRepository: async () => {},
+            loadRepositoryTabPreferences: async () => ({}),
+            createRepositorySession: readySession,
+            loadConfig: async () => config,
+            saveConfig: async (next) => {
+              config = next
+            },
+            copyToHostClipboard: async (text) => {
+              if (failCopy) throw new Error("Clipboard denied")
+              copies.push(text)
+              return true
+            },
+          }}
+        />
+      ),
+      { width: 120, height: 45 },
+    )
+    active.push(view)
+    await waitForText(view, "TypeScript library")
+    view.renderer.copyToClipboardOSC52 = () => false
+    const toggle = async () => {
+      view.mockInput.pressKey(",")
+      await clickControl(view, "setting-show-toasts")
+      view.mockInput.pressEscape()
+      await Bun.sleep(30)
+      await view.flush()
+      expect(view.captureCharFrame()).not.toContain("Show toasts")
+    }
+    const copyUrl = () => view.mockInput.pressKey("y")
+    const toast = () => view.renderer.root.findDescendantById("toast")
+    copyUrl()
+    await waitForText(view, "URL copied to clipboard")
+    expect(toast()).toBeDefined()
+
+    await toggle()
+    expect(config.showToasts).toBe(false)
+    expect(toast()).toBeUndefined()
+    copyUrl()
+    await view.flush()
+    expect(copies).toEqual([githubDataFixture.repo.url, githubDataFixture.repo.url])
+    expect(toast()).toBeUndefined()
+
+    const lines = view.captureCharFrame().split("\n")
+    const y = lines.findIndex((line) => line.includes("TypeScript library"))
+    const x = lines[y]!.indexOf("TypeScript library")
+    await view.mockMouse.drag(x, y, x + 10, y)
+    await view.flush()
+    expect(copies[2]).toContain("TypeScript")
+    expect(toast()).toBeUndefined()
+    view.mockInput.pressKey("r", { ctrl: true })
+    await view.flush()
+    expect(toast()).toBeUndefined()
+
+    failCopy = true
+    copyUrl()
+    await waitForText(view, "Could not copy URL: Clipboard denied")
+    expect(view.renderer.root.findDescendantById("notice-status")).toBeDefined()
+    expect(toast()).toBeUndefined()
+
+    await toggle()
+    expect(config.showToasts).toBe(true)
+    expect(toast()).toBeUndefined()
+    failCopy = false
+    copyUrl()
+    await waitForText(view, "URL copied to clipboard")
+    expect(toast()).toBeDefined()
+  })
+
   test("persists settings before applying them and blocks edits or cancellation while saving", async () => {
     const saved: Config[] = []
     const writes = [deferred<void>(), deferred<void>()]
@@ -981,6 +1063,7 @@ describe("application root", () => {
               diffWrap: false,
               diffFullscreen: true,
               copyOnSelect: true,
+              showToasts: true,
               showStatusBarHints: true,
               showTabShortcuts: true,
               showTabCounts: true,
@@ -1022,6 +1105,7 @@ describe("application root", () => {
         diffWrap: false,
         diffFullscreen: true,
         copyOnSelect: true,
+        showToasts: true,
         showStatusBarHints: true,
         showTabShortcuts: true,
         showTabCounts: true,
@@ -1076,6 +1160,7 @@ describe("application root", () => {
       diffWrap: false,
       diffFullscreen: true,
       copyOnSelect: true,
+      showToasts: true,
       showStatusBarHints: true,
       showTabShortcuts: true,
       showTabCounts: true,
@@ -1350,7 +1435,7 @@ test("quit waits for changes being sent to GitHub, and quitting again stops wait
   }
 })
 
-test("quit retains unsaved issue and PR drafts, then retries and waits for review and tab saves", async () => {
+test.each([true, false])("quit retains unsaved drafts and allows retry (toasts: %s)", async (showToasts) => {
   let storageWritable = false
   const savedBodies: string[] = []
   // Use the real draft flush with injected storage; no repository requests are made.
@@ -1389,7 +1474,7 @@ test("quit retains unsaved issue and PR drafts, then retries and waits for revie
             tabFlushes++
             await tabs.promise
           },
-          loadConfig: async () => ({ ...defaultConfig }),
+          loadConfig: async () => ({ ...defaultConfig, showToasts }),
           createRepositorySession: () => ({ ...readySession(), flushDrafts: drafts.flushDrafts, draftSaveError: drafts.draftSaveError }),
           createPullReviewSession: () => ({
             ...createTestReviewSession(),
@@ -1424,6 +1509,14 @@ test("quit retains unsaved issue and PR drafts, then retries and waits for revie
   await view.flush()
   expect(view.renderer.isDestroyed).toBe(false)
   expect(view.captureCharFrame()).toContain("Draft not saved — quit cancelled")
+  if (!showToasts) {
+    expect(view.renderer.root.findDescendantById("toast")).toBeUndefined()
+    expect(view.captureCharFrame()).toContain("Dismiss")
+    view.mockInput.pressEscape()
+    await Bun.sleep(30)
+    await view.flush()
+    expect(view.captureCharFrame()).not.toContain("quit cancelled")
+  }
   expect(savedBodies).toEqual([])
   expect(drafts.issueAction(42).body).toBe("issue draft")
   expect(drafts.issueAction(42, "pull").body).toBe("pull draft")

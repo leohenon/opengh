@@ -316,6 +316,7 @@ export function Root(props: {
     if (quitting) return
     quitting = true
     setQuitDraftSaveError(false)
+    setQuitSaveError(undefined)
     if (!flushDraftsForQuit()) return
     const tabs = repositoryTabs.flush()
     const tabBar = tabBarHidden.flush()
@@ -599,7 +600,7 @@ export function Root(props: {
         <MotionProvider reduced={config().reducedMotion}>
           <MouseSurface>
             <Show when={config().copyOnSelect}>
-              <SelectionClipboard onCopy={services.copyToHostClipboard} />
+              <SelectionClipboard onCopy={services.copyToHostClipboard} showToasts={config().showToasts} />
             </Show>
             <Show
               when={view() === "repository" && !loadingMessage()}
@@ -851,6 +852,7 @@ export function Root(props: {
             </Show>
             <Show when={!quitDraftSaveError() && session.draftSaveError?.() && session.draftSaveError?.() !== dismissedDraftError()}>
               <Toast
+                enabled={config().showToasts}
                 title="Draft not saved locally"
                 message={session.draftSaveError?.() ?? ""}
                 zIndex={400}
@@ -859,6 +861,8 @@ export function Root(props: {
             </Show>
             <Show when={quitDraftSaveError()}>
               <Toast
+                enabled={config().showToasts}
+                whenMuted="dialog"
                 title="Draft not saved — quit cancelled"
                 message="Your draft is retained in memory. Fix local storage and quit again to retry."
                 zIndex={400}
@@ -872,6 +876,7 @@ export function Root(props: {
             >
               {(message) => (
                 <Toast
+                  enabled={config().showToasts}
                   title="Inline comment drafts"
                   message={message()}
                   zIndex={400}
@@ -880,12 +885,22 @@ export function Root(props: {
               )}
             </Show>
             <Show when={quitSaveError()}>
-              {(error) => <Toast title={error().title} message={error().message} onDismiss={() => setQuitSaveError(undefined)} />}
+              {(error) => (
+                <Toast
+                  enabled={config().showToasts}
+                  whenMuted="dialog"
+                  title={error().title}
+                  message={error().message}
+                  onDismiss={() => setQuitSaveError(undefined)}
+                />
+              )}
             </Show>
             <Show when={waitingForWrites()}>
               <Toast
+                enabled={config().showToasts}
+                whenMuted="status"
                 title="Sending to GitHub"
-                message="opengh will quit when it finishes. Quit again to stop it now."
+                message="Quit again to exit now."
                 tone="info"
                 zIndex={400}
                 duration={60_000}
@@ -895,6 +910,7 @@ export function Root(props: {
             <Show when={props.unexpectedError?.()}>
               {(message) => (
                 <Toast
+                  enabled={config().showToasts}
                   title="Something went wrong"
                   message={message()}
                   zIndex={400}
@@ -905,6 +921,7 @@ export function Root(props: {
             </Show>
             <Show when={configReloaded()}>
               <Toast
+                enabled={config().showToasts}
                 title="Config reloaded"
                 message=""
                 tone="success"
@@ -915,6 +932,7 @@ export function Root(props: {
             </Show>
             <Show when={view() !== "resolving" && configError() && !configWarningDismissed()}>
               <Toast
+                enabled={config().showToasts}
                 title={configReloadFailed() ? "Config reload failed" : "Using default settings"}
                 message={configReloadFailed() ? "" : configError()}
                 onDismiss={() => setConfigWarningDismissed(true)}

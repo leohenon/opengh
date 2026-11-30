@@ -19,6 +19,7 @@ export type Config = {
   themes?: CustomThemes
   colorMode: ColorMode
   reducedMotion: boolean
+  showToasts: boolean
   copyOnSelect: boolean
   markdownStyle: MarkdownStyle
   pageWidth: PageWidth
@@ -42,6 +43,7 @@ export const defaultConfig: Config = {
   theme: defaultTheme,
   colorMode: "system",
   reducedMotion: false,
+  showToasts: true,
   copyOnSelect: true,
   markdownStyle: "rich",
   pageWidth: "centered",
@@ -95,6 +97,7 @@ function normalizeConfig(value: unknown): Config {
           ? "light"
           : defaultConfig.colorMode,
     reducedMotion: typeof input.reducedMotion === "boolean" ? input.reducedMotion : defaultConfig.reducedMotion,
+    showToasts: typeof input.showToasts === "boolean" ? input.showToasts : defaultConfig.showToasts,
     copyOnSelect: typeof input.copyOnSelect === "boolean" ? input.copyOnSelect : defaultConfig.copyOnSelect,
     markdownStyle: input.markdownStyle === "rich" || input.markdownStyle === "minimal" ? input.markdownStyle : defaultConfig.markdownStyle,
     pageWidth:

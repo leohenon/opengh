@@ -4,7 +4,7 @@ import { createSignal, onCleanup, Show } from "solid-js"
 import { copyText, type ClipboardNotice } from "../clipboard"
 import { Toast } from "./toast"
 
-export function SelectionClipboard(props: { onCopy: (value: string) => Promise<boolean> }) {
+export function SelectionClipboard(props: { onCopy: (value: string) => Promise<boolean>; showToasts?: boolean }) {
   const renderer = useRenderer()
   const [notice, setNotice] = createSignal<ClipboardNotice>()
   let disposed = false
@@ -32,6 +32,7 @@ export function SelectionClipboard(props: { onCopy: (value: string) => Promise<b
       {(current) => (
         <Toast
           {...current}
+          enabled={props.showToasts}
           duration={current.tone === "success" ? 1000 : current.duration}
           zIndex={300}
           onDismiss={() => setNotice(undefined)}

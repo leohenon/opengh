@@ -5,6 +5,7 @@ export type ClipboardNotice = {
   message: string
   duration?: number
   tone?: "error" | "success" | "info"
+  whenMuted?: "status"
 }
 
 const clipboardWrites = new WeakMap<CliRenderer, Promise<void>>()
@@ -39,6 +40,7 @@ export function copyText(
             message: "Copy could not be confirmed. Your terminal/tmux must allow OSC 52 clipboard requests.",
             duration: 4000,
             tone: "info",
+            whenMuted: "status",
           }
     } catch (error) {
       if (!renderer.isDestroyed && isActive())
