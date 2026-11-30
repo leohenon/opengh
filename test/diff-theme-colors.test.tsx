@@ -24,13 +24,15 @@ const patch = `diff --git a/a.ts b/a.ts
  const after = 4
 `
 const hex = (color: RGBA) =>
-  `#${[color.r, color.g, color.b]
-    .map((channel) =>
-      Math.round(channel * 255)
-        .toString(16)
-        .padStart(2, "0"),
-    )
-    .join("")}`
+  color.a === 0
+    ? "transparent"
+    : `#${[color.r, color.g, color.b]
+        .map((channel) =>
+          Math.round(channel * 255)
+            .toString(16)
+            .padStart(2, "0"),
+        )
+        .join("")}`
 
 async function backgrounds(name: string, mode: "dark" | "light", themes?: CustomThemes) {
   const setup = await createTestRenderer({ width: 120, height: 12 })
@@ -77,7 +79,14 @@ async function backgrounds(name: string, mode: "dark" | "light", themes?: Custom
       start += span.width
     }
   }
-  return { list: at("Files"), context: at("const context"), added: at("const added"), removed: at("const old") }
+  return {
+    list: at("Files"),
+    context: at("const context"),
+    added: at("const added"),
+    removed: at("const old"),
+    header: at("@@"),
+    empty: at("const added", 50),
+  }
 }
 
 test("diffs use the app's canvas and the theme's own change colors, including themes Hunk has no match for", async () => {
@@ -100,7 +109,18 @@ test("themes whose change colors cannot tell additions from removals keep Hunk's
   expect(nord.added).not.toBe(nord.context)
 })
 
-test("every bundled theme maps to opaque colors Hunk accepts", () => {
+test("transparent themes leave neutral diff cells transparent but keep changes distinct", async () => {
+  const colors = await backgrounds("lucent-orng", "dark")
+  expect(colors.list).toBe("transparent")
+  expect(colors.context).toBe(colors.list)
+  expect(colors.header).toBe(colors.list)
+  expect(colors.empty).toBe(colors.list)
+  expect(colors.added).not.toBe(colors.context)
+  expect(colors.removed).not.toBe(colors.context)
+  expect(colors.added).not.toBe(colors.removed)
+})
+
+test("every bundled theme maps to colors Hunk accepts", () => {
   for (const mode of ["dark", "light"] as const)
     for (const name of themeNames) {
       const colors = hunkThemeColors(resolveTheme(name, mode), "github-dark-default")
@@ -108,7 +128,7 @@ test("every bundled theme maps to opaque colors Hunk accepts", () => {
       const { id, base, ...slots } = colors
       expect(id).toStartWith("opengh-")
       expect(base).toBe("github-dark-default")
-      for (const value of Object.values(slots)) expect(value).toMatch(/^#[0-9a-f]{6}$/)
+      for (const value of Object.values(slots)) expect(value).toMatch(/^(?:#[0-9a-f]{6}|transparent)$/)
     }
   expect(hunkThemeColors(resolveTheme("cursor", "dark"), "github-dark-default")?.addedBg).toMatch(/^#[0-9a-f]{6}$/)
 })
@@ -118,5 +138,5 @@ test("custom themes reach the diff through their own colors", async () => {
     ocean: { base: "carbonfox", colors: { background: "#101820", diffAddedBg: "#113355", diffRemovedBg: "#553311" } },
   })
   const colors = await backgrounds("ocean", "dark", themes)
-  expect(colors).toEqual({ list: "#101820", context: "#101820", added: "#113355", removed: "#553311" })
+  expect(colors).toMatchObject({ list: "#101820", context: "#101820", added: "#113355", removed: "#553311" })
 })

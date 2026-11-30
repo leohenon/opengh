@@ -24,17 +24,18 @@ function opaque(value: string | undefined, canvas?: Rgb) {
 }
 
 export function hunkThemeColors(theme: ResolvedTheme, base: HunkDiffThemeName): HunkDiffCustomTheme | undefined {
-  const canvas = opaque(theme.background)
-  if (!canvas) return undefined
-  const backdrop = parse(canvas)!.rgb
-  const color = (token: string) => opaque(theme[token], backdrop)
+  const background = parse(theme.background)
+  if (!background || (background.alpha !== 0 && background.alpha !== 1)) return undefined
+  const transparent = background.alpha === 0
+  const canvas = transparent ? "transparent" : format(background.rgb)
+  const color = (token: string) => opaque(theme[token], transparent ? undefined : background.rgb)
   const colors: Partial<Record<HunkDiffCustomThemeColorKey, string | undefined>> = {
     background: canvas,
     panel: canvas,
     contextBg: canvas,
     contextContentBg: canvas,
     lineNumberBg: canvas,
-    panelAlt: color("backgroundElement"),
+    panelAlt: color("backgroundElement") ?? (transparent ? canvas : undefined),
     border: color("border"),
     text: color("text"),
     muted: color("textMuted"),
