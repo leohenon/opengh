@@ -15,7 +15,7 @@ import { MarkdownProvider } from "../src/ui/markdown-preferences"
 import { appColors, resolveTheme } from "../src/theme"
 import { createRenderedSearch } from "../src/ui/rendered-search"
 import { IconProvider } from "../src/ui/icon-style"
-import type { IconStyle } from "../src/config"
+import { defaultConfig, type Config, type IconStyle } from "../src/config"
 
 function MarkdownSample(props: {
   content: string
@@ -497,6 +497,47 @@ test("overview refresh preserves unchanged Markdown blocks and scroll position",
     expect(view.captureCharFrame()).toContain("Updated README")
     expect(codeBlocks(view.renderer.root).some((block) => block.content.includes("const updated = true"))).toBe(true)
     expect(codeBlocks(view.renderer.root).some((block) => block.content.includes("const example = true"))).toBe(false)
+  } finally {
+    view.renderer.destroy()
+  }
+})
+
+test("unchanged theme inputs keep rendered Markdown blocks, and a real theme change still restyles them", async () => {
+  const [config, setConfig] = createSignal<Config>({ ...defaultConfig, colorMode: "system" })
+  const view = await testRender(
+    () => (
+      <ThemeProvider name={config().theme} mode={config().colorMode} themes={config().themes}>
+        <MarkdownProvider style={config().markdownStyle}>
+          <MarkdownSample content={"# Stable\n\nSome **prose** here.\n\n```ts\nconst example = true\n```"} />
+        </MarkdownProvider>
+      </ThemeProvider>
+    ),
+    { width: 60, height: 12 },
+  )
+  try {
+    await settle(view)
+    const blocks = codeBlocks(view.renderer.root)
+    const frame = view.captureCharFrame()
+    expect(frame).toContain("Some prose here.")
+    const checkStable = async () => {
+      await view.renderOnce()
+      expect(view.captureCharFrame()).toBe(frame)
+      await settle(view)
+      expect(codeBlocks(view.renderer.root)).toEqual(blocks)
+      expect(blocks.every((block) => !block.isDestroyed)).toBe(true)
+    }
+
+    setConfig((current) => ({ ...current, showScrollbars: !current.showScrollbars }))
+    await checkStable()
+    view.renderer.emit("theme_mode", "dark")
+    await checkStable()
+    view.renderer.emit("palette", { palette: ["#ff0000"], defaultForeground: "#ffffff", defaultBackground: "#000000" })
+    await checkStable()
+
+    view.renderer.emit("theme_mode", "light")
+    await settle(view)
+    expect(blocks.every((block) => block.isDestroyed)).toBe(true)
+    expect(view.captureCharFrame()).toBe(frame)
   } finally {
     view.renderer.destroy()
   }
