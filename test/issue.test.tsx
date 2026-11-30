@@ -515,6 +515,7 @@ test("mixed references render chronologically and the references menu includes i
   view.mockInput.pressKey("3")
   view.mockInput.pressEnter()
   await settle(view)
+  await waitForText(view, "Comment between the references.")
   const frame = view.captureCharFrame()
   expect(frame).toContain("referenced this in commit aaaaaaa")
   expect(frame).toContain("referenced this in issue other/repo#8")

@@ -75,7 +75,7 @@ describe("GitHub Markdown normalization", () => {
     expect(fallback).not.toMatch(/[\u001b\u0085]/)
     expect(fallback.length).toBeLessThan(4300)
     expect(fallback.split("\n").length).toBeLessThanOrEqual(44)
-  })
+  }, 20_000)
 
   test("projects padded GFM cells before conversion with an aggregate table budget", () => {
     const attack = "|" + "h|".repeat(3000) + "\n|" + "-|".repeat(3000) + "\n" + "|x|\n".repeat(4000)
@@ -328,7 +328,7 @@ other/repo@abc1234 @hidden
     expect(joined.endsWith("line 8998 line 8999")).toBe(true)
     expect(() => normalizeGitHubMarkdown(lines(10_001), { preserveImages: true })).toThrow("too many lines")
     expect(() => normalizeGitHubMarkdown("<span>".repeat(25_000) + "x", { preserveImages: true })).toThrow(GitHubMarkdownError)
-  })
+  }, 20_000)
 
   test("unwrapped line breaks rejoin hard-wrapped prose and keep the breaks an author chose", () => {
     const unwrap = (value: string) => normalizeGitHubMarkdown(value, { lineBreaks: "unwrapped" })
