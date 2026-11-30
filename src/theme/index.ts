@@ -68,6 +68,7 @@ export const themeNames = [
   "one-dark",
   "opencode",
   "opengh",
+  "opengh-navy",
   "orng",
   "osaka-jade",
   "palenight",
@@ -171,6 +172,30 @@ const terminalNativeTheme: ThemeJson = {
   },
 }
 
+const openghNavyTheme: ThemeJson = {
+  ...opengh,
+  defs: {
+    ...opengh.defs,
+    darkBg: "#202c3b",
+    darkBgAlt: "#1b2636",
+    darkBgPanel: "#233143",
+    navyBorder: "#536680",
+    navyAddedBg: "#172427",
+    navyRemovedBg: "#2a2028",
+  },
+  theme: {
+    ...opengh.theme,
+    backgroundMenu: { ...opengh.theme.backgroundMenu, dark: "#2c3d50" },
+    border: { ...opengh.theme.border, dark: "navyBorder" },
+    borderSubtle: { ...opengh.theme.borderSubtle, dark: "#394a60" },
+    diffAddedBg: { ...opengh.theme.diffAddedBg, dark: "navyAddedBg" },
+    diffRemovedBg: { ...opengh.theme.diffRemovedBg, dark: "navyRemovedBg" },
+    diffAddedLineNumberBg: { ...opengh.theme.diffAddedLineNumberBg, dark: "navyAddedBg" },
+    diffRemovedLineNumberBg: { ...opengh.theme.diffRemovedLineNumberBg, dark: "navyRemovedBg" },
+    markdownHorizontalRule: { ...opengh.theme.markdownHorizontalRule, dark: "navyBorder" },
+  },
+}
+
 const themes: Record<ThemeName, ThemeJson> = {
   aura: aura as ThemeJson,
   ayu: ayu as ThemeJson,
@@ -197,6 +222,7 @@ const themes: Record<ThemeName, ThemeJson> = {
   "one-dark": oneDark as ThemeJson,
   opencode: opencode as ThemeJson,
   opengh: opengh as ThemeJson,
+  "opengh-navy": openghNavyTheme,
   orng: orng as ThemeJson,
   "osaka-jade": osakaJade as ThemeJson,
   palenight: palenight as ThemeJson,

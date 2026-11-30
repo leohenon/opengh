@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { appColors, isThemeName, normalizeCustomThemes, resolveTheme, themeNames } from "../src/theme"
+import { appColors, defaultTheme, isThemeName, normalizeCustomThemes, resolveTheme, themeNames } from "../src/theme"
 
 const required = [
   "primary",
@@ -38,7 +38,7 @@ const required = [
 
 describe("themes", () => {
   test("includes the OpenCode built-in themes and custom bundled themes", () => {
-    expect(themeNames).toHaveLength(37)
+    expect(themeNames).toHaveLength(38)
     expect(themeNames).toContain("opengh")
     expect(themeNames).toContain("lucent-blue")
     expect(themeNames).not.toContain("github-light")
@@ -127,6 +127,19 @@ describe("themes", () => {
       openState: "#99FFE4",
       closedState: "#FFC799",
     })
+  })
+
+  test("offers the navy palette without changing the default or light palette", () => {
+    expect(defaultTheme).toBe("opengh")
+    expect(isThemeName("opengh-navy")).toBe(true)
+    expect(resolveTheme(defaultTheme, "dark").background).toBe("#0d1117")
+    expect(resolveTheme("opengh-navy", "dark")).toMatchObject({
+      background: "#202c3b",
+      backgroundMenu: "#2c3d50",
+      diffAddedBg: "#172427",
+      diffRemovedBg: "#2a2028",
+    })
+    expect(resolveTheme("opengh-navy", "light")).toEqual(resolveTheme(defaultTheme, "light"))
   })
 
   test("gives GitHub, opengh, and terminal themes distinct dark and light variants", () => {
