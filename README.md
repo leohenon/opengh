@@ -7,7 +7,10 @@
 
 <p align="center">
   <a href="https://github.com/leohenon/opengh/releases"><img src="https://img.shields.io/github/v/release/leohenon/opengh?sort=semver&amp;style=flat-square&amp;labelColor=24292f&amp;color=0969da" alt="Latest release" /></a>&nbsp;
-  <a href="https://github.com/leohenon/opengh/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/leohenon/opengh/ci.yml?style=flat-square&amp;branch=main&amp;label=CI&amp;labelColor=24292f" alt="CI" /></a>
+  <a href="https://github.com/leohenon/opengh/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/leohenon/opengh/ci.yml?style=flat-square&amp;branch=main&amp;label=CI&amp;labelColor=24292f" alt="CI" /></a>&nbsp;
+  <a href="docs/installation.md"><img src="https://img.shields.io/static/v1?label=macOS&amp;message=Intel%20%2F%20Apple%20silicon&amp;color=57606a&amp;labelColor=24292f&amp;style=flat-square" alt="macOS: Intel and Apple silicon" /></a>&nbsp;
+  <a href="docs/installation.md"><img src="https://img.shields.io/static/v1?label=Linux&amp;message=x86-64%20%2F%20ARM64&amp;color=57606a&amp;labelColor=24292f&amp;style=flat-square" alt="Linux: x86-64 and ARM64" /></a>&nbsp;
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-57606a?labelColor=24292f&amp;style=flat-square" alt="MIT License" /></a>
 </p>
 
 <p align="center">Run <code>opengh</code> in your repo, or pass it a GitHub link, and you're there. You'll already know your way around.</p>
@@ -65,13 +68,11 @@ Gives your agent a whole PR in one command, including the line comments `gh pr v
 npx skills add leohenon/opengh --skill opengh --global
 ```
 
-## Demo · [Demos](docs/demos.md)
-
-![Browsing a pull request, opening a linked issue, and viewing a side-by-side commit diff in opengh](docs/assets/demos/readme.gif)
-
 ## Documentation
 
 [Installation](docs/installation.md) · [Usage](docs/usage.md) · [CLI](docs/cli.md) · [Keybindings](docs/keybindings.md) · [Configuration](docs/configuration.md) · [Agent CLI](docs/agent-cli.md) · [Development](docs/development.md) · [Roadmap](ROADMAP.md)
+
+![Reviewing a pull request in opengh: browsing the diff, leaving an inline comment, and squash-merging the PR](docs/assets/demos/pr-review.gif)
 
 ---
 
