@@ -3,7 +3,7 @@ import { useTerminalDimensions } from "@opentui/solid"
 import type { JSX } from "solid-js"
 import { mouseSurface } from "../mouse"
 import { useHyperlinkMouse } from "../hyperlinks"
-import { useTheme } from "../theme"
+import { floatingPanelColor, useTheme } from "../theme"
 
 export function insetPopupSize(available: number, requested: number, expanded = false) {
   return Math.max(1, Math.min(expanded ? Math.max(requested, Math.floor(available * 0.9)) : requested, available - 2))
@@ -76,7 +76,7 @@ export function Popup(props: {
         flexDirection="column"
         overflow="hidden"
         paddingTop={1}
-        backgroundColor={colors.panel}
+        backgroundColor={floatingPanelColor(colors)}
         onMouseMove={links.onMouseMove}
         onMouseOut={links.onMouseOut}
         onMouseDrag={links.onMouseDrag}

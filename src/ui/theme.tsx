@@ -1,4 +1,4 @@
-import { CliRenderEvents, type ThemeMode, type TerminalColors } from "@opentui/core"
+import { CliRenderEvents, parseColor, RGBA, type ThemeMode, type TerminalColors } from "@opentui/core"
 import { useRenderer } from "@opentui/solid"
 import { defaultConfig, type ColorMode } from "../config"
 import { createContext, createEffect, createMemo, createSignal, onCleanup, useContext, type ParentProps } from "solid-js"
@@ -96,4 +96,14 @@ export function ThemeProvider(props: ParentProps<{ name: string; mode?: ColorMod
 
 export function useTheme() {
   return useContext(ThemeContext)
+}
+
+export function floatingPanelColor(colors: Pick<AppColors, "panel" | "panelHover">) {
+  const panel = parseColor(colors.panel)
+  if (panel.a === 1) return panel
+  const hover = parseColor(colors.panelHover)
+  // Keep the solid surface distinct from rows that use the hover color.
+  const shade = hover.r + hover.g + hover.b < 1.5 ? 1 : 0
+  const base = (channel: number) => channel * 0.86 + shade * 0.14
+  return RGBA.fromValues(base(hover.r), base(hover.g), base(hover.b))
 }

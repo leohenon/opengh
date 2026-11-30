@@ -1,7 +1,7 @@
 import type { TextRenderable } from "@opentui/core"
 import { useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { onCleanup, onMount } from "solid-js"
-import { useTheme } from "../theme"
+import { floatingPanelColor, useTheme } from "../theme"
 import { wrapAtWhitespace } from "../whitespace-wrap"
 
 export function Toast(props: {
@@ -40,7 +40,7 @@ export function Toast(props: {
       minHeight={3}
       zIndex={props.zIndex ?? 150}
       flexDirection="row"
-      backgroundColor={colors.panel}
+      backgroundColor={floatingPanelColor(colors)}
     >
       <box
         width={1}

@@ -4,6 +4,7 @@ import type { TextRenderable } from "@opentui/core"
 import { createSignal, Show } from "solid-js"
 import { App } from "../src/ui/app"
 import { Toast } from "../src/ui/components/toast"
+import { ThemeProvider } from "../src/ui/theme"
 import { githubDataFixture, issueDetailFixture, repositoryOperationsFixture } from "./fixtures/github-data"
 import { clickControl } from "./fixtures/mouse"
 
@@ -13,6 +14,24 @@ afterEach(() => {
 })
 
 describe("Toast", () => {
+  test("keeps the notification opaque on transparent themes", async () => {
+    const view = await testRender(
+      () => (
+        <ThemeProvider name="lucent-orng" mode="dark">
+          <Toast title="PR merged" message="#2" tone="success" onDismiss={() => {}} />
+        </ThemeProvider>
+      ),
+      { width: 80, height: 24 },
+    )
+    active.push(view)
+    await view.flush()
+    const label = view
+      .captureSpans()
+      .lines.flatMap((line) => line.spans)
+      .find((span) => span.text.includes("PR merged: #2"))!
+    expect(label.bg.a).toBe(1)
+  })
+
   test("fits a short title without a minimum width and stays within the terminal", async () => {
     const view = await testRender(() => <Toast title="Config reloaded" message="" onDismiss={() => {}} />, { width: 80, height: 24 })
     active.push(view)

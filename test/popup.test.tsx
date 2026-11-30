@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { testRender } from "@opentui/solid"
-import type { ScrollBoxRenderable } from "@opentui/core"
+import { parseColor, type ScrollBoxRenderable } from "@opentui/core"
 import { createSignal, Show } from "solid-js"
+import { appColors, normalizeCustomThemes, resolveTheme } from "../src/theme"
 import { Popup } from "../src/ui/components/popup"
+import { PullMergeDialog } from "../src/ui/components/pull-merge-dialog"
+import { ThemeProvider } from "../src/ui/theme"
 
 const active: Array<{ renderer: { destroy(): void; isDestroyed: boolean } }> = []
 afterEach(() => {
@@ -10,6 +13,62 @@ afterEach(() => {
 })
 
 describe("Popup", () => {
+  test("uses an opaque background on transparent themes without changing opaque themes", async () => {
+    const [theme, setTheme] = createSignal("lucent-orng")
+    const view = await testRender(
+      () => (
+        <ThemeProvider name={theme()} mode="dark">
+          <Popup width={30} height={8}>
+            <text>Panel content</text>
+          </Popup>
+        </ThemeProvider>
+      ),
+      { width: 60, height: 20 },
+    )
+    active.push(view)
+    const background = () =>
+      view
+        .captureSpans()
+        .lines.flatMap((line) => line.spans)
+        .find((span) => span.text.includes("Panel content"))!.bg
+    await view.flush()
+    expect(background().a).toBe(1)
+
+    setTheme("github")
+    await view.flush()
+    expect(background()).toEqual(parseColor(appColors(resolveTheme("github")).panel))
+  })
+
+  test("merge method rows keep their hover background on transparent themes", async () => {
+    const themes = normalizeCustomThemes({ glass: { base: "lucent-orng", colors: { backgroundMenu: "#192333" } } })
+    const view = await testRender(
+      () => (
+        <ThemeProvider name="glass" mode="dark" themes={themes}>
+          <PullMergeDialog
+            number={2}
+            headSha={"a".repeat(40)}
+            methods={["merge", "squash"]}
+            onLoadMessage={async () => ({ headline: "Title", body: "", headSha: "a".repeat(40) })}
+            onSubmit={() => {}}
+            onHintChange={() => {}}
+            onClose={() => {}}
+          />
+        </ThemeProvider>
+      ),
+      { width: 80, height: 24 },
+    )
+    active.push(view)
+    await view.flush()
+    const row = view.renderer.root.findDescendantById("merge-method-squash")!
+    const background = () => view.captureSpans().lines[row.y]!.spans.find((span) => span.text.includes("Squash and merge"))!.bg
+    const idle = background()
+    await view.mockMouse.moveTo(row.x + 6, row.y)
+    await view.flush()
+    expect(idle.a).toBe(1)
+    expect(background()).toEqual(parseColor("#192333"))
+    expect(background()).not.toEqual(idle)
+  })
+
   test("contains the whole outside click and wheel, dismisses only the top popup, and restores input focus", async () => {
     const [open, setOpen] = createSignal(true)
     const [confirming, setConfirming] = createSignal(true)
