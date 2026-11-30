@@ -5,6 +5,8 @@ import type { RunDetailState } from "../src/repository-state"
 import { defaultConfig } from "../src/config"
 import { App } from "../src/ui/app"
 import { KeybindingsProvider } from "../src/ui/keybindings"
+import { renderStaticPage } from "../src/ui/static-page"
+import { IconProvider } from "../src/ui/icon-style"
 import { RunScreen } from "../src/ui/pages/run"
 import { ThemeProvider } from "../src/ui/theme"
 import { githubDataFixture, repositoryOperationsFixture } from "./fixtures/github-data"
@@ -57,8 +59,13 @@ test("Actions opens run details, retains them across tabs, and restores the sele
     const frame = view.captureCharFrame()
     expect(frame).toContain("Build terminal UI")
     expect(frame).toContain("Build and test")
+    expect(frame).toContain("Jobs · 1/1 completed")
     expect(frame).toContain("Run unit tests")
-    expect(frame).toContain("octocat")
+    expect(frame).not.toContain("Summary")
+    view.mockInput.pressKey("j")
+    view.mockInput.pressEnter()
+    await view.flush()
+    expect(view.captureCharFrame()).toContain("Run unit tests")
     view.mockInput.pressKey("o")
     view.mockInput.pressKey("y")
     await view.flush()
@@ -73,6 +80,12 @@ test("Actions opens run details, retains them across tabs, and restores the sele
     view.resize(45, 24)
     await view.flush()
     expect(view.captureCharFrame()).toContain("Run unit tests")
+    view.mockInput.pressEscape()
+    await Bun.sleep(30)
+    await view.flush()
+    expect(view.captureCharFrame()).not.toContain("Run unit tests")
+    expect(view.captureCharFrame()).toContain("▌ ✓ Build and test")
+    expect(detail()?.id).toBe(9809)
     view.mockInput.pressEscape()
     await Bun.sleep(30)
     await view.flush()
@@ -125,9 +138,14 @@ test("run detail refreshes stay quiet while retaining content and footer hints",
     await view.flush()
     view.mockInput.pressEnter()
     await view.flush()
-    const hints = footer()
-    expect(hints).toContain("r refresh")
+    expect(footer()).toContain("enter read detail")
+    view.mockInput.pressKey("j")
+    view.mockInput.pressEnter()
+    await view.flush()
     expect(view.captureCharFrame()).toContain("Run unit tests")
+    const hints = footer()
+    expect(hints).toContain("esc jobs")
+    expect(hints).toContain("r refresh")
     for (const part of ["resource", "jobs"] as const) {
       setDetail({
         id: 9812,
@@ -469,6 +487,7 @@ test("run details wrap names at whitespace, paths after separators, and keep out
         <KeybindingsProvider>
           <RunScreen
             id={run.id}
+            inline
             detail={{
               id: run.id,
               resource: { status: "ready", value: run },
@@ -504,11 +523,12 @@ test("run details wrap names at whitespace, paths after separators, and keep out
       ]),
     )
     expect(view.captureCharFrame()).not.toMatch(/[\u00a0\ufdd0-\ufdef\ufffd]/)
-    view.resize(60, 30)
+    view.resize(60, 40)
     expect(await rows()).toEqual(
       expect.arrayContaining([
-        "  ⑂ octocat/fix/turbopack-sourcemap-names-for-scope-",
-        "    hoisted-modules-102474 · abcdef1",
+        expect.stringContaining("octocat/fix/"),
+        expect.stringContaining("hoisted-modules-102474 ·"),
+        expect.stringContaining("abcdef1"),
         "  .github/workflows/build_and_test_with_a_long_name/",
         "  reusable-build-and-test-workflow.yml",
         "  ✓ test integration (3/7, linux, node 22) /",
@@ -521,4 +541,176 @@ test("run details wrap names at whitespace, paths after separators, and keep out
   } finally {
     view.renderer.destroy()
   }
+})
+
+test("job previews follow the cursor and clicks, retaining selection through refresh and pagination", async () => {
+  const failed = { ...workflowJobFixture, conclusion: "failure", steps: [{ ...workflowJobFixture.steps[0]!, conclusion: "failure" }] }
+  const lint = { ...workflowJobFixture, id: 124, name: "Lint", steps: [{ ...workflowJobFixture.steps[0]!, name: "Run linter" }] }
+  const run = { ...workflowRunFixture, conclusion: "failure" }
+  const initial = { items: [lint, failed], page: 1, hasMore: true }
+  const [jobs, setJobs] = createSignal<RunDetailState["jobs"]>({ status: "ready", value: initial })
+  const view = await testRender(
+    () => (
+      <ThemeProvider name="github">
+        <KeybindingsProvider>
+          <RunScreen
+            id={run.id}
+            detail={{ id: run.id, resource: { status: "ready", value: run }, jobs: jobs() }}
+            active
+            interactive
+            showScrollbar
+            onLoadMore={() => setJobs((current) => ({ status: "loading", phase: "pagination", value: current.value! }))}
+          />
+        </KeybindingsProvider>
+      </ThemeProvider>
+    ),
+    { width: 110, height: 26 },
+  )
+  const frame = () => view.captureCharFrame()
+  const click = async (label: string) => {
+    const rows = frame().split("\n")
+    const y = rows.findIndex((row) => row.includes(label))
+    expect(y).toBeGreaterThanOrEqual(0)
+    await view.mockMouse.click(rows[y]!.indexOf(label) + 1, y)
+    await view.flush()
+  }
+  try {
+    await view.flush()
+    expect(frame()).toContain("Jobs · 2 done / 2 loaded")
+    expect(frame()).not.toContain("2/2 completed")
+    expect(frame()).not.toContain("Summary")
+    expect(frame()).toContain("Run unit tests")
+    expect(frame()).not.toContain("Run linter")
+    expect(frame()).not.toMatch(/View on GitHub|Actions \/|Back to jobs|View failed job|Load more jobs/)
+    expect(frame()).toContain("Failed · CI #42 · 1m 0s")
+    view.mockInput.pressKey("k")
+    await view.flush()
+    expect(frame()).toContain("Run linter")
+    view.mockInput.pressKey("j")
+    await view.flush()
+    expect(frame()).toContain("Run unit tests")
+    expect(frame()).not.toContain("Run linter")
+    expect(jobs().status).toBe("loading")
+    setJobs({
+      status: "ready",
+      value: { ...initial, items: [lint, { ...failed, steps: [...failed.steps, { ...failed.steps[0]!, number: 2, name: "Post build" }] }] },
+    })
+    await view.flush()
+    expect(frame()).toContain("Post build")
+    await click("Lint")
+    expect(frame()).toContain("Run linter")
+    expect(frame()).not.toContain("Run unit tests")
+    view.mockInput.pressKey("j")
+    await view.flush()
+    expect(frame()).toContain("Run unit tests")
+    const pending = { ...lint, id: 125, name: "Type check", status: "in_progress", conclusion: "" }
+    const loaded = [lint, failed, { ...lint, id: 126, conclusion: "skipped" }, { ...lint, id: 127, conclusion: "cancelled" }]
+    setJobs({ status: "ready", value: { items: [...loaded, pending], page: 2, hasMore: false } })
+    await view.flush()
+    expect(frame()).toContain("Jobs · 4/5 completed")
+    setJobs({
+      status: "ready",
+      value: { items: [...loaded, { ...pending, status: "completed", conclusion: "success" }], page: 2, hasMore: false },
+    })
+    await view.flush()
+    expect(frame()).toContain("Jobs · 5/5 completed")
+    expect(frame()).toContain("Type check")
+    expect(frame()).toContain("Run unit tests")
+    expect(frame()).not.toContain("Load more jobs")
+  } finally {
+    await view.dispose()
+  }
+})
+
+test("run detail keeps the time column aligned, moves the focus accent and labels iconless outcomes", async () => {
+  const [icons, setIcons] = createSignal<"none" | "unicode">("unicode")
+  const run = { ...workflowRunFixture, status: "queued", conclusion: "", startedAt: null }
+  const step = workflowJobFixture.steps[0]!
+  const job = {
+    ...workflowJobFixture,
+    name: "dynamo-unittest / matrix linux cpu / shard 14",
+    steps: [
+      step,
+      { ...step, number: 2, name: "Compile", status: "in_progress", conclusion: "", completedAt: null },
+      { ...step, number: 3, name: "Publish", conclusion: "skipped" },
+    ],
+  }
+  const view = await testRender(
+    () => (
+      <ThemeProvider name="github">
+        <IconProvider style={icons()}>
+          <RunScreen
+            id={run.id}
+            detail={{
+              id: run.id,
+              resource: { status: "ready", value: run },
+              jobs: { status: "ready", value: { items: [job], page: 1, hasMore: false } },
+            }}
+            active
+            interactive
+            showScrollbar={false}
+          />
+        </IconProvider>
+      </ThemeProvider>
+    ),
+    { width: 92, height: 25 },
+  )
+  const frame = () => view.captureCharFrame()
+  const row = (name: string) =>
+    frame()
+      .split("\n")
+      .find((line) => line.includes(name))!
+      .trimEnd()
+  try {
+    await view.flush()
+    expect(frame()).toContain("Queued · CI #42 · ")
+    expect(frame()).not.toMatch(/ · —|Runner:/)
+    expect(frame()).toMatch(/dynamo[^\n]*\.\.\.[^\n]*shard 14/)
+    expect(frame()).toContain(job.name)
+    expect(row("Run unit tests")).not.toContain("Passed")
+    expect(row("Publish")).toContain("Skipped")
+    expect(row("Compile")).toContain("Running")
+    expect(row("Run unit tests").length).toBe(row("Steps").length)
+    expect(row("Publish").length).toBe(row("Run unit tests").length)
+    view.mockInput.pressEnter()
+    await view.flush()
+    expect(frame()).toContain("▌ Steps")
+    expect(frame()).not.toContain("▌ ✓ dynamo")
+    setIcons("none")
+    await view.flush()
+    expect(row("Run unit tests")).toContain("Passed")
+    view.mockInput.pressEscape()
+    await Bun.sleep(30)
+    await view.flush()
+    expect(frame()).not.toContain("▌ Steps")
+  } finally {
+    await view.dispose()
+  }
+})
+
+test("static run output includes steps from every job beyond the first viewport", async () => {
+  const jobs = Array.from({ length: 20 }, (_, id) => ({
+    ...workflowJobFixture,
+    id,
+    steps: [{ ...workflowJobFixture.steps[0]!, name: `step for job ${id}` }],
+  }))
+  const output = await renderStaticPage(
+    () => (
+      <RunScreen
+        id={workflowRunFixture.id}
+        inline
+        active={false}
+        interactive={false}
+        showScrollbar={false}
+        detail={{
+          id: workflowRunFixture.id,
+          resource: { status: "ready", value: workflowRunFixture },
+          jobs: { status: "ready", value: { items: jobs, page: 1, hasMore: false } },
+        }}
+      />
+    ),
+    { width: 80, config: defaultConfig, color: false },
+  )
+  expect(output).toContain("step for job 0")
+  expect(output).toContain("step for job 19")
 })

@@ -206,6 +206,7 @@ export function InlineScreen(props: { data: InlineScreenData; config: Config }) 
         {(data) => (
           <RunScreen
             id={data().detail.id}
+            inline
             detail={data().detail}
             active={false}
             interactive={false}

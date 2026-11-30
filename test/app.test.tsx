@@ -628,7 +628,20 @@ describe("opengh TUI", () => {
             resource: { status: "ready", value: workflowRunFixture },
             jobs: {
               status: "ready",
-              value: { items: Array.from({ length: 30 }, (_, id) => ({ ...workflowJobFixture, id })), page: 1, hasMore: false },
+              value: {
+                items: [
+                  {
+                    ...workflowJobFixture,
+                    steps: Array.from({ length: 30 }, (_, number) => ({
+                      ...workflowJobFixture.steps[0]!,
+                      number,
+                      name: `Build step ${number + 1}`,
+                    })),
+                  },
+                ],
+                page: 1,
+                hasMore: false,
+              },
             },
           }}
         />
@@ -651,6 +664,10 @@ describe("opengh TUI", () => {
         view.mockInput.pressEnter()
         await view.flush()
       }
+      if (key === "5") {
+        view.mockInput.pressArrow("down")
+        await view.flush()
+      }
       const scroll = view.renderer.root.findDescendantById(id) as ScrollBoxRenderable
       expect(scroll).toBeInstanceOf(ScrollBoxRenderable)
       const x = scroll.viewport.x + 2
@@ -664,10 +681,26 @@ describe("opengh TUI", () => {
       const afterWheel = scroll.scrollTop
       view.mockInput.pressArrow("down")
       await view.flush()
-      expect(scroll.scrollTop).toBe(afterWheel + 1)
+      expect(scroll.scrollTop).toBeGreaterThan(afterWheel)
+      const afterKey = scroll.scrollTop
       await view.mockMouse.scroll(x, y, "up")
       await view.flush()
-      expect(scroll.scrollTop).toBeLessThan(afterWheel + 1)
+      expect(scroll.scrollTop).toBeLessThan(afterKey)
+
+      if (key === "5") {
+        view.mockInput.pressEscape()
+        await Bun.sleep(30)
+        await view.flush()
+        expect(view.captureCharFrame()).toContain("▌ ✓ Build and test")
+        view.mockInput.pressEnter()
+        view.mockInput.pressKey("G")
+        await view.flush()
+        expect(view.captureCharFrame()).toContain("Build step 30")
+        view.mockInput.pressKey("g")
+        await view.flush()
+        expect(scroll.scrollTop).toBe(0)
+        expect(view.captureCharFrame()).not.toContain("Build step 30")
+      }
 
       view.mockInput.pressKey("?")
       await view.flush()

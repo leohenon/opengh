@@ -155,8 +155,8 @@ export function Help(props: {
         return [entry("navigation.activate", "open workflow run"), entry("item.open", "open on GitHub"), entry("item.copy", "copy run URL")]
       case "run":
         return [
-          entry("navigation.back", "back to workflow runs"),
-          entry("navigation.activate", "load more jobs"),
+          entry("navigation.back", "back to jobs / workflow runs"),
+          entry("navigation.activate", "read / scroll selected detail"),
           entry("item.open", "open on GitHub"),
           entry("item.copy", "copy run URL"),
         ]

@@ -27,7 +27,7 @@ test("Help puts primary actions before secondary actions and omits redundant nav
     ["commit", "back to commits"],
     ["issue", "back to issues"],
     ["pull", "back to pull requests"],
-    ["run", "back to workflow runs"],
+    ["run", "back to jobs / workflow runs"],
     ["diff", "close diff; return to origin"],
   ] as const
   try {

@@ -377,6 +377,7 @@ function AppContent(props: AppProps) {
   const [conversationComment, setConversationComment] = createSignal<ConversationCommentTarget>()
   const [conversationCommentOpen, setConversationCommentOpen] = createSignal(false)
   const [conversationCommentFocused, setConversationCommentFocused] = createSignal(false)
+  const [readingRun, setReadingRun] = createSignal(false)
   const [conversationCommentHint, setConversationCommentHint] = createSignal<string>()
   const [localCommentDrafts, setLocalCommentDrafts] = createSignal(new Map<string, string>())
   const [commentConfirmOnly, setCommentConfirmOnly] = createSignal(false)
@@ -2640,9 +2641,8 @@ function AppContent(props: AppProps) {
     }
     if (activeRunId())
       return hint(
-        back,
+        ...(readingRun() ? [["navigation.back", "jobs"] as const] : [["navigation.activate", "read detail"] as const, back]),
         ...retry,
-        ...more(runDetail().jobs.status !== "loading" && runDetail().jobs.value?.hasMore),
         ...refresh,
         ...common,
         github,
@@ -2826,9 +2826,6 @@ function AppContent(props: AppProps) {
         if (diff) {
           if (diffResource().status !== "error") return false
           void props.onLoadDiff?.(diff, true)
-        } else if (activeRunId()) {
-          clearRunFailures(activeRunId()!)
-          void props.onLoadMoreRunJobs?.()
         } else if (activeCommitSha()) void props.onLoadMoreCommitFiles?.()
         else if (activeIssueNumber()) void props.onLoadMoreIssueComments?.()
         else if (activePullNumber()) void props.onLoadMorePullComments?.()
@@ -3292,9 +3289,18 @@ function AppContent(props: AppProps) {
                                 <RunScreen
                                   id={id}
                                   summary={runSummary()}
+                                  onReadingChange={setReadingRun}
                                   detail={runDetail()}
                                   active={page() === "actions"}
                                   onRefresh={props.onLoadRun ? () => props.onLoadRun!(id) : undefined}
+                                  onLoadMore={
+                                    props.onLoadMoreRunJobs
+                                      ? () => {
+                                          clearRunFailures(id)
+                                          void props.onLoadMoreRunJobs?.()
+                                        }
+                                      : undefined
+                                  }
                                   interactive={page() === "actions" && overlay() === undefined}
                                   showScrollbar={config().showScrollbars}
                                   pageWidth={config().pageWidth}

@@ -403,7 +403,7 @@ export function SelectableList<T>(props: {
                   }}
                 >
                   <text width={2} fg={colors.blue}>
-                    {active() ? "▌" : " "}
+                    {active() && !props.dimSelection ? "▌" : " "}
                   </text>
                   {props.children(item, active)}
                 </box>
