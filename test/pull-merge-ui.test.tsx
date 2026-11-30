@@ -123,6 +123,15 @@ test("merge UI hides unauthorized actions, explains blockers, confirms methods a
     await settle()
     expect(view.captureCharFrame()).toContain("GitHub default title")
     expect(view.captureCharFrame()).toContain("GitHub default description")
+    const bodyEditor = view.renderer.root.findDescendantById("merge-message-body") as TextareaRenderable
+    expect(bodyEditor.width).toBe(82)
+    expect(bodyEditor.height).toBeGreaterThanOrEqual(15)
+    view.resize(58, 20)
+    await settle()
+    expect(bodyEditor.width).toBe(52)
+    expect(view.captureCharFrame()).toContain("Continue")
+    view.resize(110, 34)
+    await settle()
     view.mockInput.pressKey("a", { ctrl: true })
     view.mockInput.pressKey("k", { ctrl: true })
     await settle()
@@ -137,7 +146,6 @@ test("merge UI hides unauthorized actions, explains blockers, confirms methods a
     await view.mockInput.typeText("Custom description")
     view.mockInput.pressEnter()
     await view.mockInput.typeText("Second line")
-    const bodyEditor = view.renderer.root.findDescendantById("merge-message-body") as TextareaRenderable
     const headlineEditor = view.renderer.root.findDescendantById("merge-message-headline") as TextareaRenderable
     await clickControl(view, "merge-message-continue")
     expect(view.captureCharFrame()).toContain("Custom squash title")

@@ -35,6 +35,7 @@ export function PullMergeDialog(props: {
   const [selected, setSelected] = createSignal(0)
   const [method, setMethod] = createSignal<PullMergeMethod>()
   const [stage, setStage] = createSignal<"methods" | "edit" | "confirm">("methods")
+  const popupWidth = () => (stage() === "edit" ? 86 : 64)
   const [message, setMessage] = createSignal<PullMergeDraft>()
   const [field, setField] = createSignal<"headline" | "body">("headline")
   const [loading, setLoading] = createSignal(false)
@@ -141,10 +142,12 @@ export function PullMergeDialog(props: {
 
   return (
     <Popup
-      width={64}
+      width={popupWidth()}
       height={
-        (stage() === "edit" ? 22 : stage() === "confirm" ? (method() === "squash" ? 18 : 10) : props.methods.length + 6) +
-        (props.reason && !props.checking ? 1 + Math.min(8, wrappedRows(props.reason, insetPopupSize(dimensions().width, 64) - 4)) : 0)
+        (stage() === "edit" ? 27 : stage() === "confirm" ? (method() === "squash" ? 18 : 10) : props.methods.length + 6) +
+        (props.reason && !props.checking
+          ? 1 + Math.min(8, wrappedRows(props.reason, insetPopupSize(dimensions().width, popupWidth()) - 4))
+          : 0)
       }
       placement="center"
       zIndex={250}
