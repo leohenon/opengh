@@ -36,12 +36,13 @@ export function ReviewEditor(
     repositoryUrl: string
     headSha: string
     showScrollbar: boolean
+    edit?: boolean
     saveLabel: string
     saveDisabledReason?: string
     confirmTitle?: string
     allowEmpty?: boolean
     onChange?(body: string): void
-    onSave(body: string): void
+    onSave(body: string): void | Promise<void>
     onClose(): void
     onHintChange(hint: string | undefined): void
   },
@@ -55,22 +56,38 @@ export function ReviewEditor(
   const [body, setBody] = createSignal(props.body)
   const [error, setError] = createSignal<string>()
   const [confirming, setConfirming] = createSignal(false)
+  const [saving, setSaving] = createSignal(false)
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
   let writer: TextareaRenderable | undefined
   onMount(() => writer?.gotoBufferEnd())
   let scroll: ScrollBoxRenderable | undefined
   const composer = createMarkdownComposer(props, {
     editor: () => writer,
     scroll: () => scroll,
-    blocked: () => confirming(),
+    blocked: () => confirming() || saving(),
     onError: setError,
   })
-  const blocked = () => confirming() || composer.externalEditing()
-  const canSave = () => !props.saveDisabledReason && (props.allowEmpty || !!body().trim())
+  const blocked = () => confirming() || saving() || composer.externalEditing()
+  const canSave = () => !props.saveDisabledReason && (props.allowEmpty || !!body().trim()) && (!props.edit || body() !== props.body)
   createEffect(() => {
-    if (props.saveDisabledReason) setConfirming(false)
+    if (!props.edit && props.saveDisabledReason) setConfirming(false)
   })
-  const save = () => {
-    if (!blocked() && canSave()) setConfirming(true)
+  const save = async () => {
+    if (blocked() || !canSave()) return
+    if (!props.edit) return setConfirming(true)
+    setSaving(true)
+    setError(undefined)
+    try {
+      await props.onSave(body())
+      if (!disposed) props.onClose()
+    } catch (cause) {
+      if (!disposed) setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      if (!disposed) setSaving(false)
+    }
   }
   const clear = () => {
     if (blocked()) return
@@ -84,6 +101,7 @@ export function ReviewEditor(
     }
   }
   const confirm = () => {
+    if (props.edit) return props.onClose()
     if (!canSave()) return
     setConfirming(false)
     setError(undefined)
@@ -94,30 +112,34 @@ export function ReviewEditor(
     }
   }
   const close = () => {
-    if (composer.externalEditing()) return
+    if (composer.externalEditing() || saving()) return
     if (confirming()) setConfirming(false)
+    else if (props.edit && body() !== props.body) setConfirming(true)
     else props.onClose()
   }
   createEffect(() =>
     props.onHintChange(
-      confirming()
-        ? keys.hints(["dialog.confirm", "confirm"], ["dialog.close", "back"])
-        : keys.hints(
-            ...(canSave() ? [["dialog.submit", "post"] as const] : []),
-            ["dialog.close", "back"],
-            ["dialog.togglePreview", composer.preview() ? "write" : "preview"],
-            ["dialog.toggleExpanded", composer.expanded() ? "restore" : "expand"],
-            ["dialog.discard", "clear"],
-            ["dialog.externalEditor", "editor"],
-          ),
+      saving()
+        ? "Saving…"
+        : confirming()
+          ? keys.hints(["dialog.confirm", props.edit ? "discard" : "confirm"], ["dialog.close", "back"])
+          : keys.hints(
+              ...(canSave() ? [["dialog.submit", props.edit ? "save" : "post"] as const] : []),
+              ["dialog.close", "back"],
+              ["dialog.togglePreview", composer.preview() ? "write" : "preview"],
+              ["dialog.toggleExpanded", composer.expanded() ? "restore" : "expand"],
+              ["dialog.discard", "clear"],
+              ["dialog.externalEditor", "editor"],
+            ),
     ),
   )
   onCleanup(() => props.onHintChange(undefined))
+  useKeyActions({}, { when: saving, priority: 200, modal: true })
   useKeyActions({ "dialog.close": close, "dialog.confirm": confirm }, { when: confirming, priority: 180, modal: true })
   useKeyActions(
     {
       "dialog.close": close,
-      "dialog.submit": save,
+      "dialog.submit": () => void save(),
       "dialog.discard": clear,
       ...composer.actions,
     },
@@ -215,14 +237,14 @@ export function ReviewEditor(
         <Popup width={64} height={7} placement="center" zIndex={350} onClose={close}>
           <box flexGrow={1} minHeight={0} paddingX={2} paddingBottom={1} flexDirection="column">
             <text height={1} flexShrink={0} fg={colors.text} attributes={TextAttributes.BOLD}>
-              {props.confirmTitle ?? "Post inline comment?"}
+              {props.edit ? "Discard unsaved changes?" : (props.confirmTitle ?? "Post inline comment?")}
             </text>
             <text maxHeight={3} flexShrink={0} wrapMode="word" fg={colors.text}>
               {titleFor(insetPopupSize(dimensions().width, 64) - 4)}
             </text>
             <box flexGrow={1} minHeight={0} />
             <Action id="inline-comment-confirm" onActivate={confirm}>
-              Confirm
+              {props.edit ? "Discard" : "Confirm"}
             </Action>
           </box>
         </Popup>

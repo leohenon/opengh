@@ -92,7 +92,17 @@ export type ReactionTarget = (
   | { kind: "review-comment"; number: number; id: string }
 ) & { nodeId?: string }
 
+export type CommentEditTarget = {
+  repositoryId: number
+  parent: IssueActionParent
+  number: number
+  id: number
+  nodeId: string
+  body: string
+}
+
 export type IssueComment = Partial<ReactionState> & {
+  canEdit?: boolean
   id: number
   nodeId?: string
   author: string

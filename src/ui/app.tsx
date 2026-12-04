@@ -33,6 +33,7 @@ import type {
   IssueActionResult,
   IssueDetail,
   IssueEditTarget,
+  CommentEditTarget,
   IssueTemplate,
   Paginated,
   PullContext,
@@ -101,6 +102,7 @@ import { PullReviewDialog, ReviewCommentDialog, ReviewEditor } from "./component
 import { IssueActionDialog, IssueActionsMenu } from "./components/issue-actions"
 import { IssueAssigneesPicker } from "./components/issue-assignees-picker"
 import type { ActivityComment, ThreadReplyEditor } from "./components/activity-comment-composer"
+import { relativeTime } from "./format"
 import { gitHubMarkdownPreview } from "./github-markdown"
 import { PullMergeDialog } from "./components/pull-merge-dialog"
 import { PullDraftDialog } from "./components/pull-draft-dialog"
@@ -157,6 +159,8 @@ type Overlay =
   | "pull-draft"
   | "pull-review"
   | "review-comment"
+  | "edit-comment"
+  | "edit-comment-picker"
   | "reply-picker"
   | "review-reply"
   | "reply-confirm"
@@ -271,6 +275,7 @@ export type AppProps = {
   onLoadPullMergeMessage?: (number: number, expectedHeadSha: string) => Promise<PullMergeDraft>
   onUpdatePullDraft?: (number: number, draft: boolean) => Promise<PullRequestDetail>
   onEditIssueText?: (target: IssueEditTarget, draft: ComposeDraft) => Promise<void>
+  onEditComment?: (target: CommentEditTarget, body: string) => Promise<void>
   onCreateIssue?: (title: string, body: string) => Promise<IssueDetail>
   onLoadIssueTemplates?: () => Promise<IssueTemplate[]>
   onComparePull?: (repository: PullRepository, base: string, head: string) => Promise<PullBranchComparison>
@@ -609,6 +614,7 @@ function AppContent(props: AppProps) {
     canAct("duplicate") ||
     canAct("assignees") ||
     canEditText() ||
+    editableComments().length > 0 ||
     canOfferMerge() ||
     canChangeDraft(true) ||
     canChangeDraft(false) ||
@@ -731,6 +737,29 @@ function AppContent(props: AppProps) {
     Boolean(
       activePullNumber() && pullDetail().resource.value?.state === "open" && (pullDetail().context.value?.readiness.checks.length ?? 0) > 5,
     )
+  const editableComments = createMemo(() => {
+    if (!props.onEditComment || (!activeIssueNumber() && !activePullNumber())) return []
+    const detail = activePullNumber() ? pullDetail() : issueDetail()
+    if (detail.comments.status !== "ready" || detail.resource.status !== "ready") return []
+    return detail.comments.value.items
+      .filter((c) => c.canEdit && c.nodeId)
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id)
+  })
+  const [editingComment, setEditingComment] = createSignal<CommentEditTarget>()
+  const openCommentEditor = (id: number) => {
+    const comment = editableComments().find((c) => c.id === id)
+    const number = activePullNumber() ?? activeIssueNumber()
+    if (!number || !comment?.nodeId) return
+    setEditingComment({
+      repositoryId: data().repo.id,
+      parent: activePullNumber() ? "pull" : "issue",
+      number,
+      id,
+      nodeId: comment.nodeId,
+      body: comment.body,
+    })
+    setOverlay("edit-comment")
+  }
   const canActOnPull = (kind: IssueActionKind) => {
     const number = activePullNumber()
     const pull = pullDetail().resource.value
@@ -1998,6 +2027,8 @@ function AppContent(props: AppProps) {
     setNavigation((state) => navigate(back(state), "overview"))
     if (
       overlay() === "issue-references" ||
+      overlay() === "edit-comment" ||
+      overlay() === "edit-comment-picker" ||
       overlay() === "reply-picker" ||
       overlay() === "issue-actions" ||
       overlay() === "edit-text" ||
@@ -2437,6 +2468,17 @@ function AppContent(props: AppProps) {
               },
             ]
           : []),
+        ...(target.kind === "comment" && editableComments().some((c) => c.id === target.id && c.nodeId === target.nodeId)
+          ? [
+              {
+                label: "Edit comment…",
+                run: () => openCommentEditor(target.id),
+                get disabled() {
+                  return !editableComments().some((c) => c.id === target.id && c.nodeId === target.nodeId)
+                },
+              },
+            ]
+          : []),
         ...(thread ? [{ label: "Reply in thread…", run: () => openReply(thread.id, commentId) }] : []),
         {
           label: "React",
@@ -2609,6 +2651,8 @@ function AppContent(props: AppProps) {
       overlay() === "new-pull"
     )
       return issueActionHint()
+    if (overlay() === "edit-comment") return issueActionHint()
+    if (overlay() === "edit-comment-picker") return hint(["picker.accept", "edit"], [["picker.up", "picker.down"], "select"], close)
     if (overlay() === "reply-picker") return hint(["picker.accept", "reply"], [["picker.up", "picker.down"], "select"], close)
     if (overlay() === "issue-actions") return hint(open, close)
     if (overlay() === "help") return hint(close)
@@ -3633,6 +3677,7 @@ function AppContent(props: AppProps) {
                               : undefined
                           }
                           onEdit={canEditText() ? openTextEditor : undefined}
+                          onEditComment={editableComments().length ? () => setOverlay("edit-comment-picker") : undefined}
                           onSelect={openIssueAction}
                           onClose={() => setOverlay()}
                         />
@@ -3827,6 +3872,59 @@ function AppContent(props: AppProps) {
                               if (context && JSON.stringify({ ...context, body: input.body }) === JSON.stringify(input))
                                 void submitInlineComment(input.body)
                             }}
+                          />
+                        )}
+                      </Show>
+                      <Show when={overlay() === "edit-comment-picker"}>
+                        <SearchablePicker
+                          title="Edit a conversation comment"
+                          placeholder="Filter by author or text…"
+                          empty="No matching editable comments."
+                          height={18}
+                          rowHeight={2}
+                          items={editableComments()}
+                          itemKey={(c) => c.id}
+                          showScrollbar={config().showScrollbars}
+                          match={(c, q) => (`${c.author} ${c.body}`.toLowerCase().includes(q.toLowerCase()) ? 0 : undefined)}
+                          onSelect={(c) => openCommentEditor(c.id)}
+                          onClose={() => setOverlay()}
+                        >
+                          {(c) => (
+                            <box flexGrow={1} flexBasis={0} minWidth={0} flexDirection="column">
+                              <text height={1} truncate wrapMode="none" fg={colors.text}>
+                                {c.body.trim().split(/\r?\n/, 1)[0]}
+                              </text>
+                              <text height={1} fg={colors.muted}>
+                                @{c.author} · {relativeTime(c.createdAt)}
+                              </text>
+                            </box>
+                          )}
+                        </SearchablePicker>
+                      </Show>
+                      <Show when={overlay() === "edit-comment" ? editingComment() : undefined} keyed>
+                        {(target) => (
+                          <ReviewEditor
+                            edit
+                            title={`Edit comment on ${target.parent === "pull" ? "PR" : "issue"} #${target.number}`}
+                            body={target.body}
+                            saveLabel="Save"
+                            repositoryUrl={data().repo.url}
+                            headSha={data().repo.defaultBranch}
+                            showScrollbar={config().showScrollbars}
+                            showStatusBarHints={config().showStatusBarHints}
+                            saveDisabledReason={
+                              target.repositoryId === data().repo.id &&
+                              (target.parent === "pull" ? activePullNumber() : activeIssueNumber()) === target.number &&
+                              editableComments().some((c) => c.id === target.id && c.nodeId === target.nodeId)
+                                ? undefined
+                                : "This comment is no longer editable."
+                            }
+                            onSave={(body) => props.onEditComment!(target, body)}
+                            onClose={() => {
+                              setOverlay()
+                              setEditingComment()
+                            }}
+                            onHintChange={setIssueActionHint}
                           />
                         )}
                       </Show>

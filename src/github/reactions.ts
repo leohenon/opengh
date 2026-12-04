@@ -175,14 +175,14 @@ export function createGitHubReactions(transport: GitHubTransport) {
     }
   }
   const commentReactions = async (items: readonly { node_id?: string }[], options?: RequestOptions) => {
-    const states = new Map<string, ReactionState>()
+    const states = new Map<string, Partial<ReactionState> & { canEdit?: boolean }>()
     const ids = [
       ...new Set(items.map((item) => item.node_id).filter((id): id is string => typeof id === "string" && Boolean(id.trim()))),
     ].slice(0, 100)
     if (!transport.graphql || !ids.length) return states
     try {
       const data = await request(
-        `query CommentReactions { nodes(ids: ${JSON.stringify(ids)}) { ... on Reactable { id ${reactionFields} } } }`,
+        `query CommentReactions { nodes(ids: ${JSON.stringify(ids)}) { ... on IssueComment { id ${reactionFields} viewerCanUpdate repository { isArchived } } } }`,
         {},
         options,
       )
@@ -190,7 +190,8 @@ export function createGitHubReactions(transport: GitHubTransport) {
       if (Array.isArray(data.nodes))
         for (const node of data.nodes) {
           const value = parseReactionState(node)
-          if (value && typeof node.id === "string" && ids.includes(node.id)) states.set(node.id, value)
+          if (typeof node?.id === "string" && ids.includes(node.id))
+            states.set(node.id, { ...value, canEdit: node.viewerCanUpdate === true && node.repository?.isArchived === false })
         }
     } catch (error) {
       if (isRequestInterrupted(error, options)) throw error

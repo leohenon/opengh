@@ -2014,3 +2014,31 @@ for (const parent of ["issue", "pull"] as const) {
     expect(calls).toEqual([[path, "PATCH", { body: "" }]])
   })
 }
+
+test("conversation comment edits check identity and changed text, and reconcile an uncertain PATCH without retrying", async () => {
+  const path = `repositories/${repository.id}/issues/comments/1234`
+  const target = { parent: "pull" as const, repositoryId: repository.id, number: 42, id: 1234, nodeId: "IC_test", body: "original" }
+  const remote = {
+    id: 1234,
+    node_id: target.nodeId,
+    body: target.body,
+    issue_url: `https://api.github.com/repos/${repository.nameWithOwner}/issues/42`,
+    updated_at: "2026-01-01T00:00:00Z",
+  }
+  const writes: unknown[] = []
+  const client = createGitHubClient({
+    ...transport({ [path]: remote }),
+    async mutate(endpoint, method, input) {
+      writes.push([endpoint, method, input])
+      Object.assign(remote, input)
+      throw new Error("Timeout")
+    },
+  })
+  await expect(client.updateCommentBody(repository, target, "  ")).rejects.toThrow("blank")
+  await expect(client.updateCommentBody(repository, { ...target, id: 456 }, "edited")).rejects.toThrow("expected conversation comment")
+  await expect(client.updateCommentBody(repository, { ...target, number: 41 }, "edited")).rejects.toThrow("expected conversation comment")
+  await expect(client.updateCommentBody(repository, { ...target, body: "stale" }, "edited")).rejects.toThrow("changed on GitHub")
+  expect(await client.updateCommentBody(repository, target, "**edited**")).toMatchObject({ body: "**edited**" })
+  await client.updateCommentBody(repository, target, "**edited**")
+  expect(writes).toEqual([[path, "PATCH", { body: "**edited**" }]])
+})

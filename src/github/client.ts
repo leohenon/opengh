@@ -4,6 +4,7 @@ import type {
   CommitSummary,
   ForcePushCommit,
   IssueComment,
+  CommentEditTarget,
   IssueCloser,
   IssueDetail,
   IssueEditTarget,
@@ -944,7 +945,56 @@ export function createGitHubClient(transport: GitHubTransport, commentStorage?: 
     }
   }
 
-  const createIssueComment = createIssueComments(transport, commentStorage)
+  const postIssueComment = createIssueComments(transport, commentStorage)
+  const createIssueComment: typeof postIssueComment = async (...args) => {
+    const comment = await postIssueComment(...args)
+    if (!comment.nodeId) return comment
+    const states = await commentReactions([{ node_id: comment.nodeId }]).catch(() => undefined)
+    return { ...comment, ...states?.get(comment.nodeId) }
+  }
+
+  const updateCommentBody = async (repository: RepositoryTarget, target: CommentEditTarget, body: string) => {
+    if (!transport.mutate) throw new Error("GitHub transport does not support mutations.")
+    if (
+      target.repositoryId !== repository.id ||
+      !Number.isSafeInteger(target.id) ||
+      target.id <= 0 ||
+      !Number.isSafeInteger(target.number) ||
+      target.number <= 0 ||
+      !target.nodeId
+    )
+      throw new Error("Invalid conversation comment target.")
+    if (!body.trim()) throw new Error("The comment must not be blank.")
+    const path = `${repositoryPath(repository)}/issues/comments/${target.id}`
+    const parse = (response: unknown) => {
+      const item = record(response)
+      if (
+        !item ||
+        item.id !== target.id ||
+        item.node_id !== target.nodeId ||
+        typeof item.issue_url !== "string" ||
+        item.issue_url.toLowerCase() !== `https://api.github.com/repos/${repository.nameWithOwner.toLowerCase()}/issues/${target.number}` ||
+        typeof item.body !== "string" ||
+        typeof item.updated_at !== "string" ||
+        !Number.isFinite(Date.parse(item.updated_at))
+      )
+        throw new Error("GitHub did not return the expected conversation comment.")
+      return { body: item.body, updatedAt: item.updated_at }
+    }
+    const read = async () => parse(await transport.json(path))
+    const fresh = await read()
+    if (fresh.body === body) return fresh
+    if (fresh.body !== target.body) throw new Error("This comment changed on GitHub. Copy your edits and refresh before saving.")
+    try {
+      const saved = parse(await transport.mutate(path, "PATCH", { body }))
+      if (saved.body === body) return saved
+    } catch (error) {
+      if (isDefiniteRejection(error)) throw error
+    }
+    const saved = await read().catch(() => undefined)
+    if (saved?.body === body) return saved
+    throw new Error("Couldn't confirm the edit on GitHub. Your changes are still in the editor.")
+  }
 
   const createIssue = async (repository: Repo, title: string, body: string): Promise<IssueDetail> => {
     if (!transport.mutate) throw new Error("GitHub transport does not support mutations.")
@@ -2113,6 +2163,7 @@ export function createGitHubClient(transport: GitHubTransport, commentStorage?: 
     issueKind,
     issue,
     issueComments,
+    updateCommentBody,
     createIssueComment,
     createIssue,
     createPull,
@@ -2163,6 +2214,7 @@ export const loadGitHubHasIssues = client.hasIssues
 export const loadGitHubIssueKind = client.issueKind
 export const loadGitHubIssue = client.issue
 export const loadGitHubIssueComments = client.issueComments
+export const updateGitHubCommentBody = client.updateCommentBody
 export const createGitHubIssueComment = client.createIssueComment
 export const createGitHubIssue = client.createIssue
 export const createGitHubPull = client.createPull

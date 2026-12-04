@@ -27,6 +27,7 @@ export function IssueActionsMenu(props: {
   draftAction?: "draft" | "ready"
   onChangeDraft?(draft: boolean): void
   onEdit?(): void
+  onEditComment?(): void
   onReview?(): void
   checks?: { expanded: boolean; onToggle(): void }
   onOpenGitHub?(): void
@@ -44,7 +45,7 @@ export function IssueActionsMenu(props: {
         : [{ kind: "reopen", label: `Reopen ${props.parent === "pull" ? "PR" : "issue"}…` }]
     actions.push({ kind: "assignees", label: "Edit assignees…" })
     const visible: {
-      kind: Exclude<IssueActionKind, "comment"> | "merge" | "github" | "review" | "edit" | "draft" | "ready" | "checks"
+      kind: Exclude<IssueActionKind, "comment"> | "merge" | "github" | "review" | "edit-comment" | "edit" | "draft" | "ready" | "checks"
       label: string
       disabled?: boolean
     }[] = actions.filter((item) => !(props.parent === "pull" && item.kind === "duplicate") && props.permissions?.[item.kind])
@@ -55,11 +56,12 @@ export function IssueActionsMenu(props: {
       visible.unshift({ kind: "merge", label: "Merge…", disabled: !!props.merge.reason })
       if (props.merge.reason && !props.merge.checking && props.onOpenGitHub) visible.push({ kind: "github", label: "Open on GitHub" })
     }
+    if (props.onEditComment) visible.push({ kind: "edit-comment", label: "Edit comment…" })
     if (props.onReview) visible.push({ kind: "review", label: "Review…" })
     if (props.parent === "pull" && props.checks)
       visible.push({ kind: "checks", label: props.checks.expanded ? "Show fewer checks" : "Show all checks" })
     if (props.parent === "pull") {
-      const order = ["review", "merge", "edit", "assignees", "draft", "ready", "close", "reopen", "checks", "github"]
+      const order = ["review", "merge", "edit", "edit-comment", "assignees", "draft", "ready", "close", "reopen", "checks", "github"]
       visible.sort((left, right) => order.indexOf(left.kind) - order.indexOf(right.kind))
     }
     return visible
@@ -86,6 +88,7 @@ export function IssueActionsMenu(props: {
     setSelected(index)
     if (item.kind === "edit") props.onEdit?.()
     else if (item.kind === "merge") props.onMerge?.()
+    else if (item.kind === "edit-comment") props.onEditComment?.()
     else if (item.kind === "review") props.onReview?.()
     else if (item.kind === "checks") props.checks?.onToggle()
     else if (item.kind === "github") props.onOpenGitHub?.()

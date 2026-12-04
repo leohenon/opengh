@@ -800,6 +800,7 @@ export function Root(props: {
                                 onMergePull={tracked(session.mergePull)}
                                 onUpdatePullDraft={tracked(session.updatePullDraft)}
                                 onEditIssueText={tracked(session.editIssueText)}
+                                onEditComment={tracked(session.editComment)}
                                 onCreateIssue={tracked(session.createIssue)}
                                 onLoadIssueTemplates={session.loadIssueTemplates}
                                 onComparePull={session.comparePullBranches}

@@ -82,6 +82,7 @@ function readySession() {
       throw new Error("Changing PR stage is unavailable.")
     },
     editIssueText: async () => {},
+    editComment: async () => {},
     createIssue: async () => {
       throw new Error("Issue creation is unavailable.")
     },

@@ -253,7 +253,10 @@ test("description and comment reads retain REST fallback and enrich viewer state
     async graphql<T>(query: string) {
       if (failed) throw new Error("GraphQL unavailable")
       expect(query).toContain("viewerHasReacted")
-      if (query.includes("CommentReactions")) return { data: { nodes: [subject("C99")] } } as T
+      if (query.includes("CommentReactions")) {
+        expect(query).toContain("viewerCanUpdate")
+        return { data: { nodes: [{ ...subject("C99"), viewerCanUpdate: true, repository: { isArchived: false } }] } } as T
+      }
       return {
         data: {
           repository: {
@@ -277,6 +280,7 @@ test("description and comment reads retain REST fallback and enrich viewer state
   expect((await client.issueComments("owner/repo", 42)).items[0]).toMatchObject({
     id: 99,
     nodeId: "C99",
+    canEdit: true,
     reactions: { heart: 9 },
     viewerReactions: ["heart"],
   })

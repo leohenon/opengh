@@ -33,6 +33,7 @@ import {
   loadGitHubPullTemplates,
   loadGitHubOpenPull,
   loadGitHubIssueTemplates,
+  updateGitHubCommentBody,
   createGitHubIssueComment,
   updateGitHubIssueText,
   updateGitHubIssueState,
@@ -73,6 +74,7 @@ import type {
   IssueEditTarget,
   IssueText,
   IssueComment,
+  CommentEditTarget,
   IssueTemplate,
   IssueReference,
   IssueActionKind,
@@ -157,6 +159,7 @@ export type RepositoryLoaders = {
   openPull?(repository: RepositoryTarget, base: string, head: string): Promise<PullRequestSummary | undefined>
   pullRepositories?(repository: Repo): Promise<PullRepositories>
   pullTemplates?(repository: RepositoryTarget): Promise<PullRequestTemplate[]>
+  updateCommentBody?: typeof updateGitHubCommentBody
   createIssueComment?(
     repository: Repo,
     number: number,
@@ -223,6 +226,7 @@ export type RepositorySession = {
   loadPull(number: number, options?: ConversationLoadOptions): Promise<PullContext | void>
   updatePullDraft(number: number, draft: boolean): Promise<PullRequestDetail>
   editIssueText(target: IssueEditTarget, draft: IssueText): Promise<void>
+  editComment(target: CommentEditTarget, body: string): Promise<void>
   createIssue(title: string, body: string): Promise<IssueDetail>
   loadIssueTemplates(): Promise<IssueTemplate[]>
   comparePullBranches(repository: RepositoryTarget, base: string, head: string): Promise<PullBranchComparison>
@@ -298,6 +302,7 @@ const defaultLoaders: RepositoryLoaders = {
   pullTemplates: loadGitHubPullTemplates,
   createPull: createGitHubPull,
   openPull: loadGitHubOpenPull,
+  updateCommentBody: updateGitHubCommentBody,
   createIssueComment: createGitHubIssueComment,
   updateIssueState: updateGitHubIssueState,
   updatePullState: updateGitHubPullState,
@@ -669,6 +674,8 @@ export function createRepositorySession(
     `${repository.toLowerCase()}@${repositoryIds.get(repository.toLowerCase()) ?? "unknown"}`
   const issueKey = (repository: string, number: number, parent: IssueActionParent = "issue") =>
     `${cacheRepositoryKey(repository)}#${number}${parent === "pull" ? ":pull" : ""}`
+  const pendingCommentEdits = new Set<string>()
+  const commentEditRevision = new Map<string, number>()
   const postedComments = new Map<string, IssueComment[]>()
   const issueWriteRevision = new Map<string, number>()
   const issueActionRevision = new Map<string, number>()
@@ -1636,7 +1643,9 @@ export function createRepositorySession(
     previous?: Paginated<IssueComment>,
     options: RequestOptions = { signal: pullAbort.signal },
     reconcileComments = false,
-  ) => {
+  ): Promise<void> => {
+    const key = issueKey(repository, number, "pull")
+    const editRevision = commentEditRevision.get(key)
     const revision = reactionRevision
     const postedBeforeRead = reconcileComments ? new Set(postedComments.get(issueKey(repository, number, "pull"))) : undefined
     try {
@@ -1650,6 +1659,8 @@ export function createRepositorySession(
         ),
       )
       if (request !== pullGeneration) return
+      if (editRevision !== commentEditRevision.get(key))
+        return fetchPullComments(repository, number, request, pageCount, previous, options, reconcileComments)
       const value = withCommentReactions(
         "pull",
         number,
@@ -2037,6 +2048,8 @@ export function createRepositorySession(
     const { number } = detail
     const value = detail.comments.value
     const request = pullGeneration
+    const key = issueKey(current.repository, number, "pull")
+    const editRevision = commentEditRevision.get(key)
     const revision = reactionRevision
     const reload = value === undefined || (detail.comments.status === "error" && detail.comments.phase === "load")
     if (!reload && !value?.hasMore) return
@@ -2047,6 +2060,8 @@ export function createRepositorySession(
         loaders.issueComments(current.data.repo, number, value!.page + 1, options),
       )
       if (request !== pullGeneration) return
+      if (editRevision !== commentEditRevision.get(key))
+        return fetchPullComments(current.repository, number, request, value!.page + 1, value, undefined, options.reconcileComments)
       setPullDetail((latest) => {
         if (latest?.number !== number) return latest
         const merged = new Map((latest.comments.value?.items ?? value!.items).map((comment) => [comment.id, comment]))
@@ -2140,7 +2155,9 @@ export function createRepositorySession(
     previous?: Paginated<IssueComment>,
     options: RequestOptions = { signal: issueAbort.signal },
     reconcileComments = false,
-  ) => {
+  ): Promise<void> => {
+    const key = issueKey(repository, number, "issue")
+    const editRevision = commentEditRevision.get(key)
     const revision = reactionRevision
     const postedBeforeRead = reconcileComments ? new Set(postedComments.get(issueKey(repository, number))) : undefined
     try {
@@ -2154,6 +2171,8 @@ export function createRepositorySession(
         ),
       )
       if (request !== issueGeneration) return
+      if (editRevision !== commentEditRevision.get(key))
+        return fetchIssueComments(repository, number, request, pageCount, previous, options, reconcileComments)
       const value = withCommentReactions(
         "issue",
         number,
@@ -2347,6 +2366,8 @@ export function createRepositorySession(
     const { number } = detail
     const value = detail.comments.value
     const request = issueGeneration
+    const key = issueKey(current.repository, number, "issue")
+    const editRevision = commentEditRevision.get(key)
     const revision = reactionRevision
     const reload = value === undefined || (detail.comments.status === "error" && detail.comments.phase === "load")
     if (!reload && !value?.hasMore) return
@@ -2358,6 +2379,8 @@ export function createRepositorySession(
         loaders.issueComments(current.data.repo, number, value!.page + 1, options),
       )
       if (request !== issueGeneration) return
+      if (editRevision !== commentEditRevision.get(key))
+        return fetchIssueComments(current.repository, number, request, value!.page + 1, value, undefined, options.reconcileComments)
       setIssueDetail((latest) => {
         if (latest?.number !== number) return latest
         const existing = latest.comments.value?.items ?? value!.items
@@ -2622,6 +2645,48 @@ export function createRepositorySession(
     })
     if (kind === "assignees" && !assignableUsers()) void loadAssignableUsers()
   }
+  const editComment = async (target: CommentEditTarget, body: string) => {
+    const current = state()
+    const { number, parent, id, nodeId } = target
+    const detail = parent === "pull" ? pullDetail() : issueDetail()
+    if (
+      current.status !== "ready" ||
+      current.data.repo.id !== target.repositoryId ||
+      detail?.number !== number ||
+      detail.resource.status !== "ready" ||
+      detail.comments.status !== "ready" ||
+      !loaders.updateCommentBody
+    )
+      throw new Error("Refresh the conversation before editing this comment.")
+    const comment = detail.comments.value.items.find((item) => item.id === id && item.nodeId === nodeId)
+    if (!comment?.canEdit) throw new Error("This comment is no longer editable.")
+    if (pendingCommentEdits.has(nodeId)) throw new Error("This comment is already being saved.")
+    if (!body.trim()) throw new Error("The comment must not be blank.")
+    const key = issueKey(current.repository, number, parent)
+    pendingCommentEdits.add(nodeId)
+    try {
+      const saved = await loaders.updateCommentBody(current.data.repo, target, body)
+      const patch = (item: IssueComment) => (item.id === id && item.nodeId === nodeId ? { ...item, ...saved } : item)
+      const posted = postedComments.get(key)
+      if (posted) postedComments.set(key, posted.map(patch))
+      commentEditRevision.set(key, (commentEditRevision.get(key) ?? 0) + 1)
+      confirmIssueWrite(key)
+      const latest = state()
+      if (latest.status !== "ready" || latest.data.repo.id !== target.repositoryId) return
+      const patchDetail = <T extends IssueDetailState | PullDetailState>(detail: T | undefined) =>
+        detail?.number === number && detail.comments.value
+          ? {
+              ...detail,
+              comments: { ...detail.comments, value: { ...detail.comments.value, items: detail.comments.value.items.map(patch) } },
+            }
+          : detail
+      if (parent === "pull") setPullDetail(patchDetail<PullDetailState>)
+      else setIssueDetail(patchDetail<IssueDetailState>)
+    } finally {
+      pendingCommentEdits.delete(nodeId)
+    }
+  }
+
   const updateIssueDraft = (
     number: number,
     draft: Partial<Pick<IssueActionState, "body" | "reason" | "duplicateTarget" | "selectedAssignees">>,
@@ -4303,6 +4368,7 @@ export function createRepositorySession(
     mergePull,
     updatePullDraft,
     editIssueText,
+    editComment,
     createIssue,
     loadIssueTemplates,
     comparePullBranches,

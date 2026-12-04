@@ -573,3 +573,65 @@ test("fixture route crosses launcher, repository, tabs, branches, documents, Hun
     view.renderer.destroy()
   }
 })
+
+for (const parent of ["issue", "pull"] as const) {
+  test(`edit a ${parent} conversation comment in place, independently of the posting draft`, async () => {
+    const comments = issueCommentsFixture
+      .slice(0, 2)
+      .map((c, i) => ({ ...c, nodeId: `IC_${i}`, canEdit: i === 1, body: i === 1 ? "My original comment" : "Read only comment" }))
+    const item = comments[1]!
+    const writes: string[] = []
+    const { view, session } = await setup({
+      issueComments: async () => ({ items: comments, hasMore: false }),
+      updateCommentBody: async (_repo, target, body) => {
+        expect(target).toMatchObject({ id: item.id, nodeId: item.nodeId, parent, body: item.body })
+        writes.push(body)
+        if (writes.length === 1) throw new Error("Fixture permission error")
+        return { body, updatedAt: "2026-12-01T12:00:00Z" }
+      },
+    })
+    try {
+      view.resize(130, 60)
+      view.mockInput.pressKey(parent === "issue" ? "3" : "4")
+      view.mockInput.pressEnter()
+      await settle(view)
+      const detail = parent === "issue" ? session.issueDetail : session.pullDetail
+      const number = detail()!.number
+      session.updateIssueDraft(number, { body: "Unposted draft" }, parent)
+      if (parent === "issue") {
+        await messageGesture(view, "Read only comment", true)
+        expect(view.captureCharFrame()).not.toContain("Edit comment…")
+        await escape(view)
+        await messageGesture(view, "My original comment", true)
+        await messageGesture(view, "Edit comment…", false, true)
+      } else {
+        view.mockInput.pressKey("a")
+        await settle(view)
+        await clickControl(view, "issue-menu-edit-comment")
+        expect(view.captureCharFrame()).toContain("Edit a conversation comment")
+        view.mockInput.pressEnter()
+        await settle(view)
+      }
+      expect(view.renderer.currentFocusedRenderable?.id).toBe("review-editor-body")
+      view.mockInput.pressKey("s", { ctrl: true })
+      await settle(view)
+      expect(writes).toHaveLength(0)
+      view.mockInput.pressKey("d", { ctrl: true })
+      await view.mockInput.typeText("Edited body")
+      await escape(view)
+      expect(view.captureCharFrame()).toContain("Discard unsaved changes?")
+      await escape(view)
+      view.mockInput.pressKey("s", { ctrl: true })
+      await settle(view)
+      expect(view.captureCharFrame()).toContain("Fixture permission error")
+      view.mockInput.pressKey("s", { ctrl: true })
+      await settle(view)
+      expect(writes).toEqual(["Edited body", "Edited body"])
+      expect(view.renderer.root.findDescendantById("review-editor-body")).toBeUndefined()
+      expect(detail()!.comments.value?.items[1]).toMatchObject({ ...item, body: "Edited body", updatedAt: "2026-12-01T12:00:00Z" })
+      expect(session.issueAction(number, parent).body).toBe("Unposted draft")
+    } finally {
+      view.renderer.destroy()
+    }
+  })
+}
