@@ -66,7 +66,7 @@ export type IssueDetail = IssueSummary &
     closedAt?: string
     stateReason?: string
     locked: boolean
-    permissions?: Record<IssueActionKind, boolean>
+    permissions?: Record<IssueActionKind, boolean> & { edit?: boolean }
     permissionsError?: string
     labels: string[]
     assignees: string[]
@@ -75,6 +75,8 @@ export type IssueDetail = IssueSummary &
   }
 
 export type IssueActionParent = "issue" | "pull"
+export type IssueText = { title: string; body: string }
+export type IssueEditTarget = IssueText & { repositoryId: number; parent: IssueActionParent; number: number }
 export type IssueCloseReason = "completed" | "not_planned"
 export type IssueActionKind = "comment" | "close" | "reopen" | "duplicate" | "assignees"
 export type IssueActionResult = { comment?: IssueComment; issue?: IssueDetail; pull?: PullRequestDetail; duplicateOf?: number }
@@ -305,6 +307,7 @@ export type PullRequestDetail = PullRequestSummary &
     nodeId?: string
     locked?: boolean
     permissions?: {
+      edit?: boolean
       comment: boolean
       close?: boolean
       reopen?: boolean

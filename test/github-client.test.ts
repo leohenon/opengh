@@ -578,7 +578,7 @@ describe("GitHub client", () => {
               isArchived: archived,
               viewerCanCreateIssues: false,
               viewerPermission: permission,
-              issue: { viewerCanClose: true, viewerCanReopen: false, viewerCanAssign: true },
+              issue: { viewerCanUpdate: true, viewerCanClose: true, viewerCanReopen: false, viewerCanAssign: true },
             },
           },
         } as T
@@ -586,6 +586,7 @@ describe("GitHub client", () => {
     })
     expect((await client.issue("owner/repo", 42)).permissions).toEqual({
       comment: false,
+      edit: true,
       close: true,
       reopen: false,
       duplicate: false,
@@ -594,13 +595,14 @@ describe("GitHub client", () => {
     permission = "WRITE"
     expect((await client.issue("owner/repo", 42)).permissions).toEqual({
       comment: true,
+      edit: true,
       close: true,
       reopen: false,
       duplicate: true,
       assignees: true,
     })
     archived = true
-    expect(Object.values((await client.issue("owner/repo", 42)).permissions!)).toEqual([false, false, false, false, false])
+    expect(Object.values((await client.issue("owner/repo", 42)).permissions!)).toEqual([false, false, false, false, false, false])
     for (const error of [
       new Error("unavailable"),
       new GitHubApiError("graphql", "Bad credentials (HTTP 401)"),
@@ -1989,3 +1991,26 @@ test("write routing rejects missing or unsafe repository IDs instead of falling 
   }
   expect(calls).toBe(0)
 })
+
+for (const parent of ["issue", "pull"] as const) {
+  test(`edits only changed ${parent} fields and confirms a lost response without repeating the PATCH`, async () => {
+    const target = { parent, repositoryId: repository.id, number: 42, title: "Original", body: "Original body" }
+    const path = `repositories/${repository.id}/${parent === "issue" ? "issues" : "pulls"}/42`
+    const remote = { ...target, title: "Someone else's new title", updated_at: "2026-01-01T00:00:00Z" }
+    const calls: unknown[] = []
+    const client = createGitHubClient({
+      ...transport({ [path]: remote }),
+      async mutate(endpoint, method, input) {
+        calls.push([endpoint, method, input])
+        Object.assign(remote, input)
+        throw new Error("Timeout")
+      },
+    })
+    const draft = { title: target.title, body: "" }
+    expect(await client.updateIssueText(repository, target, draft)).toMatchObject({ title: remote.title, body: "" })
+    await client.updateIssueText(repository, target, draft)
+    await expect(client.updateIssueText(repository, target, { ...draft, title: "Overwrite" })).rejects.toThrow("title changed on GitHub")
+    await expect(client.updateIssueText(repository, target, { ...draft, title: " " })).rejects.toThrow("nonblank")
+    expect(calls).toEqual([[path, "PATCH", { body: "" }]])
+  })
+}

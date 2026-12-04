@@ -15,7 +15,7 @@ opengh aims to make everyday GitHub work fast from the terminal.
 
 ### Finish issue and PR workflows
 
-- [ ] Edit titles and descriptions
+- [x] Edit titles and descriptions
 - [ ] Edit and delete comments
 - [ ] Add and remove labels
 

@@ -3009,3 +3009,39 @@ describe("GitHub-backed work find", () => {
     expect(queries.at(-1)).toBe("label:bug")
   })
 })
+
+for (const parent of ["issue", "pull"] as const) {
+  test(`editing a ${parent} updates the open detail and list without reloading the conversation`, async () => {
+    const issue = { ...issueDetailFixture, permissions: { ...issueDetailFixture.permissions!, edit: true } }
+    const pull = { ...reactionPull(githubDataFixture.pulls.open.value!.items[0]!.number), permissions: { comment: true, edit: true } }
+    const item = parent === "pull" ? pull : issue
+    let saves = 0
+    const session = createRepositorySession(
+      loaders({
+        issue: async () => issue,
+        pull: async () => pull,
+        updateIssueText: async (_repo, _target, draft) => {
+          saves++
+          return { ...draft, updatedAt: item.updatedAt }
+        },
+      }),
+    )
+    await session.load(githubDataFixture.repo.nameWithOwner)
+    await (parent === "pull" ? session.loadPull : session.loadIssue)(item.number)
+    const detail = parent === "pull" ? session.pullDetail : session.issueDetail
+    const comments = detail()!.comments
+    const kind = parent === "pull" ? "pulls" : "issues"
+    const rows = () => ready(session).data[kind].open.value!.items
+    const before = rows()
+    const target = { parent, number: item.number, repositoryId: githubDataFixture.repo.id, title: item.title, body: item.body }
+    const draft = { title: "Edited title", body: "" }
+    await expect(session.editIssueText({ ...target, repositoryId: target.repositoryId + 1 }, draft)).rejects.toThrow(
+      "Editing is unavailable",
+    )
+    await session.editIssueText(target, draft)
+    expect(saves).toBe(1)
+    expect(detail()!.resource.value).toMatchObject(draft)
+    expect(detail()!.comments).toBe(comments)
+    expect(rows()).toEqual(before.map((row) => (row.number === item.number ? { ...row, title: draft.title } : row)))
+  })
+}

@@ -26,6 +26,7 @@ export function IssueActionsMenu(props: {
   onMerge?(): void
   draftAction?: "draft" | "ready"
   onChangeDraft?(draft: boolean): void
+  onEdit?(): void
   onReview?(): void
   checks?: { expanded: boolean; onToggle(): void }
   onOpenGitHub?(): void
@@ -43,10 +44,11 @@ export function IssueActionsMenu(props: {
         : [{ kind: "reopen", label: `Reopen ${props.parent === "pull" ? "PR" : "issue"}…` }]
     actions.push({ kind: "assignees", label: "Edit assignees…" })
     const visible: {
-      kind: Exclude<IssueActionKind, "comment"> | "merge" | "github" | "review" | "draft" | "ready" | "checks"
+      kind: Exclude<IssueActionKind, "comment"> | "merge" | "github" | "review" | "edit" | "draft" | "ready" | "checks"
       label: string
       disabled?: boolean
     }[] = actions.filter((item) => !(props.parent === "pull" && item.kind === "duplicate") && props.permissions?.[item.kind])
+    if (props.onEdit) visible.unshift({ kind: "edit", label: "Edit title and description…" })
     if (props.parent === "pull" && props.state === "open" && props.draftAction)
       visible.unshift({ kind: props.draftAction, label: props.draftAction === "draft" ? "Mark as draft…" : "Ready for review…" })
     if (props.merge) {
@@ -57,7 +59,7 @@ export function IssueActionsMenu(props: {
     if (props.parent === "pull" && props.checks)
       visible.push({ kind: "checks", label: props.checks.expanded ? "Show fewer checks" : "Show all checks" })
     if (props.parent === "pull") {
-      const order = ["review", "merge", "assignees", "draft", "ready", "close", "reopen", "checks", "github"]
+      const order = ["review", "merge", "edit", "assignees", "draft", "ready", "close", "reopen", "checks", "github"]
       visible.sort((left, right) => order.indexOf(left.kind) - order.indexOf(right.kind))
     }
     return visible
@@ -82,7 +84,8 @@ export function IssueActionsMenu(props: {
     const item = items()[index]
     if (!item || item.disabled || !hasRows() || !list || index < list.scrollTop || index >= list.scrollTop + list.viewport.height) return
     setSelected(index)
-    if (item.kind === "merge") props.onMerge?.()
+    if (item.kind === "edit") props.onEdit?.()
+    else if (item.kind === "merge") props.onMerge?.()
     else if (item.kind === "review") props.onReview?.()
     else if (item.kind === "checks") props.checks?.onToggle()
     else if (item.kind === "github") props.onOpenGitHub?.()

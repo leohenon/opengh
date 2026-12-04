@@ -6,6 +6,8 @@ import type {
   IssueComment,
   IssueCloser,
   IssueDetail,
+  IssueEditTarget,
+  IssueText,
   IssueCommitReference,
   IssueIssueReference,
   IssueReference,
@@ -860,6 +862,7 @@ export function createGitHubClient(transport: GitHubTransport, commentStorage?: 
             isArchived: boolean
             viewerPermission: string | null
             issue?: {
+              viewerCanUpdate: boolean
               viewerCanClose: boolean
               viewerCanReopen: boolean
               viewerCanAssign: boolean
@@ -870,7 +873,7 @@ export function createGitHubClient(transport: GitHubTransport, commentStorage?: 
         }
         errors?: unknown[]
       }>(
-        `query(${selector.declarations}) { ${selector.select(`isArchived viewerPermission issue(number: ${number}) { viewerCanClose viewerCanReopen viewerCanAssign ${reactionFields} }`)} }`,
+        `query(${selector.declarations}) { ${selector.select(`isArchived viewerPermission issue(number: ${number}) { viewerCanClose viewerCanReopen viewerCanAssign viewerCanUpdate ${reactionFields} }`)} }`,
         selector.variables,
         options,
       )
@@ -883,6 +886,7 @@ export function createGitHubClient(transport: GitHubTransport, commentStorage?: 
         // GitHub exposes no issue-level comment capability. This is an eligibility
         // hint, not authorization; issue-creation permission is not a valid proxy.
         comment: writable && (!detail.locked || maintainer),
+        edit: writable && repo.issue.viewerCanUpdate === true,
         close: writable && repo.issue.viewerCanClose === true,
         reopen: writable && repo.issue.viewerCanReopen === true,
         duplicate: writable && maintainer && repo.issue.viewerCanClose === true,
@@ -953,6 +957,48 @@ export function createGitHubClient(transport: GitHubTransport, commentStorage?: 
       throw new Error("Couldn't confirm the issue was created. Check the issue list before trying again.")
     }
     return withIssuePermissions(repository, created.number, created)
+  }
+
+  const updateIssueText = async (repository: Repo, target: IssueEditTarget, draft: IssueText) => {
+    if (!transport.mutate) throw new Error("GitHub transport does not support mutations.")
+    if (repository.id !== target.repositoryId || !Number.isSafeInteger(target.number) || target.number < 1)
+      throw new Error("Invalid edit target.")
+    if (!draft.title.trim() || /[\r\n]/.test(draft.title)) throw new Error("Enter a nonblank, single-line title.")
+    const path = `${repositoryPath(repository)}/${target.parent === "pull" ? "pulls" : "issues"}/${target.number}`
+    const parse = (response: unknown) => {
+      const item = record(response)
+      if (
+        !item ||
+        item.number !== target.number ||
+        (target.parent === "issue" && item.pull_request != null) ||
+        typeof item.title !== "string" ||
+        (item.body !== null && typeof item.body !== "string") ||
+        typeof item.updated_at !== "string"
+      )
+        throw new Error("GitHub returned invalid edit details.")
+      return { title: item.title, body: item.body ?? "", updatedAt: item.updated_at }
+    }
+    const read = async () => parse(await transport.json(path))
+    const current = await read()
+    const changes: Partial<IssueText> = {}
+    for (const field of ["title", "body"] as const) {
+      if (target[field] === draft[field] || current[field] === draft[field]) continue
+      if (current[field] !== target[field])
+        throw new Error(`The ${field === "body" ? "description" : "title"} changed on GitHub. Copy your edits and refresh before saving.`)
+      changes[field] = draft[field]
+    }
+    if (!Object.keys(changes).length) return current
+    const matches = (saved: IssueText) =>
+      (changes.title === undefined || saved.title === changes.title) && (changes.body === undefined || saved.body === changes.body)
+    try {
+      const saved = parse(await transport.mutate(path, "PATCH", changes))
+      if (matches(saved)) return saved
+    } catch (error) {
+      if (isDefiniteRejection(error)) throw error
+    }
+    const saved = await read().catch(() => undefined)
+    if (saved && matches(saved)) return saved
+    throw new Error("Couldn't confirm the edit on GitHub. Your changes are still in the editor.")
   }
 
   const updateIssueState = async (
@@ -1519,7 +1565,7 @@ export function createGitHubClient(transport: GitHubTransport, commentStorage?: 
     try {
       const response = record(
         await transport.graphql<unknown>(
-          `query(${selector.declarations}) { ${selector.select(`isArchived viewerPermission mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed pullRequest(number: ${number}) { id viewerDidAuthor viewerCanClose viewerCanReopen viewerCanAssign isMergeQueueEnabled }`)} }`,
+          `query(${selector.declarations}) { ${selector.select(`isArchived viewerPermission mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed pullRequest(number: ${number}) { id viewerDidAuthor viewerCanClose viewerCanReopen viewerCanAssign viewerCanUpdate isMergeQueueEnabled }`)} }`,
           selector.variables,
           options,
         ),
@@ -1547,6 +1593,7 @@ export function createGitHubClient(transport: GitHubTransport, commentStorage?: 
       const writable = repo.isArchived === false
       detail.permissions = {
         comment: repo.isArchived === false && (detail.locked === false || maintainer),
+        edit: writable && capabilities?.viewerCanUpdate === true,
         close: writable && !detail.merged && capabilities?.viewerCanClose === true,
         reopen: writable && !detail.merged && capabilities?.viewerCanReopen === true,
         assignees: writable && capabilities?.viewerCanAssign === true,
@@ -2076,6 +2123,7 @@ export function createGitHubClient(transport: GitHubTransport, commentStorage?: 
     issueTemplates,
     addReaction,
     removeReaction,
+    updateIssueText,
     updateIssueState,
     updatePullState,
     updatePullDraft,
@@ -2123,6 +2171,7 @@ export const compareGitHubPull = client.comparePull
 export const loadGitHubPullTemplates = client.pullTemplates
 export const loadGitHubPullRepositories = client.pullRepositories
 export const loadGitHubIssueTemplates = client.issueTemplates
+export const updateGitHubIssueText = client.updateIssueText
 export const updateGitHubIssueState = client.updateIssueState
 export const updateGitHubPullState = client.updatePullState
 export const updateGitHubPullDraft = client.updatePullDraft

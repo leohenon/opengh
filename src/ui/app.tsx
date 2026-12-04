@@ -32,6 +32,7 @@ import type {
   IssueActionParent,
   IssueActionResult,
   IssueDetail,
+  IssueEditTarget,
   IssueTemplate,
   Paginated,
   PullContext,
@@ -103,6 +104,7 @@ import type { ActivityComment, ThreadReplyEditor } from "./components/activity-c
 import { gitHubMarkdownPreview } from "./github-markdown"
 import { PullMergeDialog } from "./components/pull-merge-dialog"
 import { PullDraftDialog } from "./components/pull-draft-dialog"
+import { ComposeDialog } from "./components/compose-dialog"
 import { NewIssueDialog } from "./components/new-issue-dialog"
 import { TemplatePicker } from "./components/template-picker"
 import { NewPullDialog, pullHeadRef, type PullPush, type PullSides } from "./components/new-pull-dialog"
@@ -148,6 +150,7 @@ type Overlay =
   | "branch-picker"
   | "settings"
   | "issue-references"
+  | "edit-text"
   | "issue-actions"
   | "issue-action"
   | "pull-merge"
@@ -267,6 +270,7 @@ export type AppProps = {
   onMergePull?: (number: number, method: PullMergeMethod, expectedHeadSha: string, message?: PullMergeMessage) => Promise<PullRequestDetail>
   onLoadPullMergeMessage?: (number: number, expectedHeadSha: string) => Promise<PullMergeDraft>
   onUpdatePullDraft?: (number: number, draft: boolean) => Promise<PullRequestDetail>
+  onEditIssueText?: (target: IssueEditTarget, draft: ComposeDraft) => Promise<void>
   onCreateIssue?: (title: string, body: string) => Promise<IssueDetail>
   onLoadIssueTemplates?: () => Promise<IssueTemplate[]>
   onComparePull?: (repository: PullRepository, base: string, head: string) => Promise<PullBranchComparison>
@@ -573,10 +577,38 @@ function AppContent(props: AppProps) {
   }
   const actionDetail = () => (activePullNumber() ? pullDetail().resource.value : issueDetail().resource.value)
   const canAct = (kind: IssueActionKind) => (activePullNumber() ? canActOnPull(kind) : canActOnIssue(kind))
+  const [editTarget, setEditTarget] = createSignal<IssueEditTarget>()
+  const canEditText = () => {
+    const number = activePullNumber() ?? activeIssueNumber()
+    const resource = activePullNumber() ? pullDetail().resource : issueDetail().resource
+    const action = number && props.getIssueAction?.(number, activePullNumber() ? "pull" : "issue")
+    return !!(
+      number &&
+      props.onEditIssueText &&
+      resource.status === "ready" &&
+      resource.value.permissions?.edit &&
+      (!action || (!action.retry && action.operation.status !== "loading"))
+    )
+  }
+  const [editInitialField, setEditInitialField] = createSignal<"title" | "body">("title")
+  const openTextEditor = (initialField: "title" | "body" = "title") => {
+    const item = actionDetail()
+    if (!item || !canEditText()) return
+    setEditInitialField(initialField)
+    setEditTarget({
+      repositoryId: data().repo.id,
+      parent: activePullNumber() ? "pull" : "issue",
+      number: item.number,
+      title: item.title,
+      body: item.body,
+    })
+    setOverlay("edit-text")
+  }
   const hasIssueActions = () =>
     canAct(actionDetail()?.state === "closed" ? "reopen" : "close") ||
     canAct("duplicate") ||
     canAct("assignees") ||
+    canEditText() ||
     canOfferMerge() ||
     canChangeDraft(true) ||
     canChangeDraft(false) ||
@@ -1968,6 +2000,7 @@ function AppContent(props: AppProps) {
       overlay() === "issue-references" ||
       overlay() === "reply-picker" ||
       overlay() === "issue-actions" ||
+      overlay() === "edit-text" ||
       overlay() === "issue-action" ||
       overlay() === "pull-merge" ||
       overlay() === "pull-draft" ||
@@ -2393,6 +2426,17 @@ function AppContent(props: AppProps) {
     openContextMenu(
       position,
       [
+        ...((target.kind === "issue" || target.kind === "pull") && canEditText()
+          ? [
+              {
+                label: "Edit title and description…",
+                run: () => openTextEditor("body"),
+                get disabled() {
+                  return !canEditText()
+                },
+              },
+            ]
+          : []),
         ...(thread ? [{ label: "Reply in thread…", run: () => openReply(thread.id, commentId) }] : []),
         {
           label: "React",
@@ -2549,6 +2593,7 @@ function AppContent(props: AppProps) {
     if (overlay() === "context-menu") return undefined
     if (overlay() === "reactions") return hint(["navigation.activate", props.onRemoveReaction ? "add/remove" : "add"], close)
     if (
+      overlay() === "edit-text" ||
       overlay() === "issue-action" ||
       overlay() === "pull-merge" ||
       overlay() === "pull-draft" ||
@@ -3587,9 +3632,37 @@ function AppContent(props: AppProps) {
                                 }
                               : undefined
                           }
+                          onEdit={canEditText() ? openTextEditor : undefined}
                           onSelect={openIssueAction}
                           onClose={() => setOverlay()}
                         />
+                      </Show>
+                      <Show when={overlay() === "edit-text" ? editTarget() : undefined} keyed>
+                        {(target) => (
+                          <ComposeDialog
+                            edit
+                            idPrefix="edit-text"
+                            initialField={editInitialField()}
+                            heading={`Edit ${target.parent === "pull" ? "PR" : "issue"} #${target.number}`}
+                            confirmation="Discard unsaved changes?"
+                            repositoryUrl={data().repo.url}
+                            defaultBranch={data().repo.defaultBranch}
+                            showScrollbar={config().showScrollbars}
+                            showStatusBarHints={config().showStatusBarHints}
+                            draft={target}
+                            blocked={
+                              !canEditText() ||
+                              data().repo.id !== target.repositoryId ||
+                              (target.parent === "pull" ? activePullNumber() : activeIssueNumber()) !== target.number
+                            }
+                            onSubmit={(title, body) => props.onEditIssueText!(target, { title, body })}
+                            onClose={() => {
+                              setOverlay()
+                              setEditTarget()
+                            }}
+                            onHintChange={setIssueActionHint}
+                          />
+                        )}
                       </Show>
                       <Show when={overlay() === "pull-draft" ? draftTarget() : undefined} keyed>
                         {(target) => (

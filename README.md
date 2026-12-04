@@ -49,10 +49,8 @@ nix profile install github:leohenon/opengh#opengh nixpkgs#gh
 opengh .                                          # Current directory's repository
 opengh owner/repo                                 # Any repository
 opengh owner/repo --pr 123                        # Open a specific pull request
-opengh https://github.com/owner/repo/pull/123     # A GitHub link
+opengh owner/repo/pull/123                        # A GitHub link
 ```
-
-Press `?` for shortcuts, or right-click anything.
 
 ## Update
 
@@ -72,7 +70,11 @@ npx skills add leohenon/opengh --skill opengh --global
 
 [Installation](docs/installation.md) · [Usage](docs/usage.md) · [CLI](docs/cli.md) · [Keybindings](docs/keybindings.md) · [Configuration](docs/configuration.md) · [Agent CLI](docs/agent-cli.md) · [Development](docs/development.md) · [Roadmap](ROADMAP.md)
 
-![Reviewing a pull request in opengh: browsing the diff, leaving an inline comment, and squash-merging the PR](docs/assets/demos/pr-review.gif)
+---
+
+![Pull request overview and activity timeline in opengh](docs/assets/demos/pr-overview.png)
+
+![Changed files and code diff in opengh](docs/assets/demos/pr-diff.png)
 
 ---
 

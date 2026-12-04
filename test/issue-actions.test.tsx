@@ -1111,3 +1111,63 @@ test("closing issues selects a reason before editing and preserves it through cl
     view.renderer.destroy()
   }
 })
+
+test("edit opens with raw Markdown, protects unsaved changes, and keeps failed saves in the editor", async () => {
+  const item = { ...issueDetailFixture, permissions: { ...issueDetailFixture.permissions!, edit: true } }
+  const submissions: string[] = []
+  const view = await testRender(
+    () => (
+      <App
+        data={githubDataFixture}
+        operations={repositoryOperationsFixture}
+        initialPage="issues"
+        issueDetail={{
+          number: item.number,
+          resource: { status: "ready", value: item },
+          references: { status: "ready", value: [] },
+          comments: { status: "ready", value: { items: [], page: 1, hasMore: false } },
+        }}
+        onLoadIssue={async () => {}}
+        onEditIssueText={async (target, draft) => {
+          expect(target).toMatchObject({ parent: "issue", number: item.number, body: item.body })
+          submissions.push(draft.body)
+          if (submissions.length === 1) throw new Error("Test rejection")
+        }}
+      />
+    ),
+    { width: 100, height: 32 },
+  )
+  try {
+    const input = view.mockInput
+    const flush = async () => {
+      await Bun.sleep(30)
+      await view.flush()
+    }
+    await flush()
+    input.pressEnter()
+    await flush()
+    input.pressKey("a")
+    await flush()
+    await clickControl(view, "issue-menu-edit")
+    await flush()
+    const find = () => view.renderer.root.findDescendantById("edit-text-body") as TextareaRenderable | undefined
+    expect(find()?.plainText).toBe(item.body)
+    replaceEditorText(find()!, "")
+    input.pressEscape()
+    await flush()
+    expect(view.captureCharFrame()).toContain("Discard unsaved changes?")
+    input.pressEscape()
+    await flush()
+    input.pressKey("s", { ctrl: true })
+    await flush()
+    expect(view.captureCharFrame()).toContain("Test rejection")
+    expect(find()?.plainText).toBe("")
+    input.pressKey("s", { ctrl: true })
+    await flush()
+    expect(find()).toBeUndefined()
+    expect(submissions).toEqual(["", ""])
+    expect(view.captureCharFrame()).toContain(item.title)
+  } finally {
+    view.renderer.destroy()
+  }
+})

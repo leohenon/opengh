@@ -112,6 +112,34 @@ const confirmed = (kind: ReactionKind, count = 1): ReactionState => ({
   canReact: true,
 })
 
+test("right-click edits the description, not a comment, and focuses the description field", async () => {
+  const { view } = await setup({
+    issue: async () => ({
+      ...issueDetailFixture,
+      body: "Editable description",
+      canReact: false,
+      permissions: { ...issueDetailFixture.permissions!, edit: true },
+    }),
+    issueComments: async () => ({ items: [{ ...issueCommentsFixture[0]!, body: "Conversation comment" }], hasMore: false }),
+  })
+  try {
+    view.mockInput.pressKey("3")
+    view.mockInput.pressEnter()
+    await messageGesture(view, "Conversation comment", true)
+    expect(view.captureCharFrame()).not.toContain("Edit title and description…")
+    await escape(view)
+    await messageGesture(view, "Editable description", true)
+    await messageGesture(view, "Edit title and description…", false, true)
+    expect(view.renderer.currentFocusedRenderable?.id).toBe("edit-text-body")
+    await escape(view)
+    view.mockInput.pressKey("a")
+    await clickControl(view, "issue-menu-edit")
+    expect(view.renderer.currentFocusedRenderable?.id).toBe("edit-text-title")
+  } finally {
+    view.renderer.destroy()
+  }
+})
+
 test("Root/session first reaction uses message double-click, context menu, pending, error/retry and confirmed membership", async () => {
   let pending = Promise.withResolvers<ReactionState>()
   const calls: Array<{ target: ReactionTarget; kind: ReactionKind }> = []
@@ -165,6 +193,7 @@ test("Root/session first reaction uses message double-click, context menu, pendi
     expect(view.captureCharFrame()).toContain("✓ ❤️ 4")
     await messageGesture(view, "No description provided.", true)
     expect(view.captureCharFrame()).toContain("Copy text")
+    expect(view.captureCharFrame()).not.toContain("Edit title and description…")
     await clickControl(view, "context-menu-row-0")
     expect(view.captureCharFrame()).toContain("eyes")
     view.resize(32, 10)

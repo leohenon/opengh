@@ -21,7 +21,7 @@ The Overview tab shows the README and, when the repository has them, the same do
 
 Press `c` on a list to create an issue or pull request, or on an issue or pull request to comment, then `ctrl+s` to post. `esc` saves the draft and `ctrl+d` clears it. Type `@` to mention users.
 
-Press `a` for actions: assign, close, reopen, or mark an issue as a duplicate. On a pull request, you can also review, merge, and mark it as a draft or ready for review.
+Press `a` for actions: edit description, assign, close, reopen, or mark an issue as a duplicate. On a pull request, you can also review, merge, and mark it as a draft or ready for review.
 
 To react, double-click a comment or right-click it and choose **React**. Click a reaction to add or remove yours.
 

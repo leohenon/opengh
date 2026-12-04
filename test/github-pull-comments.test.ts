@@ -110,7 +110,12 @@ describe("PR conversation comments", () => {
           },
           async graphql<T>() {
             const response = permissionResponse()
-            Object.assign(response.data.repository.pullRequest, { viewerCanClose: true, viewerCanReopen: true, viewerCanAssign: true })
+            Object.assign(response.data.repository.pullRequest, {
+              viewerCanClose: true,
+              viewerCanReopen: true,
+              viewerCanAssign: true,
+              viewerCanUpdate: true,
+            })
             return response as T
           },
         })
@@ -120,7 +125,7 @@ describe("PR conversation comments", () => {
           merged,
           headBranch: "topic",
           baseBranch: "main",
-          permissions: { comment: true, close: !merged, reopen: !merged, assignees: true },
+          permissions: { edit: true, comment: true, close: !merged, reopen: !merged, assignees: true },
         })
       }
     }

@@ -34,6 +34,7 @@ import {
   loadGitHubOpenPull,
   loadGitHubIssueTemplates,
   createGitHubIssueComment,
+  updateGitHubIssueText,
   updateGitHubIssueState,
   updateGitHubPullState,
   updateGitHubPullDraft,
@@ -69,6 +70,8 @@ import type {
   CommitSummary,
   IssueSummary,
   IssueDetail,
+  IssueEditTarget,
+  IssueText,
   IssueComment,
   IssueTemplate,
   IssueReference,
@@ -146,6 +149,7 @@ export type RepositoryLoaders = {
   issue(repository: RepositoryTarget, number: number, options?: RequestOptions): Promise<IssueDetail>
   issueComments(repository: RepositoryTarget, number: number, page?: number, options?: RequestOptions): Promise<Page<IssueComment>>
   issueReferences(repository: RepositoryTarget, number: number, options?: RequestOptions): Promise<IssueReference[]>
+  updateIssueText?: typeof updateGitHubIssueText
   createIssue?(repository: Repo, title: string, body: string): Promise<IssueDetail>
   issueTemplates?(repository: Repo): Promise<IssueTemplate[]>
   comparePull?(repository: RepositoryTarget, base: string, head: string): Promise<PullComparison>
@@ -218,6 +222,7 @@ export type RepositorySession = {
   pullDetail: Accessor<PullDetailState | undefined>
   loadPull(number: number, options?: ConversationLoadOptions): Promise<PullContext | void>
   updatePullDraft(number: number, draft: boolean): Promise<PullRequestDetail>
+  editIssueText(target: IssueEditTarget, draft: IssueText): Promise<void>
   createIssue(title: string, body: string): Promise<IssueDetail>
   loadIssueTemplates(): Promise<IssueTemplate[]>
   comparePullBranches(repository: RepositoryTarget, base: string, head: string): Promise<PullBranchComparison>
@@ -285,6 +290,7 @@ const defaultLoaders: RepositoryLoaders = {
   issue: loadGitHubIssue,
   issueComments: loadGitHubIssueComments,
   issueReferences: loadGitHubIssueReferences,
+  updateIssueText: updateGitHubIssueText,
   createIssue: createGitHubIssue,
   issueTemplates: loadGitHubIssueTemplates,
   comparePull: compareGitHubPull,
@@ -2858,6 +2864,65 @@ export function createRepositorySession(
     return updated
   }
 
+  const editIssueText = async (target: IssueEditTarget, draft: IssueText) => {
+    const current = state()
+    const { number, parent } = target
+    const detail = parent === "pull" ? pullDetail() : issueDetail()
+    if (
+      current.status !== "ready" ||
+      current.data.repo.id !== target.repositoryId ||
+      detail?.number !== number ||
+      detail.resource.status !== "ready" ||
+      !detail.resource.value.permissions?.edit ||
+      !loaders.updateIssueText
+    )
+      throw new Error("Editing is unavailable. Refresh the item and check your permissions.")
+    const scope = repositoryScope
+    const key = issueKey(current.repository, number, parent)
+    const action = issueActions()[key]
+    if (action?.operation.status === "loading" || action?.retry) throw new Error("Finish the pending action before editing.")
+    updateAction(key, (value) => ({ ...value, operation: loading() }))
+    try {
+      const saved = await loaders.updateIssueText(current.data.repo, target, draft)
+      confirmIssueWrite(key)
+      const revisions = parent === "pull" ? pullActionRevision : issueActionRevision
+      revisions.set(key, (revisions.get(key) ?? 0) + 1)
+      const list = parent === "pull" ? "pulls" : "issues"
+      if (scope !== repositoryScope || state().repository !== current.repository) return revalidateReturnedOverview(key, list)
+      const patchDetail = <T extends IssueDetailState | PullDetailState>(latest: T | undefined) =>
+        latest?.number === number && latest.resource.value
+          ? { ...latest, resource: { ...latest.resource, value: { ...latest.resource.value, ...saved } } }
+          : latest
+      if (parent === "pull") setPullDetail(patchDetail<PullDetailState>)
+      else setIssueDetail(patchDetail<IssueDetailState>)
+      setState((latest) => {
+        if (latest.status !== "ready") return latest
+        const lists = { ...latest.data[list] }
+        for (const status of ["open", "closed"] as const) {
+          const resource = lists[status]
+          if (resource.value)
+            lists[status] = {
+              ...resource,
+              value: {
+                ...resource.value,
+                items: resource.value.items.map((item) => (item.number === number ? { ...item, title: saved.title } : item)),
+              },
+            }
+        }
+        return { ...latest, data: { ...latest.data, [list]: lists } }
+      })
+      const latest = state()
+      if (latest.status === "ready")
+        for (const status of ["open", "closed"] as const) {
+          const resource = latest.data[list][status]
+          if (isLoading(resource) || (!isDeferred(resource) && latest.data.workFinds?.[list]))
+            void (parent === "pull" ? fetchPulls : fetchIssues)(current.repository, status, repositoryGeneration, resource.value?.page)
+        }
+    } finally {
+      updateAction(key, (value) => ({ ...value, operation: idle() }))
+    }
+  }
+
   const createIssue = async (title: string, body: string): Promise<IssueDetail> => {
     const current = state()
     if (current.status !== "ready") throw new Error("Wait for the repository to load before creating an issue.")
@@ -4237,6 +4302,7 @@ export function createRepositorySession(
     loadPull,
     mergePull,
     updatePullDraft,
+    editIssueText,
     createIssue,
     loadIssueTemplates,
     comparePullBranches,

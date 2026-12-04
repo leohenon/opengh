@@ -799,6 +799,7 @@ export function Root(props: {
                                 onPostInlineComment={tracked(inlineComments.post)}
                                 onMergePull={tracked(session.mergePull)}
                                 onUpdatePullDraft={tracked(session.updatePullDraft)}
+                                onEditIssueText={tracked(session.editIssueText)}
                                 onCreateIssue={tracked(session.createIssue)}
                                 onLoadIssueTemplates={session.loadIssueTemplates}
                                 onComparePull={session.comparePullBranches}

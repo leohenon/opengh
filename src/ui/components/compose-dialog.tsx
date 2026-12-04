@@ -28,6 +28,7 @@ export type ComposeControls = { replace(draft: ComposeDraft): void; draft(): Com
 export function ComposeDialog(props: {
   idPrefix: string
   heading: string
+  edit?: boolean
   confirmation: string
   choices?: readonly { label: string; hint: string }[]
   repositoryUrl: string
@@ -37,11 +38,11 @@ export function ComposeDialog(props: {
   draftError?: string
   showStatusBarHints?: boolean
   top?: ComposeTop
-  initialField?: "top" | "title"
+  initialField?: "top" | "title" | "body"
   blocked?: boolean
   suspended?: boolean
   onReady?(controls: ComposeControls): void
-  onDraftChange(draft: ComposeDraft): void
+  onDraftChange?(draft: ComposeDraft): void
   onSubmit?(title: string, body: string, choice: number): Promise<unknown>
   onClose(): void
   onHintChange(hint: string | undefined): void
@@ -58,7 +59,7 @@ export function ComposeDialog(props: {
   let previewScroll: ScrollBoxRenderable | undefined
   let writer: TextareaRenderable | undefined
   let disposed = false
-  const [field, setField] = createSignal<"top" | "title" | "body">(props.top ? (props.initialField ?? "title") : "title")
+  const [field, setField] = createSignal<"top" | "title" | "body">(props.initialField ?? "title")
   const [title, setTitle] = createSignal(props.draft.title)
   const [body, setBody] = createSignal(props.draft.body)
   const [confirming, setConfirming] = createSignal(false)
@@ -82,10 +83,15 @@ export function ComposeDialog(props: {
     setBodyTop(!writer || writer.isDestroyed || (writer.scrollY === 0 && writer.visualCursor.visualRow === 0))
   }
   createEffect(on(field, () => queueMicrotask(updateCursor)))
-  createEffect(on([title, body], ([title, body]) => props.onDraftChange({ title, body }), { defer: true }))
+  createEffect(on([title, body], ([title, body]) => props.onDraftChange?.({ title, body }), { defer: true }))
+  const dirty = () => title() !== props.draft.title || body() !== props.draft.body
+  const close = () => {
+    if (props.edit && dirty()) setConfirming(true)
+    else props.onClose()
+  }
   const clear = () => {
-    if (titleInput && !titleInput.isDestroyed) replaceEditorText(titleInput, "")
-    if (writer && !writer.isDestroyed) replaceEditorText(writer, "")
+    if (titleInput && !titleInput.isDestroyed) replaceEditorText(titleInput, props.edit ? props.draft.title : "")
+    if (writer && !writer.isDestroyed) replaceEditorText(writer, props.edit ? props.draft.body : "")
     setError(undefined)
     setPreview(false)
     setField("title")
@@ -116,9 +122,10 @@ export function ComposeDialog(props: {
   const scrollPreview = (direction: number, half = false) => {
     previewScroll?.scrollBy(direction * Math.max(1, Math.floor((previewScroll?.viewport.height ?? 1) / (half ? 2 : 1))))
   }
-  const canSubmit = () => !!props.onSubmit && !props.blocked && !!title().trim() && !pending()
+  const canSubmit = () => !!props.onSubmit && !props.blocked && !!title().trim() && !pending() && (!props.edit || dirty())
   const requestSubmit = () => {
     if (!canSubmit()) return
+    if (props.edit) return void submit()
     setChoice(0)
     setConfirming(true)
   }
@@ -145,7 +152,9 @@ export function ComposeDialog(props: {
       props.suspended
         ? undefined
         : pending()
-          ? "Creating…"
+          ? props.edit
+            ? "Saving…"
+            : "Creating…"
           : confirming()
             ? props.choices
               ? keys.hints(
@@ -153,16 +162,16 @@ export function ComposeDialog(props: {
                   ["dialog.confirm", props.choices[choice()]?.hint ?? "confirm"],
                   ["dialog.close", "back"],
                 )
-              : keys.hints(["dialog.confirm", "confirm"], ["dialog.close", "back"])
+              : keys.hints(["dialog.confirm", props.edit ? "discard" : "confirm"], ["dialog.close", "back"])
             : keys.hints(
-                ["dialog.submit", "create"],
+                ["dialog.submit", props.edit ? "save" : "create"],
                 ...(active("top") && props.top ? [...props.top.hints(), ["navigation.down", "title"] as const] : []),
                 ...(active("title") && props.top ? [["editor.move-up", props.top.label] as const] : []),
                 ...(writing() && field() === "title" ? [[["dialog.nextField", "editor.move-down"], "description"] as const] : []),
                 ...(writing() && field() === "body" && bodyTop() ? [["editor.move-up", "title"] as const] : []),
-                ["dialog.close", "keep draft"],
+                ["dialog.close", props.edit ? "cancel" : "keep draft"],
                 ["dialog.togglePreview", preview() ? "write" : "preview"],
-                ["dialog.discard", "clear"],
+                ["dialog.discard", props.edit ? "reset" : "clear"],
                 ["dialog.externalEditor", "editor"],
               ),
     ),
@@ -171,11 +180,12 @@ export function ComposeDialog(props: {
     disposed = true
     props.onHintChange(undefined)
   })
+  const confirm = () => (props.edit ? props.onClose() : void submit())
   useKeyActions({}, { when: () => pending() || externalEditing(), priority: 200, modal: true })
   useKeyActions(
     {
       "dialog.close": () => setConfirming(false),
-      "dialog.confirm": () => void submit(),
+      "dialog.confirm": confirm,
       "navigation.previousTab": () => moveChoice(-1),
       "navigation.nextTab": () => moveChoice(1),
       "dialog.nextField": () => moveChoice(1, true),
@@ -184,7 +194,7 @@ export function ComposeDialog(props: {
   )
   useKeyActions(
     {
-      "dialog.close": props.onClose,
+      "dialog.close": close,
       "dialog.submit": requestSubmit,
       "dialog.discard": clear,
       "dialog.togglePreview": () => setPreview((value) => !value),
@@ -237,7 +247,7 @@ export function ComposeDialog(props: {
         placement="center"
         zIndex={250}
         onClose={() => {
-          if (editing()) props.onClose()
+          if (editing()) close()
         }}
       >
         <box id={`${props.idPrefix}-dialog`} flexGrow={1} minHeight={0} paddingX={2} paddingBottom={1} flexDirection="column">
@@ -394,7 +404,7 @@ export function ComposeDialog(props: {
           </Show>
           <box height={1} flexShrink={0} marginTop={gap()} flexDirection="row">
             <Action id={`${props.idPrefix}-submit`} disabled={!canSubmit() || confirming()} onActivate={requestSubmit}>
-              Create
+              {props.edit ? "Save" : "Create"}
             </Action>
             <Show when={!preview()}>
               <text flexGrow={1} minWidth={0} />
@@ -421,8 +431,8 @@ export function ComposeDialog(props: {
               <Show
                 when={props.choices}
                 fallback={
-                  <Action id={`${props.idPrefix}-confirm`} disabled={!canSubmit()} onActivate={() => void submit()}>
-                    Confirm
+                  <Action id={`${props.idPrefix}-confirm`} disabled={!props.edit && !canSubmit()} onActivate={confirm}>
+                    {props.edit ? "Discard" : "Confirm"}
                   </Action>
                 }
               >
