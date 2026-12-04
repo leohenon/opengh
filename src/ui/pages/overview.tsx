@@ -224,7 +224,6 @@ export function OverviewScreen(props: {
       minHeight={0}
       flexDirection="row"
       gap={2}
-      paddingTop={1}
       paddingBottom={1}
       paddingLeft={2}
       paddingRight={2}
