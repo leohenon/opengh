@@ -196,6 +196,7 @@ export function InlineCommentComposer(props: {
             >
               <Show when={body().trim()}>
                 <GitHubMarkdown
+                  renderImages={false}
                   content={body()}
                   syntaxStyle={markdownStyle()}
                   backgroundColor="transparent"

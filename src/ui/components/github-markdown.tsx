@@ -7,6 +7,7 @@ import {
   TextRenderable,
   TextTableRenderable,
   Yoga,
+  type BoxOptions,
   type MarkdownOptions,
   type Renderable,
   type SyntaxStyle,
@@ -18,12 +19,14 @@ import { compactLinkChunks, compactMarkdownLinks } from "../markdown-links"
 import { fitImageFilename } from "../markdown-images"
 import "../markdown-parsers"
 import { useTheme } from "../theme"
-import { useMarkdownPreference } from "../markdown-preferences"
+import { useMarkdownImages, useMarkdownPreference } from "../markdown-preferences"
+import { markdownImageURL } from "../markdown-image-source"
 import { useHyperlinkMouse } from "../hyperlinks"
 import { useIcons } from "../icon-style"
 import { imageMarker } from "../icons"
 import { wrapAtWhitespace, wrapTableAtWhitespace } from "../whitespace-wrap"
 import { LinkedText } from "./linked-text"
+import { MarkdownImagePanel } from "./markdown-image-panel"
 import {
   anchorMarkers,
   stripAnchorMarkers,
@@ -43,6 +46,7 @@ export function GitHubMarkdown(props: {
   content: string
   syntaxStyle: SyntaxStyle
   preserveImages?: boolean
+  renderImages?: boolean
   lineBreaks?: "all" | "unwrapped"
   codePanels?: boolean
   backgroundColor?: string
@@ -52,8 +56,9 @@ export function GitHubMarkdown(props: {
 }) {
   const renderer = useRenderer()
   const links = useHyperlinkMouse()
-  const { colors, theme } = useTheme()
+  const { colors, theme, mode } = useTheme()
   const preference = useMarkdownPreference()
+  const images = useMarkdownImages()
   const icons = useIcons()
   const minimal = () => preference() === "minimal"
   const prepared = createMemo(() => {
@@ -70,6 +75,7 @@ export function GitHubMarkdown(props: {
           ? props.content
           : normalizeGitHubMarkdown(props.content, {
               preserveImages: props.preserveImages,
+              colorScheme: mode(),
               lineBreaks: props.lineBreaks,
               codePanels: props.codePanels,
               context: props.context,
@@ -184,6 +190,7 @@ export function GitHubMarkdown(props: {
     const anchorTargets = targets
     const proseNodes = prose
     const simple = minimal()
+    const renderImages = images() && props.renderImages !== false
     const marker = imageMarker(icons())
     const background = colors.panel
     const canvas = props.backgroundColor ?? colors.canvas
@@ -359,13 +366,16 @@ export function GitHubMarkdown(props: {
         for (const { id } of markers) anchorTargets.set(id, { node: marker })
         return marker
       }
-      const inline =
-        token.type === "paragraph"
-          ? token.tokens?.filter((child) => child.type !== "text" || stripAnchorMarkers(child.raw).trim())
-          : undefined
-      const image = inline?.length === 1 && inline[0]?.type === "image" ? inline[0] : undefined
+      const meaningful = (tokens: (typeof token)[] | undefined) =>
+        tokens?.filter((child) => child.type !== "text" || stripAnchorMarkers(child.raw).trim())
+      const inline = token.type === "paragraph" ? meaningful(token.tokens) : undefined
+      const only = inline?.length === 1 ? inline[0] : undefined
+      const link = only?.type === "link" ? only : undefined
+      const nested = meaningful(link?.tokens)
+      const candidate = link ? (nested?.length === 1 ? nested[0] : undefined) : only
+      const image = candidate?.type === "image" ? candidate : undefined
       if (image) {
-        const panel = new BoxRenderable(renderer, {
+        const options: BoxOptions = {
           width: "100%",
           minWidth: 0,
           flexShrink: 0,
@@ -373,11 +383,18 @@ export function GitHubMarkdown(props: {
           border: ["left"],
           borderColor: border,
           paddingLeft: 1,
-        })
-        panel.add(new TextRenderable(renderer, { content: "image", fg: muted, height: 1 }))
+        }
+        const url = renderImages ? markdownImageURL(image.href) : undefined
+        const label = new TextRenderable(renderer, { content: "image", fg: muted, height: 1 })
+        const panel = url
+          ? new MarkdownImagePanel(renderer, options, url, () => {
+              label.visible = false
+            })
+          : new BoxRenderable(renderer, options)
+        panel.add(label)
         const description = stripAnchorMarkers(image.text).trim()
         const filename = image.title || "open image"
-        const linked = (text: string) => new StyledText([{ __isChunk: true, text, link: { url: image.href } }])
+        const linked = (text: string) => new StyledText([{ __isChunk: true, text, link: { url: link?.href ?? image.href } }])
         const caption = new TextRenderable(renderer, {
           content: linked(description || filename),
           fg: foreground,

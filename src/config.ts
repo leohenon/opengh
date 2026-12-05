@@ -22,6 +22,7 @@ export type Config = {
   showToasts: boolean
   copyOnSelect: boolean
   markdownStyle: MarkdownStyle
+  renderImages: boolean
   pageWidth: PageWidth
   detailsPlacement: DetailsPlacement
   diffLayout: DiffLayout
@@ -46,6 +47,7 @@ export const defaultConfig: Config = {
   showToasts: true,
   copyOnSelect: true,
   markdownStyle: "rich",
+  renderImages: true,
   pageWidth: "centered",
   detailsPlacement: "auto",
   diffLayout: "auto",
@@ -100,6 +102,7 @@ function normalizeConfig(value: unknown): Config {
     showToasts: typeof input.showToasts === "boolean" ? input.showToasts : defaultConfig.showToasts,
     copyOnSelect: typeof input.copyOnSelect === "boolean" ? input.copyOnSelect : defaultConfig.copyOnSelect,
     markdownStyle: input.markdownStyle === "rich" || input.markdownStyle === "minimal" ? input.markdownStyle : defaultConfig.markdownStyle,
+    renderImages: typeof input.renderImages === "boolean" ? input.renderImages : defaultConfig.renderImages,
     pageWidth:
       input.pageWidth === "centered" || input.pageWidth === "wide"
         ? input.pageWidth

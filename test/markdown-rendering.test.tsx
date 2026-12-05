@@ -1,5 +1,13 @@
 import { expect, spyOn, test } from "bun:test"
-import { CodeRenderable, MarkdownRenderable, RGBA, TextAttributes, type Renderable, type ScrollBoxRenderable } from "@opentui/core"
+import {
+  CodeRenderable,
+  ImageRenderable,
+  MarkdownRenderable,
+  RGBA,
+  TextAttributes,
+  type Renderable,
+  type ScrollBoxRenderable,
+} from "@opentui/core"
 import type { GitHubMarkdownContext } from "../src/ui/github-markdown"
 import type { MarkdownAnchorResolver } from "../src/ui/markdown-anchors"
 import { testRender } from "@opentui/solid"
@@ -21,6 +29,7 @@ function MarkdownSample(props: {
   content: string
   context?: GitHubMarkdownContext
   plainText?: boolean
+  renderImages?: boolean
   anchorRef?: (resolver: MarkdownAnchorResolver | undefined) => void
 }) {
   const { colors, theme } = useTheme()
@@ -31,6 +40,7 @@ function MarkdownSample(props: {
       syntaxStyle={style()}
       context={props.context}
       plainText={props.plainText}
+      renderImages={props.renderImages}
       anchorRef={props.anchorRef}
     />
   )
@@ -301,6 +311,7 @@ test("references, image captions, nested fences, and plain-text documents keep t
         <MarkdownSample
           content={content()}
           plainText={plainText()}
+          renderImages={false}
           anchorRef={(resolver) => {
             resolveAnchor = resolver
           }}
@@ -1295,5 +1306,192 @@ test("code blocks in list items leave a blank line before the next item, but not
     ])
   } finally {
     view.renderer.destroy()
+  }
+})
+
+const redScreenshot = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAKAAAABgCAYAAACaJ3mZAAAAxUlEQVR42u3SMQ0AAAjAsPk3DQcieHrUwLKmBr4kAgbEgGBADAgGxIBgQAwIBsSAYEAMCAbEgGBADAgGxIBgQAwIBsSAYEAMCAbEgGBADAgGxIBgQAyIAYXAgBgQDIgBwYAYEAyIAcGAGBAMiAHBgBgQDIgBwYAYEAyIAcGAGBAMiAHBgBgQDIgBwYAYEAyIATEgGBADggExIBgQA4IBMSAYEAOCATEgGBADggExIBgQA4IBMSAYEAOCATEgGBADggExIJwFZiyO+jAElcgAAAAASUVORK5CYII=",
+  "base64",
+)
+
+test("standalone Markdown images load in view, resize, and keep their caption link and source anchor", async () => {
+  const target = "https://example.com/view"
+  const source = "https://raw.githubusercontent.com/owner/repo/dev/docs/ui.png"
+  const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
+    async () => new Response(redScreenshot, { headers: { "content-type": "image/png" } }),
+  )
+  let scroll!: ScrollBoxRenderable
+  let resolveAnchor: MarkdownAnchorResolver | undefined
+  const view = await testRender(
+    () => (
+      <scrollbox ref={(node) => (scroll = node)} width="100%" height={10} scrollY>
+        <box height={25} flexShrink={0} />
+        <MarkdownSample
+          content={`[![Screenshot](ui.png)](${target})`}
+          context={{ repositoryUrl: "https://github.com/owner/repo", ref: "dev", path: "docs/README.md" }}
+          anchorRef={(resolver) => {
+            resolveAnchor = resolver
+          }}
+        />
+        <box height={25} flexShrink={0} />
+      </scrollbox>
+    ),
+    { width: 40, height: 40 }, // The item starts on-screen but outside the scroll viewport.
+  )
+  const imageNodes = (node: Renderable): ImageRenderable[] => {
+    return [...(node instanceof ImageRenderable ? [node] : []), ...node.getChildren().flatMap(imageNodes)]
+  }
+  try {
+    await settle(view)
+    expect(fetchImage).not.toHaveBeenCalled()
+    scroll.scrollTo(25)
+    await settle(view)
+    expect(fetchImage.mock.calls.map(([url]) => String(url))).toEqual([source])
+    const [image] = imageNodes(scroll)
+    expect(image?.image?.width).toBe(160)
+    const row = (await resolveAnchor?.("L1"))?.node.y
+    const frame = view.captureCharFrame().split("\n")
+    expect(frame[row!]).toContain("Screenshot")
+    expect(view.renderer.getLinkAt(frame[row!]!.indexOf("Screenshot"), row!)).toBe(target)
+    const red = RGBA.fromHex("#ff0000")
+    expect(view.captureSpans().lines[image!.y]?.spans.some((span) => span.fg.equals(red) || span.bg.equals(red))).toBe(true)
+    expect(view.captureSpans().lines[scroll.viewport.height]?.spans.some((span) => span.fg.equals(red) || span.bg.equals(red))).toBe(false)
+    const size = { width: image!.width, height: image!.height }
+    expect(size.height).toBeGreaterThan(1)
+    view.resize(12, 40)
+    await settle(view)
+    expect(image!.width).toBeLessThan(size.width)
+    expect(image!.height).toBeLessThan(size.height)
+    expect(fetchImage).toHaveBeenCalledTimes(1)
+  } finally {
+    view.renderer.destroy()
+    fetchImage.mockRestore()
+  }
+})
+
+test("unavailable images keep clickable captions and no preview space", async () => {
+  const unavailable = "https://github.com/user-attachments/assets/123"
+  const external = "https://example.com/image.png"
+  const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
+    async () => new Response(null, { status: 404 }),
+  )
+  const view = await testRender(() => <MarkdownSample content={`![Unavailable](${unavailable})\n\n![External](${external})`} />, {
+    width: 40,
+    height: 12,
+  })
+  try {
+    await settle(view)
+    expect(fetchImage.mock.calls.map(([url]) => String(url))).toEqual([unavailable])
+    const rows = view.captureCharFrame().split("\n")
+    for (const [caption, url] of [
+      ["Unavailable", unavailable],
+      ["External", external],
+    ] as const) {
+      const y = rows.findIndex((line) => line.includes(caption))
+      expect(rows[y - 1]).toContain("│ image")
+      expect(view.renderer.getLinkAt(rows[y]!.indexOf(caption), y)).toBe(url)
+    }
+  } finally {
+    view.renderer.destroy()
+    fetchImage.mockRestore()
+  }
+})
+
+test("replacing Markdown cancels an in-flight image request", async () => {
+  let signal: AbortSignal | undefined
+  const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
+    async (_url, options) => {
+      signal = options?.signal ?? undefined
+      return new Promise((_resolve, reject) => signal?.addEventListener("abort", () => reject(signal?.reason), { once: true }))
+    },
+  )
+  const [content, setContent] = createSignal("![Screenshot](https://github.com/user-attachments/assets/123)")
+  const view = await testRender(() => <MarkdownSample content={content()} />, { width: 40, height: 10 })
+  try {
+    await settle(view)
+    expect(signal?.aborted).toBe(false)
+    setContent("Different document")
+    await settle(view)
+    expect(signal?.aborted).toBe(true)
+    expect(view.captureCharFrame()).toContain("Different document")
+    expect(fetchImage).toHaveBeenCalledTimes(1)
+  } finally {
+    view.renderer.destroy()
+    fetchImage.mockRestore()
+  }
+})
+
+test("the image preference switches live between preview and linked caption without fetching while off", async () => {
+  const [enabled, setEnabled] = createSignal(false)
+  const url = "https://github.com/user-attachments/assets/123"
+  const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
+    async () => new Response(redScreenshot, { headers: { "content-type": "image/png" } }),
+  )
+  const view = await testRender(
+    () => (
+      <MarkdownProvider style="rich" renderImages={enabled()}>
+        <MarkdownSample content={`![Screenshot](${url})`} />
+      </MarkdownProvider>
+    ),
+    { width: 40, height: 12 },
+  )
+  const captionRow = () =>
+    view
+      .captureCharFrame()
+      .split("\n")
+      .findIndex((line) => line.includes("Screenshot"))
+  try {
+    await settle(view)
+    const off = captionRow()
+    expect(off).toBeGreaterThanOrEqual(0)
+    expect(fetchImage).not.toHaveBeenCalled()
+    setEnabled(true)
+    await settle(view)
+    expect(captionRow()).toBeGreaterThan(off)
+    setEnabled(false)
+    await settle(view)
+    expect(captionRow()).toBe(off)
+    expect(view.renderer.getLinkAt(view.captureCharFrame().split("\n")[off]!.indexOf("Screenshot"), off)).toBe(url)
+    expect(fetchImage).toHaveBeenCalledTimes(1)
+  } finally {
+    view.renderer.destroy()
+    fetchImage.mockRestore()
+  }
+})
+
+test("picture previews follow the active color mode and show only the clickable caption after loading", async () => {
+  const [mode, setMode] = createSignal<"dark" | "light">("dark")
+  const content = `<picture>
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="dark.png">
+    <source media="(prefers-reduced-motion: reduce)" srcset="light.png">
+    <source media="(prefers-color-scheme: dark)" srcset="animated.svg" type="image/svg+xml">
+    <img src="fallback.png" alt="Screenshot">
+  </picture>`
+  const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
+    async () => new Response(redScreenshot, { headers: { "content-type": "image/png" } }),
+  )
+  const view = await testRender(
+    () => (
+      <ThemeProvider name="opengh" mode={mode()}>
+        <MarkdownSample content={content} context={{ repositoryUrl: "https://github.com/owner/repo", ref: "main" }} />
+      </ThemeProvider>
+    ),
+    { width: 40, height: 12 },
+  )
+  try {
+    for (const scheme of ["dark", "light"] as const) {
+      setMode(scheme)
+      await settle(view)
+      expect(String(fetchImage.mock.calls.at(-1)?.[0])).toBe(`https://raw.githubusercontent.com/owner/repo/main/${scheme}.png`)
+      const frame = view.captureCharFrame()
+      expect(frame).not.toContain("│ image")
+      const rows = frame.split("\n")
+      const y = rows.findIndex((row) => row.includes("Screenshot"))
+      expect(y).toBeGreaterThan(0)
+      expect(view.renderer.getLinkAt(rows[y]!.indexOf("Screenshot"), y)).toBe(`https://github.com/owner/repo/blob/main/${scheme}.png`)
+    }
+  } finally {
+    view.renderer.destroy()
+    fetchImage.mockRestore()
   }
 })

@@ -1,7 +1,8 @@
-import { createCliRenderer } from "@opentui/core"
+import { NativeSession, createCliRenderer } from "@opentui/core"
 import { render } from "@opentui/solid"
 import { createSignal } from "solid-js"
 import { Root } from "./root"
+import { detectTmuxImages, registerTmuxImages } from "./ui/tmux-images"
 import { initializeHunk } from "./ui/hunk-host"
 import { stopGitHubProcesses } from "./github/process"
 import { githubWrites } from "./github/writes"
@@ -105,7 +106,9 @@ if (!debug) {
   process.on("unhandledRejection", report)
 }
 
+const imageSession = process.stdout.isTTY && (await detectTmuxImages()) ? new NativeSession(process.stdout) : undefined
 const renderer = await createCliRenderer({
+  nativeSession: imageSession,
   targetFps: 30,
   exitOnCtrlC: false,
   openConsoleOnError: debug,
@@ -125,6 +128,8 @@ const renderer = await createCliRenderer({
     ]).then(() => process.exit(process.exitCode ?? 0))
   },
 })
+
+if (imageSession) registerTmuxImages(renderer, imageSession)
 
 try {
   // Resolved from the entry module: this path is the same from source and inside a compiled

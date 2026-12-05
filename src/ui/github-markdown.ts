@@ -13,6 +13,7 @@ import { unified } from "unified"
 import { SKIP, visit } from "unist-util-visit"
 import { referenceLinkChunks } from "./reference-links"
 import { imageFilename } from "./markdown-images"
+import { isGitHubAttachmentPath } from "./markdown-image-source"
 import { anchorMarker, sourceLineAnchor, type MarkdownCodeSource, type MarkdownSourceMap } from "./markdown-anchors"
 
 export type GitHubMarkdownContext = {
@@ -353,8 +354,43 @@ function readOnlyHtml() {
   }
 }
 
+// Terminal previews are still images. Match the static, theme-appropriate
+// <source> in document order, leaving the author's <img> fallback intact
+// when a query or image format isn't supported.
+function selectPictureSource(picture: Element, scheme: "dark" | "light") {
+  let selected = ""
+  for (const child of picture.children) {
+    if (child.type !== "element") continue
+    if (child.tagName === "img") {
+      if (selected) child.properties.src = selected
+      break
+    }
+    if (selected || child.tagName !== "source") continue
+    const type = property(child, "type").trim().toLowerCase()
+    if (type && !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(type)) continue
+    const media = property(child, "media").trim().toLowerCase().replace(/\s+/g, " ")
+    if (
+      media &&
+      !media.split(",").some((query) =>
+        query.split(" and ").every((part) => {
+          const condition = part.trim().replace(/\s+/g, "")
+          return (
+            condition === "all" ||
+            condition === "screen" ||
+            condition === `(prefers-color-scheme:${scheme})` ||
+            condition === "(prefers-reduced-motion:reduce)"
+          )
+        }),
+      )
+    )
+      continue
+    const candidate = property(child, "srcSet").trim().split(/[\s,]/, 1)[0] || property(child, "src")
+    if (!/\.(?:svgz?|avif|ico|bmp)(?:[?#]|$)/i.test(candidate)) selected = safeTarget(candidate)
+  }
+}
+
 function terminalMedia(options: { preserveImages?: boolean } = {}) {
-  return (tree: Root) => {
+  return (tree: Root, file: { data: Record<string, unknown> }) => {
     visit(tree, "comment", (_node, index, parent) => {
       if (index === undefined || !parent) return
       parent.children.splice(index, 1)
@@ -363,6 +399,7 @@ function terminalMedia(options: { preserveImages?: boolean } = {}) {
     const parents = new WeakMap<Element, Element | Root>()
     visit(tree, "element", (element, _index, parent) => {
       if (parent) parents.set(element, parent)
+      if (element.tagName === "picture") selectPictureSource(element, file.data.colorScheme === "light" ? "light" : "dark")
     })
     const standalone = (element: Element): boolean => {
       let child: Element = element
@@ -390,20 +427,23 @@ function terminalMedia(options: { preserveImages?: boolean } = {}) {
       }
       return true
     }
-    const caption = (image: Element, label: string, target: string, element = image): ElementContent => {
-      if (!isDecorativeImage(image, label) && standalone(element) && safeTarget(target)) {
+    const caption = (image: Element, label: string, source: string, element = image, href = ""): ElementContent => {
+      const target = href || source
+      const src = safeTarget(source)
+      if (!isDecorativeImage(image, label) && standalone(element) && src) {
         const description = property(image, "alt").trim() || property(image, "title").trim()
-        return {
+        const picture: Element = {
           type: "element",
           tagName: "img",
           properties: {
-            src: safeTarget(target),
+            src,
             alt: description,
             // A linked image opens its enclosing link, but its filename comes from the image source.
             ...(!description ? { title: imageFilename(property(image, "src") || target) || "open image" } : {}),
           },
           children: [],
         }
+        return href ? { type: "element", tagName: "a", properties: { href }, children: [picture] } : picture
       }
       return imageCaption(label, target)
     }
@@ -432,7 +472,7 @@ function terminalMedia(options: { preserveImages?: boolean } = {}) {
             parent.children[index] = { type: "text", value: "", position: element.position }
             return SKIP
           }
-          const link = { ...caption(image, label, href || property(image, "src"), element), position: element.position }
+          const link = { ...caption(image, label, property(image, "src"), element, href), position: element.position }
           parent.children[index] =
             parent.type === "element" && presentationGroups.has(parent)
               ? { type: "element", tagName: "p", properties: {}, children: [link], position: element.position }
@@ -456,13 +496,7 @@ function terminalMedia(options: { preserveImages?: boolean } = {}) {
           parent.children[index] = { type: "text", value: "", position: element.position }
           return
         }
-        const pictureSource = parent.type === "element" && parent.tagName === "picture" ? firstDescendant(parent, "source") : undefined
-        const target =
-          property(element, "src") ||
-          property(pictureSource ?? element, "src") ||
-          property(pictureSource ?? element, "srcSet").split(/[ ,]/)[0] ||
-          ""
-        parent.children[index] = { ...caption(element, label, target), position: element.position }
+        parent.children[index] = { ...caption(element, label, property(element, "src")), position: element.position }
         return SKIP
       }
 
@@ -771,12 +805,20 @@ function resolveTarget(value: string, context: GitHubMarkdownContext) {
   return new URL(`${repositoryUrl}/blob/${ref}${resolved}${suffix}`).href
 }
 
+function resolveImageTarget(value: string, context: GitHubMarkdownContext) {
+  const target = safeTarget(value)
+  if (isGitHubAttachmentPath(target.split(/[?#]/, 1)[0]!)) return new URL(target, context.repositoryUrl).href
+  return resolveTarget(target, context)
+}
+
 function githubLinks(context: GitHubMarkdownContext) {
   let inserted = 0
   return (tree: MarkdownRoot) =>
     visit(tree, (node, index, parent) => {
       if (node.type === "link" || node.type === "definition" || node.type === "image") {
-        node.url = resolveTarget(node.url, context)
+        node.url = node.type === "image" ? resolveImageTarget(node.url, context) : resolveTarget(node.url, context)
+        if (node.type === "link")
+          for (const child of node.children) if (child.type === "image") child.url = resolveImageTarget(child.url, context)
         return SKIP
       }
       if (node.type === "code" || node.type === "inlineCode" || node.type === "linkReference" || node.type === "imageReference") return SKIP
@@ -902,6 +944,7 @@ export function normalizeGitHubMarkdown(
   value: string,
   options: {
     preserveImages?: boolean
+    colorScheme?: "dark" | "light"
     lineBreaks?: "all" | "unwrapped"
     codePanels?: boolean
     context?: GitHubMarkdownContext
@@ -925,7 +968,7 @@ export function normalizeGitHubMarkdown(
   const convert = (breaks: "all" | "unwrapped" | "none") => {
     const base = breaks === defaultBreaks ? selected : selected().use(softLineBreaks, { breaks })
     const contextual = options.context?.repositoryUrl ? base().use(githubLinks, options.context) : base
-    const file = { value, data: { documentAnchors: options.anchors, sourceMap: options.sourceMap } }
+    const file = { value, data: { colorScheme: options.colorScheme, documentAnchors: options.anchors, sourceMap: options.sourceMap } }
     const tree = contextual.runSync(contextual.parse(file), file)
     sanitizeDestinations(tree as MarkdownRoot)
     const markdown = String(contextual.stringify(tree, file))

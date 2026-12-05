@@ -143,7 +143,7 @@ export async function renderStaticPage(
       () => (
         <ThemeProvider name={config.theme} mode={config.colorMode} themes={config.themes}>
           <IconProvider style={config.iconStyle}>
-            <MarkdownProvider style={config.markdownStyle}>
+            <MarkdownProvider style={config.markdownStyle} renderImages={false}>
               <MotionProvider reduced>
                 <KeybindingsProvider>
                   <StaticRoot

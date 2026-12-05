@@ -17,6 +17,7 @@ type Setting =
   | "color-mode"
   | "reduced-motion"
   | "markdown-style"
+  | "render-images"
   | "scrollbars"
   | "page-width"
   | "details-placement"
@@ -34,7 +35,7 @@ type Setting =
 const sectionOrder = ["Appearance", "Layout", "Usability", "Diffs"] as const
 type Section = (typeof sectionOrder)[number]
 const sectionSettings: Record<Section, readonly Setting[]> = {
-  Appearance: ["theme", "color-mode", "markdown-style"],
+  Appearance: ["theme", "color-mode", "markdown-style", "render-images"],
   Layout: ["compact-header", "tab-counts", "hide-documents-tab", "page-width", "details-placement"],
   Usability: ["icon-style", "status-bar-hints", "scrollbars", "reduced-motion", "tab-shortcuts", "copy-on-select", "show-toasts"],
   Diffs: ["diff-layout", "diff-wrap", "diff-fullscreen"],
@@ -44,6 +45,7 @@ const settingDefinitions: Record<Setting, { title: string; value: (config: Confi
   theme: { title: "Theme", value: (config) => config.theme },
   "color-mode": { title: "Color mode", value: (config) => config.colorMode },
   "markdown-style": { title: "Markdown style", value: (config) => config.markdownStyle },
+  "render-images": { title: "Render images", value: (config) => (config.renderImages ? "on" : "off") },
   "compact-header": { title: "Compact header", value: (config) => (config.compactHeader ? "on" : "off") },
   "tab-shortcuts": { title: "Tab shortcuts", value: (config) => (config.showTabShortcuts ? "on" : "off") },
   "tab-counts": { title: "Tab counts", value: (config) => (config.showTabCounts ? "on" : "off") },
@@ -165,6 +167,7 @@ export function Settings(props: {
 
   const toggleBoolean = async (
     key:
+      | "renderImages"
       | "reducedMotion"
       | "copyOnSelect"
       | "showToasts"
@@ -307,6 +310,9 @@ export function Settings(props: {
         break
       case "show-toasts":
         void toggleBoolean("showToasts")
+        break
+      case "render-images":
+        void toggleBoolean("renderImages")
         break
       case "markdown-style":
         void changeMarkdownStyle()
@@ -483,6 +489,11 @@ export function Settings(props: {
       return {
         title: "Show toasts",
         description: "Show brief notifications. Errors still appear when toasts are off.",
+      }
+    if (selected() === "render-images")
+      return {
+        title: "Render images",
+        description: "Show images in Markdown. When off, keep clickable captions without downloading images.",
       }
     if (selected() === "markdown-style")
       return {

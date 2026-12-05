@@ -3168,7 +3168,7 @@ function AppContent(props: AppProps) {
       <HyperlinkSurface enabled={overlay() === undefined}>
         <IconProvider style={config().iconStyle}>
           <MotionProvider reduced={config().reducedMotion}>
-            <MarkdownProvider style={config().markdownStyle}>
+            <MarkdownProvider style={config().markdownStyle} renderImages={config().renderImages}>
               <MentionProvider
                 identity={`${data().repo.id}:${data().repo.nameWithOwner}`}
                 users={mentionUsers()}

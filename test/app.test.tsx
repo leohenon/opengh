@@ -1877,6 +1877,7 @@ describe("opengh TUI", () => {
       colorMode: "system",
       reducedMotion: false,
       markdownStyle: "rich",
+      renderImages: true,
       pageWidth: "centered",
       detailsPlacement: "auto",
       diffLayout: "auto",
@@ -1928,7 +1929,7 @@ describe("opengh TUI", () => {
     await view.flush()
     expect(view.captureCharFrame()).toContain("Choose the color theme")
     view.resize(40, 12)
-    for (let i = 0; i < 8; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 9; i++) view.mockInput.pressArrow("down")
     await view.flush()
     const description = view.renderer.root.findDescendantById("settings-description") as ScrollBoxRenderable
     expect(description.scrollHeight).toBeGreaterThan(description.viewport.height)
@@ -1946,7 +1947,7 @@ describe("opengh TUI", () => {
     view.mockInput.pressArrow("down")
     await view.flush()
     expect(description.scrollTop).toBe(0)
-    for (let i = 0; i < 9; i++) view.mockInput.pressArrow("up")
+    for (let i = 0; i < 10; i++) view.mockInput.pressArrow("up")
     view.resize(120, 32)
     await view.flush()
     expect(settings).toContain("Compact header")
@@ -1956,7 +1957,7 @@ describe("opengh TUI", () => {
     view.mockInput.pressTab()
     await view.flush()
     expect(view.captureCharFrame()).toContain("Choose the color theme")
-    for (let i = 0; i < 10; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 11; i++) view.mockInput.pressArrow("down")
     await view.flush()
     expect(view.captureCharFrame()).toContain("Usability")
     expect(view.captureCharFrame()).toContain("Show vertical scrollbars")
@@ -1977,6 +1978,7 @@ describe("opengh TUI", () => {
       colorMode: "system",
       reducedMotion: false,
       markdownStyle: "rich",
+      renderImages: true,
       pageWidth: "centered",
       detailsPlacement: "auto",
       diffLayout: "auto",
@@ -2031,7 +2033,7 @@ describe("opengh TUI", () => {
     expect(view.captureCharFrame()).toContain(repositoryIcons.star)
 
     view.mockInput.pressKey(",")
-    for (let i = 0; i < 8; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 9; i++) view.mockInput.pressArrow("down")
     view.mockInput.pressArrow("left")
     await view.flush()
     expect(config().iconStyle).toBe("none")
@@ -2043,7 +2045,7 @@ describe("opengh TUI", () => {
     expect(view.captureCharFrame()).toContain("README")
 
     view.mockInput.pressKey(",")
-    for (let i = 0; i < 8; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 9; i++) view.mockInput.pressArrow("down")
     view.mockInput.pressArrow("left")
     await view.flush()
     expect(config().iconStyle).toBe("unicode")
@@ -2056,7 +2058,7 @@ describe("opengh TUI", () => {
     view.resize(120, 24)
     view.mockInput.pressKey(",")
     await view.flush()
-    for (let i = 0; i < 4; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 5; i++) view.mockInput.pressArrow("down")
     await view.flush()
     expect(view.captureCharFrame()).toContain("Tab counts")
     expect(view.captureCharFrame()).toContain("Show open issue and pull request")
@@ -2085,7 +2087,7 @@ describe("opengh TUI", () => {
     for (let i = 0; i < 3; i++) view.mockInput.pressArrow("up")
     await view.flush()
     expect(view.captureCharFrame()).toContain("› Document tabs")
-    for (let i = 0; i < 5; i++) view.mockInput.pressArrow("up")
+    for (let i = 0; i < 6; i++) view.mockInput.pressArrow("up")
     await view.flush()
     expect(view.captureCharFrame()).toContain("Appearance")
     expect(view.captureCharFrame()).toContain("› Theme")
@@ -2154,7 +2156,7 @@ describe("opengh TUI", () => {
     view.mockInput.pressKey(",")
     await view.flush()
     expect(view.captureCharFrame()).toContain("Diffs")
-    for (let i = 0; i < 15; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 16; i++) view.mockInput.pressArrow("down")
     await view.flush()
     expect(view.captureCharFrame()).toContain("Diff layout")
     expect(view.captureCharFrame()).toContain("‹ auto ›")
@@ -2196,6 +2198,7 @@ describe("opengh TUI", () => {
       colorMode: "system",
       reducedMotion: false,
       markdownStyle: "rich",
+      renderImages: true,
       pageWidth: "centered",
       detailsPlacement: "auto",
       diffLayout: "auto",
@@ -2268,7 +2271,7 @@ describe("opengh TUI", () => {
     expect(canvas()).toBe(resolveTheme("nord").background)
     expect(view.captureCharFrame()).toContain("‹ nord ›")
 
-    for (let i = 0; i < 11; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 12; i++) view.mockInput.pressArrow("down")
     view.mockInput.pressEnter()
     await view.flush()
     expect(config().reducedMotion).toBe(true)
@@ -2276,7 +2279,7 @@ describe("opengh TUI", () => {
     view.mockInput.pressArrow("left")
     await view.flush()
     expect(config().reducedMotion).toBe(false)
-    for (let i = 0; i < 9; i++) view.mockInput.pressArrow("up")
+    for (let i = 0; i < 10; i++) view.mockInput.pressArrow("up")
     view.mockInput.pressEnter()
     await view.flush()
     expect(config().markdownStyle).toBe("minimal")
@@ -2285,6 +2288,14 @@ describe("opengh TUI", () => {
     await view.flush()
     expect(config().markdownStyle).toBe("rich")
     expect(view.captureCharFrame()).toContain("› Markdown style")
+    view.mockInput.pressArrow("down")
+    await view.flush()
+    expect(view.captureCharFrame()).toContain("› Render images")
+    expect(config().renderImages).toBe(true)
+    view.mockInput.pressEnter()
+    await view.flush()
+    expect(config().renderImages).toBe(false)
+    view.mockInput.pressArrow("up")
     view.mockInput.pressArrow("up")
     view.mockInput.pressArrow("right")
     await view.flush()
@@ -2318,6 +2329,7 @@ describe("opengh TUI", () => {
       colorMode: "system",
       reducedMotion: false,
       markdownStyle: "rich",
+      renderImages: true,
       pageWidth: "centered",
       detailsPlacement: "auto",
       diffLayout: "auto",
@@ -2379,6 +2391,7 @@ describe("opengh TUI", () => {
             colorMode: "system",
             reducedMotion: false,
             markdownStyle: "rich",
+            renderImages: true,
             pageWidth: "centered",
             detailsPlacement: "auto",
             diffLayout: "auto",
@@ -2405,7 +2418,7 @@ describe("opengh TUI", () => {
     await view.flush()
 
     view.mockInput.pressKey(",")
-    for (let i = 0; i < 10; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 11; i++) view.mockInput.pressArrow("down")
     view.mockInput.pressEnter()
     await Bun.sleep(0)
     await view.flush()

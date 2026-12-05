@@ -208,6 +208,7 @@ export function ReviewEditor(
               >
                 <Show when={body().trim()} fallback={<text fg={colors.muted}>Nothing to preview.</text>}>
                   <GitHubMarkdown
+                    renderImages={false}
                     content={body()}
                     syntaxStyle={markdownStyle()}
                     backgroundColor={colors.panel}
@@ -630,6 +631,7 @@ export function PullReviewDialog(props: PullReviewDialogProps) {
                 >
                   <Show when={draft()?.body.trim()} fallback={<text fg={colors.muted}>Nothing to preview.</text>}>
                     <GitHubMarkdown
+                      renderImages={false}
                       content={draft()?.body ?? ""}
                       syntaxStyle={markdownStyle()}
                       backgroundColor={colors.panel}

@@ -377,6 +377,7 @@ export function ComposeDialog(props: {
             >
               <Show when={body().trim()} fallback={<text fg={colors.muted}>Nothing to preview.</text>}>
                 <GitHubMarkdown
+                  renderImages={false}
                   content={body()}
                   syntaxStyle={markdownStyle()}
                   backgroundColor={colors.panel}

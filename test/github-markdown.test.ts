@@ -419,9 +419,11 @@ other/repo@abc1234 @hidden
 
   test("standalone images retain image identity while inline images and badges stay compact", () => {
     expect(normalizeGitHubMarkdown("![Screenshot](ui.png)")).toBe("![Screenshot](ui.png)")
-    expect(normalizeGitHubMarkdown("[![Screenshot](ui.png)](https://example.com/view)")).toBe("![Screenshot](https://example.com/view)")
+    expect(normalizeGitHubMarkdown("[![Screenshot](ui.png)](https://example.com/view)")).toBe(
+      "[![Screenshot](ui.png)](https://example.com/view)",
+    )
     expect(normalizeGitHubMarkdown('<p><picture><source srcset="dark.png"><img alt="Screenshot" src="ui.png"></picture></p>')).toBe(
-      "![Screenshot](ui.png)",
+      "![Screenshot](dark.png)",
     )
     expect(normalizeGitHubMarkdown("Before ![Inline](ui.png) after")).toBe("Before ▧ [Inline](ui.png) after")
     expect(normalizeGitHubMarkdown('<div>Before <img alt="Inline" src="ui.png"> after</div>')).toBe("Before ▧ [Inline](ui.png) after")
@@ -432,11 +434,23 @@ other/repo@abc1234 @hidden
     expect(normalizeGitHubMarkdown("![Unsafe](javascript:alert)")).toBe("▧ Unsafe")
   })
 
+  test("standalone image sources and their click targets resolve independently", () => {
+    const context = { repositoryUrl: "https://github.com/owner/repo", ref: "feature/a", path: "docs/README.md" }
+    expect(normalizeGitHubMarkdown("[![Screenshot](../ui.png)](guide.md)", { context })).toBe(
+      "[![Screenshot](https://github.com/owner/repo/blob/feature%2Fa/ui.png)](https://github.com/owner/repo/blob/feature%2Fa/docs/guide.md)",
+    )
+    expect(normalizeGitHubMarkdown("![Screenshot](/user-attachments/assets/123)", { context })).toBe(
+      "![Screenshot](https://github.com/user-attachments/assets/123)",
+    )
+  })
+
   test("standalone images keep descriptions separate from filename fallbacks", () => {
     expect(normalizeGitHubMarkdown("![](images/screen%20shot.png?token=secret)")).toBe(
       '![](images/screen%20shot.png?token=secret "screen shot.png")',
     )
-    expect(normalizeGitHubMarkdown("[![](images/screen.png)](https://example.com/view)")).toBe('![](https://example.com/view "screen.png")')
+    expect(normalizeGitHubMarkdown("[![](images/screen.png)](https://example.com/view)")).toBe(
+      '[![](images/screen.png "screen.png")](https://example.com/view)',
+    )
     expect(normalizeGitHubMarkdown("![](https://example.com/)")).toBe('![](https://example.com/ "open image")')
     expect(normalizeGitHubMarkdown('<img alt=" " title="Useful description" src="screen.png">')).toBe("![Useful description](screen.png)")
   })
@@ -467,7 +481,7 @@ other/repo@abc1234 @hidden
     expect(markdown).not.toContain("OpenTUI logo")
     expect(markdown).not.toContain("npm version")
     expect(markdown).not.toContain("Core build status")
-    expect(markdown).toContain("[Architecture diagram](https://example.com/architecture)")
+    expect(markdown).toContain("[![Architecture diagram](architecture.png)](https://example.com/architecture)")
     expect(markdown).not.toContain("\\[")
   })
 })
