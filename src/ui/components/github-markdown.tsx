@@ -387,8 +387,8 @@ export function GitHubMarkdown(props: {
         const url = renderImages ? markdownImageURL(image.href) : undefined
         const label = new TextRenderable(renderer, { content: "image", fg: muted, height: 1 })
         const panel = url
-          ? new MarkdownImagePanel(renderer, options, url, () => {
-              label.visible = false
+          ? new MarkdownImagePanel(renderer, options, url, (shown) => {
+              label.visible = !shown
             })
           : new BoxRenderable(renderer, options)
         panel.add(label)

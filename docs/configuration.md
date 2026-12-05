@@ -9,6 +9,14 @@ Using a [Nerd Font](https://www.nerdfonts.com/)? Select **Nerd** under **Icon st
 For a transparent background, try `lucent-blue` or `lucent-orng`. To see your
 wallpaper through opengh, enable transparency in your terminal too.
 
+### Images in tmux
+
+For inline images in Ghostty or Kitty, tmux needs a truecolor client and `allow-passthrough` enabled. To enable it for one pane, run `tmux set-option -p allow-passthrough on` in that pane. For a persistent default, add this line to your `tmux.conf`:
+
+```tmux
+set -g allow-passthrough on
+```
+
 ## Edit the config file
 
 Edit `~/.config/opengh/config.json`, then press `ctrl+r` to reload:

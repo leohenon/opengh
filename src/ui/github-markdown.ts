@@ -273,11 +273,6 @@ function isBadgeImage(element: Element, label: string) {
   )
 }
 
-function isDecorativeImage(element: Element, label: string) {
-  const sourcePath = property(element, "src").split(/[?#]/)[0] ?? ""
-  return /\blogo\b/i.test(label) || /(?:^|\/)logo(?:[-_.]|$)/i.test(sourcePath) || isBadgeImage(element, label)
-}
-
 function safeTarget(value: string) {
   if (/[\u0000-\u001f\u007f-\u009f]/.test(value)) return ""
   const target = value.trim()
@@ -430,7 +425,7 @@ function terminalMedia(options: { preserveImages?: boolean } = {}) {
     const caption = (image: Element, label: string, source: string, element = image, href = ""): ElementContent => {
       const target = href || source
       const src = safeTarget(source)
-      if (!isDecorativeImage(image, label) && standalone(element) && src) {
+      if (!isBadgeImage(image, label) && standalone(element) && src) {
         const description = property(image, "alt").trim() || property(image, "title").trim()
         const picture: Element = {
           type: "element",
@@ -468,7 +463,7 @@ function terminalMedia(options: { preserveImages?: boolean } = {}) {
         const image = firstDescendant(element, "img")
         if (image) {
           const label = property(image, "alt") || property(image, "title") || "image"
-          if (!options.preserveImages && isDecorativeImage(image, label)) {
+          if (!options.preserveImages && isBadgeImage(image, label)) {
             parent.children[index] = { type: "text", value: "", position: element.position }
             return SKIP
           }
@@ -492,7 +487,7 @@ function terminalMedia(options: { preserveImages?: boolean } = {}) {
 
       if (tag === "img") {
         const label = property(element, "alt") || property(element, "title") || "image"
-        if (!options.preserveImages && isDecorativeImage(element, label)) {
+        if (!options.preserveImages && isBadgeImage(element, label)) {
           parent.children[index] = { type: "text", value: "", position: element.position }
           return
         }

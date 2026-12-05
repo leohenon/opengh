@@ -1,8 +1,12 @@
 import { expect, spyOn, test } from "bun:test"
 import {
+  BoxRenderable,
+  TextRenderable,
+  ScrollBoxRenderable as CoreScrollBox,
   CodeRenderable,
   ImageRenderable,
   MarkdownRenderable,
+  NativeImage,
   RGBA,
   TextAttributes,
   type Renderable,
@@ -10,6 +14,9 @@ import {
 } from "@opentui/core"
 import type { GitHubMarkdownContext } from "../src/ui/github-markdown"
 import type { MarkdownAnchorResolver } from "../src/ui/markdown-anchors"
+import { createTestRenderer } from "@opentui/core/testing"
+import { MarkdownImagePanel } from "../src/ui/components/markdown-image-panel"
+import { ImageCache } from "../src/ui/image-cache"
 import { registerTmuxImages } from "../src/ui/tmux-images"
 import { testRender } from "@opentui/solid"
 import { createSignal } from "solid-js"
@@ -1337,7 +1344,7 @@ test("standalone Markdown images load in view, resize, and keep their caption li
         <box height={25} flexShrink={0} />
       </scrollbox>
     ),
-    { width: 40, height: 40 }, // The item starts on-screen but outside the scroll viewport.
+    { width: 40, height: 40, environment: { OPENTUI_IMAGE_PROTOCOL: "blocks" } }, // The item starts on-screen but outside the scroll viewport.
   )
   const imageNodes = (node: Renderable): ImageRenderable[] => {
     return [...(node instanceof ImageRenderable ? [node] : []), ...node.getChildren().flatMap(imageNodes)]
@@ -1379,6 +1386,7 @@ test("unavailable images keep clickable captions and no preview space", async ()
   const view = await testRender(() => <MarkdownSample content={`![Unavailable](${unavailable})\n\n![External](${external})`} />, {
     width: 40,
     height: 12,
+    environment: { OPENTUI_IMAGE_PROTOCOL: "blocks" },
   })
   try {
     await settle(view)
@@ -1407,7 +1415,11 @@ test("replacing Markdown cancels an in-flight image request", async () => {
     },
   )
   const [content, setContent] = createSignal("![Screenshot](https://github.com/user-attachments/assets/123)")
-  const view = await testRender(() => <MarkdownSample content={content()} />, { width: 40, height: 10 })
+  const view = await testRender(() => <MarkdownSample content={content()} />, {
+    width: 40,
+    height: 10,
+    environment: { OPENTUI_IMAGE_PROTOCOL: "blocks" },
+  })
   try {
     await settle(view)
     expect(signal?.aborted).toBe(false)
@@ -1434,7 +1446,7 @@ test("the image preference switches live between preview and linked caption with
         <MarkdownSample content={`![Screenshot](${url})`} />
       </MarkdownProvider>
     ),
-    { width: 40, height: 12 },
+    { width: 40, height: 12, environment: { OPENTUI_IMAGE_PROTOCOL: "blocks" } },
   )
   const captionRow = () =>
     view
@@ -1477,7 +1489,7 @@ test("picture previews follow the active color mode and show only the clickable 
         <MarkdownSample content={content} context={{ repositoryUrl: "https://github.com/owner/repo", ref: "main" }} />
       </ThemeProvider>
     ),
-    { width: 40, height: 12 },
+    { width: 40, height: 12, environment: { OPENTUI_IMAGE_PROTOCOL: "blocks" } },
   )
   try {
     for (const scheme of ["dark", "light"] as const) {
@@ -1524,6 +1536,262 @@ test("tmux receives a sharper README raster without enlarging its placement or r
     await settle(view)
     expect(packets.filter((packet) => packet.includes("a=t,"))).toHaveLength(1)
     expect(fetchImage).toHaveBeenCalledTimes(1)
+  } finally {
+    view.renderer.destroy()
+    fetchImage.mockRestore()
+  }
+})
+
+test("evicted previews keep their layout and restore from the encoded cache", async () => {
+  const view = await createTestRenderer({ width: 40, height: 10, environment: { OPENTUI_IMAGE_PROTOCOL: "blocks" } })
+  const scroll = new CoreScrollBox(view.renderer, { width: 40, height: 10, scrollY: true })
+  view.renderer.root.add(scroll)
+  const cache = new ImageCache(160 * 96 * 4, 1024)
+  const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
+    async () => new Response(redScreenshot),
+  )
+  const panel = (id: string) => {
+    const node = new MarkdownImagePanel(
+      view.renderer,
+      { width: 40, flexShrink: 0 },
+      new URL(`https://github.com/user-attachments/assets/${id}`),
+      () => {},
+      cache,
+    )
+    node.add(new TextRenderable(view.renderer, { content: id, height: 1 }))
+    scroll.add(node)
+    return node
+  }
+  const loaded = (node: Renderable): boolean => node instanceof ImageRenderable || node.getChildren().some(loaded)
+  try {
+    const a = panel("a")
+    scroll.add(new BoxRenderable(view.renderer, { height: 24, flexShrink: 0 }))
+    const b = panel("b")
+    scroll.add(new BoxRenderable(view.renderer, { height: 24, flexShrink: 0 }))
+    await view.waitFor(() => loaded(a) && a.height > 1)
+    const height = a.height,
+      top = b.y
+    scroll.scrollTo(top)
+    await view.waitFor(() => loaded(b))
+    expect(loaded(a)).toBe(false)
+    expect(a.height).toBe(height)
+    scroll.scrollTo(0)
+    await view.waitFor(() => loaded(a))
+    expect(b.y).toBe(top)
+    expect(loaded(b)).toBe(false)
+    expect(fetchImage).toHaveBeenCalledTimes(2)
+  } finally {
+    view.renderer.destroy()
+    fetchImage.mockRestore()
+  }
+})
+
+test("resize upgrades from the original once and disabling cancels a pending upgrade", async () => {
+  const source = await Bun.file(new URL("../docs/assets/screenshot-dark.png", import.meta.url)).bytes()
+  const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
+    async () => new Response(source, { headers: { "content-type": "image/png" } }),
+  )
+  const [enabled, setEnabled] = createSignal(false)
+  const view = await testRender(
+    () => (
+      <MarkdownProvider style="rich" renderImages={enabled()}>
+        <MarkdownSample content="![Photo](https://github.com/user-attachments/assets/1)" />
+      </MarkdownProvider>
+    ),
+    { width: 30, height: 40 },
+  )
+  // 20x40 px cells: the wide pane can display more actual pixels than the
+  // 960px initial raster. Simulate a terminal with proportional pixel reports.
+  Object.defineProperty(view.renderer, "resolution", {
+    configurable: true,
+    get: () => ({ width: view.renderer.width * 20, height: view.renderer.height * 40 }),
+  })
+  const widths: number[] = []
+  registerTmuxImages(view.renderer, {
+    disposed: false,
+    write(bytes) {
+      const w = Buffer.from(bytes)
+        .toString()
+        .match(/a=t,[^;]+s=(\d+),v=/)
+      if (w) widths.push(Number(w[1]))
+      return true
+    },
+  })
+  try {
+    setEnabled(true)
+    await settle(view)
+    expect(widths).toHaveLength(1)
+    view.resize(120, 40)
+    await settle(view)
+    await Bun.sleep(220)
+    await settle(view)
+    expect(widths).toHaveLength(2)
+    expect(widths[1]).toBeGreaterThan(widths[0]!)
+    view.resize(30, 40)
+    await settle(view)
+    await Bun.sleep(220)
+    await settle(view)
+    expect(widths).toHaveLength(2)
+    setEnabled(false)
+    await settle(view)
+    setEnabled(true)
+    await settle(view)
+    expect(widths).toHaveLength(3)
+    view.resize(120, 40)
+    await settle(view)
+    setEnabled(false)
+    await settle(view)
+    await Bun.sleep(220)
+    await settle(view)
+    expect(widths).toHaveLength(3)
+    expect(fetchImage).toHaveBeenCalledTimes(1)
+  } finally {
+    Reflect.deleteProperty(view.renderer, "resolution")
+    view.renderer.destroy()
+    fetchImage.mockRestore()
+  }
+})
+
+test("disabling previews aborts the active tmux probe and image download", async () => {
+  const [enabled, setEnabled] = createSignal(false)
+  const view = await testRender(
+    () => (
+      <MarkdownProvider style="rich" renderImages={enabled()}>
+        <MarkdownSample content="![Photo](https://github.com/user-attachments/assets/1)" />
+      </MarkdownProvider>
+    ),
+    { width: 40, height: 20 },
+  )
+  let probeSignal: AbortSignal | undefined,
+    fetchSignal: AbortSignal | null | undefined,
+    uploads = 0,
+    polls = 0
+  const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
+    async (_, init) => {
+      fetchSignal = init?.signal
+      return new Promise((_resolve, reject) => fetchSignal?.addEventListener("abort", () => reject(Error("aborted")), { once: true }))
+    },
+  )
+  registerTmuxImages(
+    view.renderer,
+    {
+      disposed: false,
+      write() {
+        uploads++
+        return true
+      },
+    },
+    async (signal) => {
+      polls++
+      probeSignal = signal
+      return ["client-a"]
+    },
+  )
+  try {
+    await settle(view)
+    expect(polls).toBe(0)
+    expect(fetchImage).not.toHaveBeenCalled()
+    setEnabled(true)
+    await settle(view)
+    expect(fetchSignal?.aborted).toBe(false)
+    setEnabled(false)
+    await settle(view)
+    expect(fetchSignal?.aborted).toBe(true)
+    expect(probeSignal?.aborted).toBe(true)
+    expect(polls).toBe(1)
+    expect(uploads).toBe(0)
+  } finally {
+    view.renderer.destroy()
+    fetchImage.mockRestore()
+  }
+})
+
+test("an oversized header is rejected before the native decoder runs", async () => {
+  const source = Buffer.from(redScreenshot)
+  source.writeUInt32BE(12000, 16)
+  source.writeUInt32BE(12000, 20)
+  const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
+    async () => new Response(source),
+  )
+  const decode = spyOn(NativeImage, "decode")
+  const view = await testRender(() => <MarkdownSample content="![Screenshot](https://github.com/user-attachments/assets/1)" />, {
+    width: 40,
+    height: 12,
+    environment: { OPENTUI_IMAGE_PROTOCOL: "blocks" },
+  })
+  try {
+    await settle(view)
+    expect(fetchImage).toHaveBeenCalledTimes(1)
+    expect(decode).not.toHaveBeenCalled()
+    expect(view.captureCharFrame()).toContain("Screenshot")
+  } finally {
+    view.renderer.destroy()
+    decode.mockRestore()
+    fetchImage.mockRestore()
+  }
+})
+
+test("a new same-size tmux client gets a replay without a refetch or redecode", async () => {
+  const [enabled, setEnabled] = createSignal(false)
+  const view = await testRender(
+    () => (
+      <MarkdownProvider style="rich" renderImages={enabled()}>
+        <MarkdownSample content="![Photo](https://github.com/user-attachments/assets/1)" />
+      </MarkdownProvider>
+    ),
+    { width: 40, height: 20 },
+  )
+  const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
+    async () => new Response(redScreenshot),
+  )
+  const decode = spyOn(NativeImage, "decode")
+  let clients = ["client-a"]
+  const uploads: string[] = []
+  registerTmuxImages(
+    view.renderer,
+    {
+      disposed: false,
+      write(bytes) {
+        const packet = Buffer.from(bytes).toString()
+        if (packet.includes("a=t,")) uploads.push(packet)
+        return true
+      },
+    },
+    async () => clients,
+  )
+  try {
+    setEnabled(true)
+    await settle(view)
+    expect(uploads).toHaveLength(1)
+    clients = ["client-a", "client-b"]
+    await Bun.sleep(2100)
+    await settle(view)
+    expect(uploads).toEqual([uploads[0]!, uploads[0]!])
+    expect(decode).toHaveBeenCalledTimes(1)
+    expect(fetchImage).toHaveBeenCalledTimes(1)
+  } finally {
+    view.renderer.destroy()
+    decode.mockRestore()
+    fetchImage.mockRestore()
+  }
+})
+
+test("automatic block fallback keeps the caption link without downloading the image", async () => {
+  const url = "https://github.com/user-attachments/assets/123"
+  const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockResolvedValue(
+    new Response(redScreenshot),
+  )
+  const view = await testRender(() => <MarkdownSample content={`![Screenshot](${url})`} />, {
+    width: 40,
+    height: 12,
+    environment: { TERM: "dumb", OPENTUI_GRAPHICS: "false", OPENTUI_IMAGE_PROTOCOL: "auto" },
+  })
+  try {
+    await settle(view)
+    expect(fetchImage).not.toHaveBeenCalled()
+    const rows = view.captureCharFrame().split("\n")
+    const y = rows.findIndex((row) => row.includes("Screenshot"))
+    expect(view.renderer.getLinkAt(rows[y]!.indexOf("Screenshot"), y)).toBe(url)
   } finally {
     view.renderer.destroy()
     fetchImage.mockRestore()

@@ -23,10 +23,6 @@ Press `c` on a list to create an issue or pull request, or on an issue or pull r
 
 Press `a` for actions: edit, assign, close/reopen, or mark an issue as a duplicate. On a pull request, you can also review, merge, and mark it as a draft or ready for review.
 
-Standalone PNG, JPEG, WebP, and GIF images hosted by GitHub load when you scroll to them in READMEs, issues, and pull requests. Images that can't load still have clickable captions. OpenGH doesn't send credentials or contact third-party image hosts directly. Inline images keep their compact text presentation, and decorative badges may be omitted.
-
-In tmux under Ghostty or Kitty, run `tmux set-option -p allow-passthrough on` in the pane before starting opengh. With a truecolor client, opengh displays images in that pane without forcing an image protocol. Otherwise it normally falls back to colored blocks. Set `OPENTUI_IMAGE_PROTOCOL=blocks` to request those explicitly.
-
 ## Diffs
 
 Press `D` or use the right-click menu to open a commit or PR diff, and `esc` to come back. In a diff, `,` / `.` switch files, `[` / `]` move between hunks, `t` switches between split and unified layouts, and `w` toggles line wrapping. Press `F` to filter files and `/` to search.

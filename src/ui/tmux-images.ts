@@ -6,13 +6,65 @@ import { RGBA, TextRenderable, type CliRenderer, type NativeImage, type NativeSe
 
 const exec = promisify(execFile)
 type Output = Pick<NativeSession, "write" | "disposed">
-const sessions = new WeakMap<CliRenderer, Output>()
-export function registerTmuxImages(renderer: CliRenderer, session: Output) {
-  sessions.set(renderer, session)
+type ClientProbe = (signal: AbortSignal) => Promise<string[] | null>
+type Session = {
+  output: Output
+  probe?: ClientProbe
+  clients?: Set<string> | null
+  generation: number
+  watchers: number
+  controller?: AbortController
+  timer?: Timer
+}
+const sessions = new WeakMap<CliRenderer, Session>()
+export function registerTmuxImages(renderer: CliRenderer, output: Output, probe?: ClientProbe) {
+  sessions.set(renderer, { output, probe, clients: probe ? undefined : new Set(["local"]), generation: 0, watchers: 0 })
 }
 
 export function hasTmuxImageSession(renderer: CliRenderer) {
-  return sessions.has(renderer)
+  return !!sessions.get(renderer)?.clients?.size
+}
+
+// undefined while the initial read-only probe is pending. A generation change
+// invalidates terminal-local uploads, not the cached original or the layout.
+export function tmuxGeneration(renderer: CliRenderer) {
+  const state = sessions.get(renderer)
+  return state && !state.clients ? undefined : (state?.generation ?? 0)
+}
+
+export function watchTmuxImages(renderer: CliRenderer) {
+  const state = sessions.get(renderer)
+  if (!state?.probe) return () => {}
+  if (++state.watchers === 1) {
+    const controller = (state.controller = new AbortController())
+    const poll = async () => {
+      try {
+        const ids = await state.probe!(controller.signal)
+        const next = ids && new Set(ids)
+        if (controller.signal.aborted) return
+        const old = state.clients
+        state.clients = next
+        if (next && (!old || !!old.size !== !!next.size || [...next].some((id) => !old.has(id)))) {
+          state.generation++
+          renderer.requestRender()
+        }
+      } catch {
+        if (!controller.signal.aborted && state.clients === undefined) {
+          state.clients = new Set()
+          renderer.requestRender()
+        }
+      } finally {
+        if (!controller.signal.aborted) state.timer = setTimeout(poll, 2000).unref()
+      }
+    }
+    void poll()
+  }
+  return () => {
+    if (--state.watchers !== 0) return
+    state.controller?.abort()
+    clearTimeout(state.timer)
+    state.clients = undefined
+  }
 }
 
 export function supportsTmuxImages(client: string, protocol = "auto") {
@@ -24,23 +76,36 @@ export function supportsTmuxImages(client: string, protocol = "auto") {
   )
 }
 
-export async function detectTmuxImages(env = process.env): Promise<boolean> {
-  if (!env.TMUX || !/^%\d+$/.test(env.TMUX_PANE ?? "") || /^(0|false)$/.test(env.OPENTUI_GRAPHICS ?? "")) return false
+export function tmuxClientProbe(env = process.env): ClientProbe | undefined {
+  const pane = env.TMUX_PANE
+  if (!env.TMUX || !pane || !/^%\d+$/.test(pane) || /^(0|false)$/.test(env.OPENTUI_GRAPHICS ?? "")) return
   const protocol = env.OPENTUI_IMAGE_PROTOCOL || "auto"
-  if (protocol !== "auto" && protocol !== "kitty") return false
-  try {
-    // Read the actual pane option and attached client, not stale shell variables.
+  if (protocol !== "auto" && protocol !== "kitty") return
+  return async (signal) => {
+    // Both commands only read state. Query the target pane's passthrough option,
+    // but identify *each* terminal currently viewing its window. Don't install hooks.
     const { stdout } = await exec(
       "tmux",
-      ["display-message", "-p", "-t", env.TMUX_PANE!, "#{allow-passthrough} #{client_termname} #{client_termfeatures}"],
-      {
-        timeout: 400,
-        maxBuffer: 1024,
-      },
+      [
+        "display-message",
+        "-p",
+        "-t",
+        pane,
+        "#{allow-passthrough} #{window_id}",
+        ";",
+        "list-clients",
+        "-F",
+        "#{client_pid}:#{client_created}:#{client_tty} #{window_id} #{client_termname} #{client_termfeatures}",
+      ],
+      { signal, timeout: 800, maxBuffer: 65536 },
     )
-    return supportsTmuxImages(stdout, protocol)
-  } catch {
-    return false
+    const [header, ...lines] = stdout.trimEnd().split("\n")
+    const [passthrough, win] = header!.split(" ")
+    const visible = lines.map((line) => line.split(" ")).filter(([, id]) => id === win)
+    // Passthrough is broadcast, so don't send Kitty commands to a mixed set of clients.
+    if (!visible.length) return null
+    if (visible.some(([, , term, features]) => !supportsTmuxImages(`${passthrough} ${term} ${features}`, protocol))) return []
+    return visible.map(([id]) => id!)
   }
 }
 
@@ -84,6 +149,7 @@ class TmuxPlacement extends TextRenderable {
     renderer: CliRenderer,
     private output: Output,
     private imageId: number,
+    private upload: string,
   ) {
     super(renderer, {
       fg: RGBA.fromInts(imageId >> 16, (imageId >> 8) & 255, imageId & 255),
@@ -97,12 +163,17 @@ class TmuxPlacement extends TextRenderable {
 
   private columns = 0
   private rows = 0
-  fit(width: number, height: number, upload = "") {
+  fit(width: number, height: number) {
     const columns = Math.min(width, marks.length)
     const rows = Math.min(height, marks.length)
     if (columns === this.columns && rows === this.rows) return true
     // Reuse one placement id; resizing does not retransmit pixels.
-    if (!this.output.write(Buffer.from(upload + command(`a=p,U=1,i=${this.imageId},p=1,c=${columns},r=${rows},q=2`)))) return false
+    if (
+      !this.output.write(
+        Buffer.from((this.columns ? "" : this.upload) + command(`a=p,U=1,i=${this.imageId},p=1,c=${columns},r=${rows},q=2`)),
+      )
+    )
+      return false
     this.columns = columns
     this.rows = rows
     this.width = columns
@@ -111,7 +182,13 @@ class TmuxPlacement extends TextRenderable {
     return true
   }
 
+  // New terminal clients do not share the original client's image storage.
+  // Reuse the existing ID/cells; do not refetch, decode or compress again.
+  restore() {
+    return this.output.write(Buffer.from(this.upload + command(`a=p,U=1,i=${this.imageId},p=1,c=${this.columns},r=${this.rows},q=2`)))
+  }
   protected override destroySelf() {
+    this.upload = ""
     try {
       if (this.columns && !this.output.disposed) this.output.write(Buffer.from(command(`a=d,d=I,i=${this.imageId},q=2`)))
     } catch {
@@ -122,8 +199,8 @@ class TmuxPlacement extends TextRenderable {
 }
 
 export function createTmuxPreview(renderer: CliRenderer, raster: NativeImage, width: number, height: number) {
-  const session = sessions.get(renderer)
-  if (!session) return
+  const session = sessions.get(renderer)?.output
+  if (!session || !hasTmuxImageSession(renderer)) return
   const id = randomInt(1, 0x1000000) // 24-bit ID is carried by the cell's foreground color.
   const raw = raster.raw()
   const data = deflateSync(raw.data, { level: 1 }).toString("base64")
@@ -134,9 +211,9 @@ export function createTmuxPreview(renderer: CliRenderer, raster: NativeImage, wi
   }
   // The shared session orders uploads with TUI frames. If backpressured use
   // the ordinary block renderer rather than painting orphan placeholders.
-  const placement = new TmuxPlacement(renderer, session, id)
+  const placement = new TmuxPlacement(renderer, session, id, packet)
   try {
-    if (placement.fit(width, height, packet)) return placement
+    if (placement.fit(width, height)) return placement
   } catch {
     /* Output unavailable; fall back to terminal cells. */
   }
