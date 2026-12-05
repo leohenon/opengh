@@ -249,7 +249,10 @@ export function Root(props: {
   createEffect(() => {
     if (!session.draftSaveError?.()) setDismissedDraftError(undefined)
   })
-  onCleanup(() => session.flushDrafts?.())
+  onCleanup(() => {
+    session.code?.reset()
+    return session.flushDrafts?.()
+  })
   const reviews = services.createPullReviewSession()
   const inlineComments = services.createInlineComments()
   // Owned here to survive repository switches, which remount App.
@@ -447,6 +450,7 @@ export function Root(props: {
       : initial?.detail || initial?.diff || restored?.details?.[restored.page] || restored?.diffs?.[restored.page]
         ? "detail"
         : (initial?.page ?? restored?.page ?? repositoryTabs.read(repository) ?? "overview")
+    if (session.code && loadScope === "overview") loadScope = "code"
     void session.load(repository, loadScope, undefined, initial?.branch)
     setView("repository")
   }
@@ -705,6 +709,7 @@ export function Root(props: {
                               <App
                                 data={() => current().data}
                                 operations={() => current().operations}
+                                code={session.code}
                                 initialPage={repositoryTabs.read(repositoryName)}
                                 tabBarHidden={tabBarHidden.read(repositoryName)}
                                 onToggleTabBar={() => tabBarHidden.remember(repositoryName, !tabBarHidden.read(repositoryName))}

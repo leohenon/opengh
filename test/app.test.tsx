@@ -417,8 +417,8 @@ describe("opengh TUI", () => {
     expect(refreshes).toBe(1)
   })
 
-  test("mouse navigation selects documents and work filters, retains documents, and uses compact arrows", async () => {
-    const [config, setConfig] = createSignal({ ...defaultConfig, compactHeader: false })
+  test("mouse navigation selects work filters and respects the help backdrop", async () => {
+    const config = { ...defaultConfig, compactHeader: false }
     const documents = githubDataFixture.documents.value!.map((document, index) => ({
       ...document,
       resource:
@@ -429,7 +429,7 @@ describe("opengh TUI", () => {
     const view = await testRender(
       () => (
         <App
-          config={config()}
+          config={config}
           operations={repositoryOperationsFixture}
           data={{ ...githubDataFixture, documents: { status: "ready", value: documents } }}
         />
@@ -449,17 +449,10 @@ describe("opengh TUI", () => {
     await view.flush()
     const scroll = view.renderer.root.findDescendantById("overview-document-scroll") as ScrollBoxRenderable
     expect(scroll.scrollTop).toBeGreaterThan(0)
-    view.mockInput.pressTab()
-    await view.flush()
-    expect(scroll.scrollTop).toBe(0)
-    await click("README")
-    expect(view.captureCharFrame()).toContain("Paragraph 0")
-    await click("Contributing")
-    expect(view.captureCharFrame()).toContain("Thanks for helping")
     view.mockInput.pressKey("?")
     await view.flush()
     await click("2 Commits") // The backdrop consumes this click instead of switching pages.
-    expect(view.captureCharFrame()).toContain("Thanks for helping")
+    expect(scroll.scrollTop).toBeGreaterThan(0)
     await click("2 Commits")
     expect(view.captureCharFrame()).toContain("4 of 4 commits")
     await click("3 Issues")
@@ -473,23 +466,6 @@ describe("opengh TUI", () => {
     await click("4 Pull requests")
     await click("Closed (")
     expect(view.captureCharFrame()).toContain(githubDataFixture.pulls.closed.value!.items[0]!.title)
-    await click("1 Overview")
-    expect(view.captureCharFrame()).toContain("Thanks for helping")
-    setConfig((current) => ({ ...current, compactHeader: true }))
-    view.resize(44, 32)
-    await view.flush()
-    const docRow = view
-      .captureCharFrame()
-      .split("\n")
-      .findIndex((line) => line.includes("Contributing"))
-    let line = view.captureCharFrame().split("\n")[docRow]!
-    await view.mockMouse.click(line.indexOf("‹"), docRow)
-    await view.flush()
-    expect(view.captureCharFrame()).toContain("Be respectful and welcoming.")
-    line = view.captureCharFrame().split("\n")[docRow]!
-    await view.mockMouse.click(line.indexOf("›"), docRow)
-    await view.flush()
-    expect(view.captureCharFrame()).toContain("Thanks for helping")
   })
 
   test("clicks open the correct commit, issue, pull request, and run while preserving selection and popup shielding", async () => {
@@ -906,9 +882,9 @@ describe("opengh TUI", () => {
     const statusLine = () => view.captureCharFrame().split("\n")[31]!.trim()
     await view.flush()
     expect(statusLine()).toBe("")
-    setConfig({ ...defaultConfig, showStatusBarHints: true, hideDocumentsTab: false, compactHeader: false, iconStyle: "unicode" })
+    setConfig({ ...defaultConfig, showStatusBarHints: true, compactHeader: false, iconStyle: "unicode" })
     await view.flush()
-    expect(statusLine()).toBe("tab documents · s sidebar · r refresh · / search · ? help · o GitHub · y copy URL")
+    expect(statusLine()).toBe("s sidebar · r refresh · / search · ? help · o GitHub · y copy URL")
 
     setOperations((value) => ({ ...value, refresh: { status: "loading" } }))
     await view.flush()
@@ -922,7 +898,7 @@ describe("opengh TUI", () => {
     expect(config().showStatusBarHints).toBe(true)
     setOperations(repositoryOperationsFixture)
     await view.flush()
-    expect(statusLine()).toBe("tab documents · s sidebar · r refresh · / search · ? help · o GitHub · y copy URL")
+    expect(statusLine()).toBe("s sidebar · r refresh · / search · ? help · o GitHub · y copy URL")
 
     view.mockInput.pressKey("?")
     await view.flush()
@@ -958,7 +934,7 @@ describe("opengh TUI", () => {
     expect(statusLine()).toContain("Refreshing")
 
     setOperations(repositoryOperationsFixture)
-    setConfig({ ...defaultConfig, showStatusBarHints: true, hideDocumentsTab: false, compactHeader: false, iconStyle: "unicode" })
+    setConfig({ ...defaultConfig, showStatusBarHints: true, compactHeader: false, iconStyle: "unicode" })
     await view.flush()
     expect(statusLine()).toBe("esc back · D diff · r refresh · / search · ? help · o GitHub · y copy SHA")
   })
@@ -1029,7 +1005,6 @@ describe("opengh TUI", () => {
     await view.flush()
     const initialFrame = view.captureCharFrame()
     expect(initialFrame).toContain("anomalyco/opentui")
-    expect(initialFrame).toContain("README")
     expect(initialFrame).toContain("About")
     expect(initialFrame).not.toContain("Loading")
 
@@ -1146,11 +1121,7 @@ describe("opengh TUI", () => {
     ]
     const view = await testRender(
       () => (
-        <App
-          data={data}
-          operations={repositoryOperationsFixture}
-          config={{ ...defaultConfig, hideDocumentsTab: false, compactHeader: false, iconStyle: "nerd" }}
-        />
+        <App data={data} operations={repositoryOperationsFixture} config={{ ...defaultConfig, compactHeader: false, iconStyle: "nerd" }} />
       ),
       { width: 100, height: 26 },
     )
@@ -1331,7 +1302,7 @@ describe("opengh TUI", () => {
     await view.flush()
     expect(header()).toContain("Issues")
     expect(header()).toContain("Pull requests")
-    expect(view.captureCharFrame()).toContain("README")
+    expect(view.captureCharFrame()).toContain("anomalyco/opentui")
     setData((current) => ({
       ...current,
       issues: { open: { status: "ready", value: { items: [], page: 1, hasMore: true } }, closed: empty },
@@ -1523,123 +1494,6 @@ describe("opengh TUI", () => {
     expect(frame).toContain("issue row 24")
   })
 
-  test("shows only repository documents that exist", async () => {
-    const data = {
-      ...githubDataFixture,
-      documents: {
-        status: "ready" as const,
-        value: githubDataFixture.documents
-          .value!.filter((document) => document.path !== "SECURITY.md")
-          .map((document) =>
-            document.path === "README.md"
-              ? {
-                  ...document,
-                  resource: {
-                    status: "ready" as const,
-                    value: Array.from({ length: 80 }, (_, index) => `Document line ${index}\n`).join("\n"),
-                  },
-                }
-              : document,
-          ),
-      },
-    }
-    const view = await testRender(() => <App data={data} operations={repositoryOperationsFixture} onQuit={() => {}} />, {
-      width: 120,
-      height: 32,
-    })
-    active.push(view)
-    await view.flush()
-
-    const frame = view.captureCharFrame()
-    expect(frame).toContain("README")
-    expect(frame).toContain("Code of conduct")
-    expect(frame).toContain("Contributing")
-    expect(frame).not.toContain("Security")
-    expect(frame).toContain("MIT license")
-    const scroll = view.renderer.root.findDescendantById("overview-document-scroll") as ScrollBoxRenderable
-    scroll.scrollTo(12)
-    await view.flush()
-    expect(view.captureCharFrame()).not.toContain("Contributing")
-    view.mockInput.pressTab()
-    await view.flush()
-    expect(scroll.scrollTop).toBe(0)
-    expect(view.captureCharFrame()).toContain("Contributing")
-  })
-
-  test("uses a plain README heading when no other documents exist", async () => {
-    const data = {
-      ...githubDataFixture,
-      documents: {
-        status: "ready" as const,
-        value: githubDataFixture.documents.value!.filter((document) => document.path === "README.md"),
-      },
-    }
-    const view = await testRender(() => <App data={data} operations={repositoryOperationsFixture} onQuit={() => {}} />, {
-      width: 76,
-      height: 24,
-    })
-    active.push(view)
-    await view.flush()
-
-    const frame = view.captureCharFrame()
-    expect(frame).toContain("README")
-    expect(frame).not.toContain("Contributing")
-    expect(frame).not.toContain("Security")
-    expect(frame).not.toContain("‹ README ›")
-  })
-
-  test("hides document tabs while allowing cycling in both directions", async () => {
-    const data = withDocumentResources({
-      "CONTRIBUTING.md": {
-        status: "error",
-        phase: "load",
-        message: "Contributing unavailable",
-        value: githubDataFixture.documents.value!.find((document) => document.path === "CONTRIBUTING.md")!.resource.value,
-      },
-      LICENSE: {
-        status: "error",
-        phase: "load",
-        message: "License unavailable",
-        value: githubDataFixture.documents.value!.find((document) => document.path === "LICENSE")!.resource.value,
-      },
-    })
-    let retry = ""
-    const view = await testRender(
-      () => (
-        <App
-          data={data}
-          config={{ ...defaultConfig, hideDocumentsTab: true }}
-          operations={repositoryOperationsFixture}
-          onRetryResource={(resource) => (retry = resource.kind === "document" ? resource.id : resource.kind)}
-        />
-      ),
-      { width: 120, height: 32 },
-    )
-    active.push(view)
-    await view.flush()
-    expect(view.captureCharFrame()).not.toContain("README")
-    expect(view.captureCharFrame()).not.toContain("Code of conduct")
-
-    view.mockInput.pressTab()
-    await view.flush()
-    // Wait for asynchronous Markdown parsing, including a cold parser worker.
-    for (let attempt = 0; attempt < 10 && !view.captureCharFrame().includes("Be respectful and welcoming."); attempt++) {
-      await Bun.sleep(20)
-      await view.flush()
-    }
-    expect(view.captureCharFrame()).toContain("Be respectful and welcoming.")
-    view.mockInput.pressTab()
-    view.mockInput.pressKey("r")
-    await view.flush()
-    expect(retry).toBe("anomalyco/opentui:CONTRIBUTING.md")
-
-    retry = ""
-    for (let i = 0; i < 4; i++) view.mockInput.pressTab({ shift: true })
-    view.mockInput.pressKey("r")
-    await view.flush()
-    expect(retry).toBe("anomalyco/opentui:LICENSE")
-  })
-
   test("continues through PR-only issue pages without defaulting to closed issues", async () => {
     const initial = structuredClone(githubDataFixture)
     // Filtering a full API page of pull requests leaves no issues, but more pages remain.
@@ -1746,7 +1600,7 @@ describe("opengh TUI", () => {
     expect(commits).not.toContain("100+")
     expect(commits).not.toContain("100 loaded")
 
-    view.mockInput.pressTab()
+    view.mockInput.pressKey("B")
     await view.flush()
     expect(view.captureCharFrame()).toContain("Switch branch (100 loaded)")
 
@@ -1829,12 +1683,15 @@ describe("opengh TUI", () => {
     setCanSwitchBranch(false)
     await clickControl(view, "branch-dropdown")
     expect(view.captureCharFrame()).not.toContain("Switch branch")
-    view.mockInput.pressTab()
+    view.mockInput.pressKey("B")
     await view.flush()
     expect(view.captureCharFrame()).not.toContain("Switch branch")
 
     setCanSwitchBranch(true)
     view.mockInput.pressTab()
+    await view.flush()
+    expect(view.captureCharFrame()).not.toContain("Switch branch")
+    view.mockInput.pressKey("B")
     await view.flush()
     expect(view.captureCharFrame()).toContain("Switch branch")
     await view.mockMouse.click(0, 0)
@@ -1889,7 +1746,6 @@ describe("opengh TUI", () => {
       showTabShortcuts: true,
       showTabCounts: true,
       checkForUpdates: true,
-      hideDocumentsTab: false,
       compactHeader: false,
       iconStyle: "unicode",
     })
@@ -1929,7 +1785,7 @@ describe("opengh TUI", () => {
     await view.flush()
     expect(view.captureCharFrame()).toContain("Choose the color theme")
     view.resize(40, 12)
-    for (let i = 0; i < 9; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 8; i++) view.mockInput.pressArrow("down")
     await view.flush()
     const description = view.renderer.root.findDescendantById("settings-description") as ScrollBoxRenderable
     expect(description.scrollHeight).toBeGreaterThan(description.viewport.height)
@@ -1957,7 +1813,7 @@ describe("opengh TUI", () => {
     view.mockInput.pressTab()
     await view.flush()
     expect(view.captureCharFrame()).toContain("Choose the color theme")
-    for (let i = 0; i < 11; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 10; i++) view.mockInput.pressArrow("down")
     await view.flush()
     expect(view.captureCharFrame()).toContain("Usability")
     expect(view.captureCharFrame()).toContain("Show vertical scrollbars")
@@ -1990,7 +1846,6 @@ describe("opengh TUI", () => {
       showTabShortcuts: true,
       showTabCounts: true,
       checkForUpdates: true,
-      hideDocumentsTab: false,
       compactHeader: false,
       iconStyle: "unicode",
     })
@@ -2033,7 +1888,7 @@ describe("opengh TUI", () => {
     expect(view.captureCharFrame()).toContain(repositoryIcons.star)
 
     view.mockInput.pressKey(",")
-    for (let i = 0; i < 9; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 8; i++) view.mockInput.pressArrow("down")
     view.mockInput.pressArrow("left")
     await view.flush()
     expect(config().iconStyle).toBe("none")
@@ -2042,10 +1897,10 @@ describe("opengh TUI", () => {
     await Bun.sleep(30)
     await view.flush()
     expect(view.captureCharFrame()).not.toContain(repositoryIcons.star)
-    expect(view.captureCharFrame()).toContain("README")
+    expect(view.captureCharFrame()).toContain("anomalyco/opentui")
 
     view.mockInput.pressKey(",")
-    for (let i = 0; i < 9; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 8; i++) view.mockInput.pressArrow("down")
     view.mockInput.pressArrow("left")
     await view.flush()
     expect(config().iconStyle).toBe("unicode")
@@ -2067,26 +1922,9 @@ describe("opengh TUI", () => {
     expect(config().showTabCounts).toBe(false)
     view.mockInput.pressArrow("down")
     await view.flush()
-    expect(view.captureCharFrame()).toContain("Document tabs")
-    expect(view.captureCharFrame()).not.toContain("Hide documents tab")
-    view.mockInput.pressEnter()
-    await view.flush()
-    expect(config().hideDocumentsTab).toBe(true)
-    const documentSetting = view
-      .captureCharFrame()
-      .split("\n")
-      .find((row) => row.includes("› Document tabs"))
-    expect(documentSetting).toContain("‹ off ›")
+    expect(view.captureCharFrame()).toContain("› Page width")
     view.resize(50, 14)
     await view.flush()
-    expect(view.captureCharFrame()).toContain("› Document tabs")
-    for (let i = 0; i < 3; i++) view.mockInput.pressArrow("down")
-    await view.flush()
-    expect(view.captureCharFrame()).toContain("Usability")
-    expect(view.captureCharFrame()).toContain("› Icon style")
-    for (let i = 0; i < 3; i++) view.mockInput.pressArrow("up")
-    await view.flush()
-    expect(view.captureCharFrame()).toContain("› Document tabs")
     for (let i = 0; i < 6; i++) view.mockInput.pressArrow("up")
     await view.flush()
     expect(view.captureCharFrame()).toContain("Appearance")
@@ -2156,7 +1994,7 @@ describe("opengh TUI", () => {
     view.mockInput.pressKey(",")
     await view.flush()
     expect(view.captureCharFrame()).toContain("Diffs")
-    for (let i = 0; i < 16; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 15; i++) view.mockInput.pressArrow("down")
     await view.flush()
     expect(view.captureCharFrame()).toContain("Diff layout")
     expect(view.captureCharFrame()).toContain("‹ auto ›")
@@ -2210,7 +2048,6 @@ describe("opengh TUI", () => {
       showTabShortcuts: true,
       showTabCounts: true,
       checkForUpdates: true,
-      hideDocumentsTab: false,
       compactHeader: false,
       iconStyle: "unicode",
     })
@@ -2271,7 +2108,7 @@ describe("opengh TUI", () => {
     expect(canvas()).toBe(resolveTheme("nord").background)
     expect(view.captureCharFrame()).toContain("‹ nord ›")
 
-    for (let i = 0; i < 12; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 11; i++) view.mockInput.pressArrow("down")
     view.mockInput.pressEnter()
     await view.flush()
     expect(config().reducedMotion).toBe(true)
@@ -2279,7 +2116,7 @@ describe("opengh TUI", () => {
     view.mockInput.pressArrow("left")
     await view.flush()
     expect(config().reducedMotion).toBe(false)
-    for (let i = 0; i < 10; i++) view.mockInput.pressArrow("up")
+    for (let i = 0; i < 9; i++) view.mockInput.pressArrow("up")
     view.mockInput.pressEnter()
     await view.flush()
     expect(config().markdownStyle).toBe("minimal")
@@ -2341,7 +2178,6 @@ describe("opengh TUI", () => {
       showTabShortcuts: true,
       showTabCounts: true,
       checkForUpdates: true,
-      hideDocumentsTab: false,
       compactHeader: false,
       iconStyle: "unicode",
     }
@@ -2403,7 +2239,6 @@ describe("opengh TUI", () => {
             showTabShortcuts: true,
             showTabCounts: true,
             checkForUpdates: true,
-            hideDocumentsTab: false,
             compactHeader: false,
             iconStyle: "unicode",
           }}
@@ -2418,7 +2253,7 @@ describe("opengh TUI", () => {
     await view.flush()
 
     view.mockInput.pressKey(",")
-    for (let i = 0; i < 11; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 10; i++) view.mockInput.pressArrow("down")
     view.mockInput.pressEnter()
     await Bun.sleep(0)
     await view.flush()
@@ -2432,7 +2267,7 @@ describe("opengh TUI", () => {
   test("keeps help and branch overlays mutually exclusive", async () => {
     const { view: branchView } = await setup()
     branchView.mockInput.pressKey("2")
-    branchView.mockInput.pressTab()
+    branchView.mockInput.pressKey("B")
     await branchView.flush()
     expect(branchView.captureCharFrame()).toContain("Switch branch")
 
@@ -2444,7 +2279,7 @@ describe("opengh TUI", () => {
     const { view: helpView } = await setup()
     helpView.mockInput.pressKey("2")
     helpView.mockInput.pressKey("?")
-    helpView.mockInput.pressTab()
+    helpView.mockInput.pressKey("B")
     await helpView.flush()
     expect(helpView.captureCharFrame()).toContain("half-page up / down")
     expect(helpView.captureCharFrame()).not.toContain("Switch branch")
@@ -2585,14 +2420,14 @@ describe("opengh TUI", () => {
     expect(help).toContain("u / d")
     expect(help).toContain("half-page up / down")
     expect(help).toContain("tab")
-    expect(help).toContain("switch documents")
+    expect(help).toContain("show / hide About sidebar")
     expect(help).toContain("settings")
     expect(help).not.toContain("Navigation")
     expect(help).not.toContain("Current view")
     expect(help).not.toContain("Application")
     expect(help).toContain("q / ctrl+c")
     expect(help).toContain("quit")
-    expect(help).toContain("README")
+    expect(help).toContain("anomalyco/opentui")
     view.mockInput.pressKey("?")
     view.mockInput.pressKey("r")
     view.mockInput.pressKey("q")
@@ -2634,7 +2469,7 @@ describe("opengh TUI", () => {
         <App
           data={data}
           operations={repositoryOperationsFixture}
-          config={{ ...defaultConfig, hideDocumentsTab: false, compactHeader: false, iconStyle: "nerd" }}
+          config={{ ...defaultConfig, compactHeader: false, iconStyle: "nerd" }}
           onQuit={() => {}}
         />
       ),
@@ -2653,32 +2488,6 @@ describe("opengh TUI", () => {
     expect(frame).toContain(`${repositoryIcons.watching} 166 watching`)
     expect(frame).toContain("License")
     expect(frame).toContain("Apache-2.0")
-  })
-
-  test("adapts to a narrow terminal", async () => {
-    const view = await testRender(() => <App data={githubDataFixture} operations={repositoryOperationsFixture} onQuit={() => {}} />, {
-      width: 76,
-      height: 24,
-    })
-    active.push(view)
-    await view.flush()
-    expect(view.captureCharFrame()).not.toContain("About")
-    expect(view.captureCharFrame()).toContain("README")
-    expect(view.captureCharFrame()).toContain("Contributing")
-
-    expect(view.captureCharFrame()).not.toContain(unicodeIcons.document.readme)
-    view.resize(140, 24)
-    await view.flush()
-    expect(view.captureCharFrame()).toContain(`${unicodeIcons.document.readme} README`)
-    view.resize(76, 24)
-    await view.flush()
-    expect(view.captureCharFrame()).not.toContain(unicodeIcons.document.readme)
-    expect(view.captureCharFrame()).toContain("Contributing")
-
-    view.resize(50, 24)
-    await view.flush()
-    expect(view.captureCharFrame()).not.toContain("About")
-    expect(view.captureCharFrame()).toContain("‹ README ›")
   })
 
   test("s shows About inline on narrow terminals and preserves visibility while resizing", async () => {

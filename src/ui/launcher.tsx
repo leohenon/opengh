@@ -239,7 +239,14 @@ export function destinationLabel(location: LaunchLocation): string {
   if (detail?.kind === "pull") return `Open PR #${detail.number}`
   if (detail?.kind === "commit") return `Open commit ${detail.sha.slice(0, 7)}`
   if (detail?.kind === "run") return `Open run #${detail.id}`
-  const pages = { overview: "the repository", issues: "Issues", pulls: "Pull requests", commits: "Commits", actions: "Actions" }
+  const pages = {
+    overview: "the repository",
+    issues: "Issues",
+    pulls: "Pull requests",
+    commits: "Commits",
+    actions: "Actions",
+    code: "Code",
+  }
   return `Open ${pages[location.initialPage ?? "overview"]}`
 }
 

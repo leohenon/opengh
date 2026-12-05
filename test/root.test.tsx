@@ -883,7 +883,7 @@ describe("application root", () => {
     view.mockInput.pressKey(",")
     await view.flush()
     expect(view.captureCharFrame()).toContain("Malformed config")
-    for (let i = 0; i < 11; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 10; i++) view.mockInput.pressArrow("down")
     view.mockInput.pressArrow("right")
     await view.flush()
     expect(saves).toBe(0)
@@ -1071,7 +1071,6 @@ describe("application root", () => {
               showTabShortcuts: true,
               showTabCounts: true,
               checkForUpdates: true,
-              hideDocumentsTab: false,
               compactHeader: false,
               iconStyle: "unicode",
             }),
@@ -1090,7 +1089,7 @@ describe("application root", () => {
     await view.flush()
 
     view.mockInput.pressKey(",")
-    for (let i = 0; i < 11; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 10; i++) view.mockInput.pressArrow("down")
     view.mockInput.pressArrow("right")
     await Bun.sleep(0)
     await view.flush()
@@ -1114,7 +1113,6 @@ describe("application root", () => {
         showTabShortcuts: true,
         showTabCounts: true,
         checkForUpdates: true,
-        hideDocumentsTab: false,
         compactHeader: false,
         iconStyle: "unicode",
       },
@@ -1124,7 +1122,7 @@ describe("application root", () => {
 
     view.mockInput.pressEscape()
     await Bun.sleep(30)
-    for (let i = 0; i < 11; i++) view.mockInput.pressArrow("up")
+    for (let i = 0; i < 10; i++) view.mockInput.pressArrow("up")
     view.mockInput.pressEnter()
     await view.flush()
     expect(view.captureCharFrame()).toContain("Settings")
@@ -1138,7 +1136,7 @@ describe("application root", () => {
     await view.flush()
     expect(view.captureCharFrame()).toContain("‹ on ›")
 
-    for (let i = 0; i < 11; i++) view.mockInput.pressArrow("up")
+    for (let i = 0; i < 10; i++) view.mockInput.pressArrow("up")
     view.mockInput.pressEnter()
     await view.flush()
     await view.mockInput.typeText("nord")
@@ -1170,7 +1168,6 @@ describe("application root", () => {
       showTabShortcuts: true,
       showTabCounts: true,
       checkForUpdates: true,
-      hideDocumentsTab: false,
       compactHeader: false,
       iconStyle: "unicode",
     })
@@ -1179,7 +1176,7 @@ describe("application root", () => {
     await view.flush()
     expect(view.captureCharFrame()).toContain("Settings")
     expect(view.captureCharFrame()).toContain("‹ nord ›")
-    for (let i = 0; i < 11; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 10; i++) view.mockInput.pressArrow("down")
     await view.flush()
     expect(view.captureCharFrame()).toContain("› Scrollbars")
     expect(view.captureCharFrame()).toContain("‹ on ›")

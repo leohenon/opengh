@@ -91,7 +91,6 @@ describe("keybindings", () => {
     expect(() => normalizeKeybindings({ "picker.accept": ["ctrl+s"] })).toThrow("dialog.submit")
     expect(() => normalizeKeybindings({ "picker.accept": ["j"] })).not.toThrow()
     expect(() => normalizeKeybindings({ "settings.nextValue": ["u"] })).not.toThrow()
-    expect(() => normalizeKeybindings({ "overview.nextDocument": ["enter"] })).not.toThrow()
     expect(() => normalizeKeybindings({ "diff.nextHunk": ["y"] })).not.toThrow()
   })
 
@@ -128,6 +127,7 @@ describe("keybindings", () => {
         const browsing = [
           "overview",
           "commits",
+          "code",
           "work",
           "actions",
           "commit",

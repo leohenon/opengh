@@ -42,14 +42,7 @@ export type IconSet = {
     attention: string
     neutral: string
   }
-  document: {
-    readme: string
-    conduct: string
-    contributing: string
-    license: string
-    security: string
-    file: string
-  }
+  file: string
   user: string
   comment: string
   commit: string
@@ -64,19 +57,13 @@ export const nerdIcons: IconSet = {
     issues: "\uf41b",
     pulls: "\uf407",
     actions: "\uf500",
+    code: "\uf44f",
   },
   pullRequest: pullRequestIcons,
   issue: issueIcons,
   repository: repositoryIcons,
   workflow: workflowIcons,
-  document: {
-    readme: "\uf405",
-    conduct: "\uf4ae",
-    contributing: "\uf4fd",
-    license: "\uf495",
-    security: "\uf49c",
-    file: "\uf4a5",
-  },
+  file: "\uf4a5",
   user: "\uf007",
   comment: "\uf075",
   commit: "\uf417",
@@ -91,6 +78,7 @@ export const unicodeIcons: IconSet = {
     issues: "◉",
     pulls: "⑂",
     actions: "▷",
+    code: "▸",
   },
   pullRequest: { open: "⑂", merged: "⑃", closed: "×", draft: "◌" },
   issue: issueIcons,
@@ -104,14 +92,7 @@ export const unicodeIcons: IconSet = {
     attention: "!",
     neutral: "−",
   },
-  document: {
-    readme: "◫",
-    conduct: "♡",
-    contributing: "✎",
-    license: "⚖",
-    security: "⛨",
-    file: "▧",
-  },
+  file: "▧",
   user: "@",
   comment: ">",
   commit: "◇",
@@ -120,7 +101,7 @@ export const unicodeIcons: IconSet = {
 }
 
 export const noIcons: IconSet = {
-  navigation: { overview: "", commits: "", issues: "", pulls: "", actions: "" },
+  navigation: { overview: "", commits: "", issues: "", pulls: "", actions: "", code: "" },
   pullRequest: { open: "", merged: "", closed: "", draft: "" },
   issue: { open: "", closed: "" },
   repository: { fork: "", star: "", watching: "" },
@@ -133,14 +114,7 @@ export const noIcons: IconSet = {
     attention: "",
     neutral: "",
   },
-  document: {
-    readme: "",
-    conduct: "",
-    contributing: "",
-    license: "",
-    security: "",
-    file: "",
-  },
+  file: "",
   user: "",
   comment: "",
   commit: "",

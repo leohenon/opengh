@@ -78,20 +78,24 @@ Source: [`src/keybindings.ts`](../src/keybindings.ts).
 
 ### Repository pages
 
-| Action                      | Keys               |
-| --------------------------- | ------------------ |
-| `overview.nextDocument`     | `tab`              |
-| `overview.previousDocument` | `shift+tab`        |
-| `overview.toggleSidebar`    | `s`                |
-| `commits.chooseBranch`      | `tab`, `shift+tab` |
-| `work.toggleState`          | `tab`, `shift+tab` |
-| `work.find`                 | `F`                |
-| `work.create`               | `c`                |
-| `issue.comment`             | `c`                |
-| `issue.actions`             | `a`                |
-| `pull.reply`                | `R`                |
-| `detail.references`         | `p`                |
-| `detail.toggleTimeline`     | `z`                |
+| Action                   | Keys                    |
+| ------------------------ | ----------------------- |
+| `overview.toggleSidebar` | `s`                     |
+| `commits.chooseBranch`   | `B`                     |
+| `code.filterFiles`       | `F`                     |
+| `code.toggleFiles`       | `s`                     |
+| `code.switchFocus`       | `f`, `tab`, `shift+tab` |
+| `code.toggleWrap`        | `w`                     |
+| `code.panLeft`           | `h`                     |
+| `code.panRight`          | `l`                     |
+| `work.toggleState`       | `tab`, `shift+tab`      |
+| `work.find`              | `F`                     |
+| `work.create`            | `c`                     |
+| `issue.comment`          | `c`                     |
+| `issue.actions`          | `a`                     |
+| `pull.reply`             | `R`                     |
+| `detail.references`      | `p`                     |
+| `detail.toggleTimeline`  | `z`                     |
 
 ### Diffs
 

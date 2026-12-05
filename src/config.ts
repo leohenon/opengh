@@ -31,7 +31,6 @@ export type Config = {
   showStatusBarHints: boolean
   iconStyle: IconStyle
   compactHeader: boolean
-  hideDocumentsTab: boolean
   showTabShortcuts: boolean
   showTabCounts: boolean
   checkForUpdates: boolean
@@ -56,7 +55,6 @@ export const defaultConfig: Config = {
   showStatusBarHints: false,
   iconStyle: "unicode",
   compactHeader: false,
-  hideDocumentsTab: false,
   showTabShortcuts: true,
   showTabCounts: true,
   checkForUpdates: true,
@@ -79,6 +77,21 @@ export class ConfigFileError extends Error {
 
 export function configPath() {
   return join(configDirectory(), "config.json")
+}
+
+// Ignore retired bindings from saved profiles, but still reject typos in active bindings.
+function savedKeybindings(value: unknown) {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const {
+      "overview.nextDocument": _next,
+      "overview.previousDocument": _prev,
+      "code.nextDocument": _codeNext,
+      "code.previousDocument": _codePrev,
+      ...current
+    } = value as Record<string, unknown>
+    return normalizeKeybindings(current)
+  }
+  return normalizeKeybindings(value)
 }
 
 // Files may omit fields; consumers receive resolved defaults. Unknown fields are not preserved on save.
@@ -121,12 +134,11 @@ function normalizeConfig(value: unknown): Config {
     iconStyle:
       input.iconStyle === "unicode" || input.iconStyle === "nerd" || input.iconStyle === "none" ? input.iconStyle : defaultConfig.iconStyle,
     compactHeader: typeof input.compactHeader === "boolean" ? input.compactHeader : defaultConfig.compactHeader,
-    hideDocumentsTab: typeof input.hideDocumentsTab === "boolean" ? input.hideDocumentsTab : defaultConfig.hideDocumentsTab,
     showTabShortcuts: typeof input.showTabShortcuts === "boolean" ? input.showTabShortcuts : defaultConfig.showTabShortcuts,
     showTabCounts: typeof input.showTabCounts === "boolean" ? input.showTabCounts : defaultConfig.showTabCounts,
     checkForUpdates: typeof input.checkForUpdates === "boolean" ? input.checkForUpdates : defaultConfig.checkForUpdates,
     ...(input.diffViewerCommand === undefined ? {} : { diffViewerCommand: validateExternalCommand(input.diffViewerCommand) }),
-    ...(input.keybindings === undefined ? {} : { keybindings: normalizeKeybindings(input.keybindings) }),
+    ...(input.keybindings === undefined ? {} : { keybindings: savedKeybindings(input.keybindings) }),
   }
 }
 

@@ -1,4 +1,4 @@
-import { RGBA, TextAttributes, type ScrollBoxRenderable } from "@opentui/core"
+import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
 import { defaultConfig, type PageWidth, type DetailsPlacement } from "../../config"
@@ -13,7 +13,6 @@ import { useTheme } from "../theme"
 import { useIcons } from "../icon-style"
 import { iconPrefix } from "../icons"
 import { createScrollbarVisibility } from "../scrollbar-visibility"
-import { mouseClick, mouseHover } from "../mouse"
 import type { MarkdownAnchorRequest, MarkdownAnchorResolver } from "../markdown-anchors"
 
 function extractAboutContent(value: string) {
@@ -105,12 +104,9 @@ export function OverviewScreen(props: {
   currentDocument?: string
   documentAnchor?: MarkdownAnchorRequest
   interactive?: boolean
-  onSelectDocument?: (id: string) => void
-  onMoveDocument?: (delta: number) => void
-  compactHeader?: boolean
-  hideDocumentsTab?: boolean
   showScrollbar: boolean
   aboutSidebar: AboutSidebar
+  embedded?: boolean
   inlineAbout?: boolean
   pageWidth?: PageWidth
   detailsPlacement?: DetailsPlacement
@@ -120,11 +116,6 @@ export function OverviewScreen(props: {
   const centered = () => (props.pageWidth ?? defaultConfig.pageWidth) === "centered"
   const { colors, theme } = useTheme()
   const icons = useIcons()
-  const inactiveTabBackground = createMemo(() => {
-    const canvas = RGBA.fromHex(colors.canvas)
-    const panel = RGBA.fromHex(colors.panel)
-    return RGBA.fromValues((canvas.r + panel.r) / 2, (canvas.g + panel.g) / 2, (canvas.b + panel.b) / 2, (canvas.a + panel.a) / 2)
-  })
   const bindScrollbar = createScrollbarVisibility(() => props.showScrollbar)
   const repo = () => props.repo
   const about = createMemo(() => extractAboutContent(repo().description))
@@ -133,25 +124,6 @@ export function OverviewScreen(props: {
     documents().find((item) => item.id === props.currentDocument) ??
     props.linkedDocuments?.find((item) => item.id === props.currentDocument) ??
     documents()[0]
-  const documentLabel = (item: RepositoryDocumentState, includeIcon: boolean = showDocumentIcons()): string => {
-    const name = item.path.split("/").at(-1)?.toLowerCase() ?? ""
-    const kind = /^readme(?:$|[._-])/.test(name)
-      ? "readme"
-      : /^code[_-]of[_-]conduct(?:$|[._-])/.test(name)
-        ? "conduct"
-        : /^contributing(?:$|[._-])/.test(name)
-          ? "contributing"
-          : /^(?:licen[sc]e|copying|unlicense)(?:$|[._-])/.test(name)
-            ? "license"
-            : /^security(?:$|[._-])/.test(name)
-              ? "security"
-              : "file"
-    return `${includeIcon ? iconPrefix(icons().document[kind]) : ""}${item.label}`
-  }
-  // Leave the label empty during the first load so it fills in instead of being replaced.
-  const currentLabel = () =>
-    (document() ? documentLabel(document()!) : undefined) ??
-    (props.documents.status === "loading" && props.documents.value === undefined ? "" : "Documentation")
   // Refresh replaces metadata/resource objects even when the document is unchanged.
   // Only semantic Markdown inputs should invalidate its rendered blocks.
   const markdownContext = createMemo(
@@ -182,15 +154,9 @@ export function OverviewScreen(props: {
   const viewResource = createMemo<ResourceState<unknown>>(() =>
     props.documents.value === undefined ? props.documents : document() ? documentResource() : { status: "ready", value: null },
   )
-  const hasDocumentTabs = () => documents().length > 1
   const showAbout = () => (props.inlineAbout ? props.aboutSidebar !== "hide" : aboutSidebarVisible(props.aboutSidebar, dimensions().width))
   const inlineAbout = () => props.inlineAbout || props.detailsPlacement === "inline" || dimensions().width < ABOUT_SIDEBAR_MIN_WIDTH
   const showAboutSidebar = () => showAbout() && !inlineAbout()
-  const [availableDocumentWidth, setAvailableDocumentWidth] = createSignal(0)
-  const documentLabelsWidth = (includeIcons: boolean): number =>
-    documents().reduce((width, item, index) => width + Bun.stringWidth(documentLabel(item, includeIcons)) + (index === 0 ? 1 : 2), 0)
-  const showDocumentIcons = (): boolean => documentLabelsWidth(true) <= availableDocumentWidth()
-  const compactDocuments = () => hasDocumentTabs() && documentLabelsWidth(false) > availableDocumentWidth()
   const markdownStyle = createReactiveMarkdownStyle(colors, theme)
 
   let scroll: ScrollBoxRenderable | undefined
@@ -244,7 +210,7 @@ export function OverviewScreen(props: {
         backgroundColor={colors.canvas}
         contentOptions={{
           paddingX: 2,
-          paddingTop: props.hideDocumentsTab ? 1 : 0,
+          paddingTop: 1,
           paddingBottom: 1,
           alignItems: centered() ? "center" : "stretch",
         }}
@@ -254,105 +220,16 @@ export function OverviewScreen(props: {
           <Show when={showAbout() && inlineAbout()}>
             <InlineAbout repo={repo()} interactive={props.interactive} />
           </Show>
-          <Show when={!props.hideDocumentsTab}>
-            <box
-              id="overview-document-tabs"
-              height={1}
-              flexShrink={0}
-              flexDirection="row"
-              alignItems="center"
-              minWidth={0}
-              overflow="hidden"
-              onSizeChange={function () {
-                setAvailableDocumentWidth(this.width)
-              }}
-            >
-              <Show
-                when={hasDocumentTabs()}
-                fallback={
-                  <text fg={colors.text} attributes={TextAttributes.BOLD}>
-                    {currentLabel()}
-                  </text>
-                }
-              >
-                <Show
-                  when={!compactDocuments()}
-                  fallback={
-                    <box flexDirection="row" gap={1}>
-                      <text
-                        fg={colors.muted}
-                        selectable={false}
-                        {...mouseClick(
-                          () => props.onMoveDocument?.(-1),
-                          () => props.interactive !== false && Boolean(props.onMoveDocument),
-                        )}
-                      >
-                        ‹
-                      </text>
-                      <text fg={colors.text} bg={colors.panel} attributes={TextAttributes.BOLD}>
-                        {currentLabel()}
-                      </text>
-                      <text
-                        fg={colors.muted}
-                        selectable={false}
-                        {...mouseClick(
-                          () => props.onMoveDocument?.(1),
-                          () => props.interactive !== false && Boolean(props.onMoveDocument),
-                        )}
-                      >
-                        ›
-                      </text>
-                    </box>
-                  }
-                >
-                  <For each={documents()}>
-                    {(item, index) => {
-                      const active = () => item.id === document()?.id
-                      const enabled = () => props.interactive !== false && Boolean(props.onSelectDocument)
-                      const hover = mouseHover(enabled, () => item.id)
-                      return (
-                        <box
-                          height={1}
-                          flexShrink={0}
-                          flexDirection="row"
-                          paddingLeft={index() === 0 ? 0 : 1}
-                          paddingRight={1}
-                          backgroundColor={
-                            hover.hovered() && !active() ? colors.panelHover : active() ? colors.canvas : inactiveTabBackground()
-                          }
-                          {...mouseClick(
-                            () => props.onSelectDocument?.(item.id),
-                            enabled,
-                            () => item.id,
-                            hover,
-                          )}
-                        >
-                          <text
-                            height={1}
-                            wrapMode="none"
-                            fg={active() || hover.hovered() ? colors.text : colors.muted}
-                            attributes={active() ? TextAttributes.BOLD : TextAttributes.NONE}
-                            selectable={false}
-                          >
-                            {documentLabel(item)}
-                          </text>
-                        </box>
-                      )
-                    }}
-                  </For>
-                </Show>
-              </Show>
-            </box>
-            <box height={1} flexShrink={0} />
-          </Show>
           <ResourceStateView resource={viewResource()}>
             {() => (
               <Show
                 when={document()}
                 fallback={
-                  <box flexGrow={1} alignItems="center" justifyContent="center">
-                    <text fg={colors.muted}>No repository documentation.</text>
-                  </box>
+                  <Show when={!props.embedded}>
+                    <box flexGrow={1} alignItems="center" justifyContent="center">
+                      <text fg={colors.muted}>No repository documentation.</text>
+                    </box>
+                  </Show>
                 }
               >
                 {(_) => (

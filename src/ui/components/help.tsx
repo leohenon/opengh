@@ -56,7 +56,6 @@ export function Help(props: {
   focus?: boolean
   canToggleTabBar?: boolean
   view: Page | "run" | "commit" | "issue" | "pull" | "diff"
-  hasDocumentTabs?: boolean
   hasMoreFiles?: boolean
   hasMoreComments?: boolean
   hasReferences?: boolean
@@ -87,10 +86,22 @@ export function Help(props: {
     switch (props.view) {
       case "overview":
         return [
-          ...(props.hasDocumentTabs ? [entry(["overview.nextDocument", "overview.previousDocument"], "switch documents")] : []),
           entry("overview.toggleSidebar", "show / hide About sidebar"),
           entry("item.open", "open repo on GitHub"),
           entry("item.copy", "copy repo URL"),
+        ]
+      case "code":
+        return [
+          entry("navigation.activate", "open directory or file"),
+          entry("navigation.back", "back to parent or file list"),
+          entry("code.filterFiles", "filter current directory; Esc clears"),
+          entry("code.toggleFiles", "show / hide file sidebar"),
+          entry("code.switchFocus", "switch files / preview focus"),
+          entry("code.toggleWrap", "toggle source line wrapping"),
+          entry(["code.panLeft", "code.panRight"], "pan unwrapped source"),
+          entry("commits.chooseBranch", "choose branch"),
+          entry("item.open", "open on GitHub"),
+          entry("item.copy", "copy GitHub URL"),
         ]
       case "commits":
         return [

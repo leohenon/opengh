@@ -175,8 +175,7 @@ export async function inlinePage(repository: string, launch: LaunchOptions, clie
       if (page === "overview") {
         const repo = await client.metadata(repository, options)
         append(repo.description)
-        const documents = await client.documents(repo, repo.defaultBranch, options)
-        const document = documents.find((document) => document.label === "README") ?? documents[0]
+        const [document] = await client.documents(repo, repo.defaultBranch, options)
         if (document) append(await client.document(document, options))
       } else if (page === "issues" || page === "pulls") {
         const items = await allPages(

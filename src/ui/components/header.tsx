@@ -111,7 +111,14 @@ export function ReviewHeader(props: {
   )
 }
 
-const shortLabels: Record<Page, string> = { overview: "Repo", commits: "Commits", issues: "Issues", pulls: "PRs", actions: "CI" }
+const shortLabels: Record<Page, string> = {
+  overview: "Repo",
+  commits: "Commits",
+  issues: "Issues",
+  pulls: "PRs",
+  actions: "CI",
+  code: "Code",
+}
 
 export function Header(props: {
   repo: Repo

@@ -12,11 +12,11 @@ function fixture() {
   return { input, output, text: () => text }
 }
 
-for (const [index, page] of (["overview", "issues", "pulls", "commits", "actions"] as const).entries()) {
+for (const [index, page] of (["code", "issues", "pulls", "commits", "actions"] as const).entries()) {
   test(`shell menu opens ${page} immediately after pressing ${index + 1}`, async () => {
     const view = fixture()
     const result = choosePage(view.input, view.output)
-    expect(view.text()).toStartWith("1  Overview\n")
+    expect(view.text()).toStartWith("1  Code\n")
     expect(view.text()).not.toContain("Choose [1-5]")
     expect(view.text()).toContain("5  Actions")
     expect(view.text()).not.toContain("\x1b[?1049h")

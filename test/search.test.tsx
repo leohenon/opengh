@@ -192,7 +192,7 @@ test("App searches displayed list/detail content, clears before back, and leaves
     await escape()
     expect(view.captureCharFrame()).toContain("/duplicate")
     await escape()
-    view.mockInput.pressTab()
+    view.mockInput.pressKey("B")
     await settle()
     await view.mockInput.typeText("/nN")
     await settle()

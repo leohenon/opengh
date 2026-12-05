@@ -13,7 +13,7 @@ test.each([false, true])("page content starts directly below the tabs with compa
   try {
     await view.flush()
     for (const [key, heading] of [
-      ["1", "README"],
+      ["1", "About"],
       ["2", "4 of 4 commits"],
       ["3", "Open (61)"],
       ["4", "Open (24)"],

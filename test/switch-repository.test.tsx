@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import type { ScrollBoxRenderable } from "@opentui/core"
 import { testRender } from "@opentui/solid"
 import { defaultConfig } from "../src/config"
 import { createRepositorySession, type RepositoryLoaders } from "../src/repository-session"
@@ -191,7 +192,7 @@ test("repository switch popup isolates input, preserves cancelled navigation, an
     await Bun.sleep(80) // Markdown rendering is scheduled independently of the repository loader.
     view.mockInput.pressKey("d")
     await settle()
-    expect(view.captureCharFrame()).toContain("Line 5 of documentation")
+    expect((view.renderer.root.findDescendantById("overview-document-scroll") as ScrollBoxRenderable).scrollTop).toBeGreaterThan(0)
     const scrolled = view.captureCharFrame()
     await switchPage(true)
     await view.mockInput.typeText("qrshly?,123")
@@ -241,7 +242,7 @@ test("repository switch popup isolates input, preserves cancelled navigation, an
     expect(view.captureCharFrame()).toContain("Settings")
     await escape()
     await escape() // back to commits
-    view.mockInput.pressTab()
+    view.mockInput.pressKey("B")
     view.mockInput.pressKey("S")
     await settle()
     expect(view.captureCharFrame()).not.toContain("Switch repository")

@@ -3,15 +3,14 @@ import { useTerminalDimensions } from "@opentui/solid"
 import { Show } from "solid-js"
 import type { CommitSummary, Paginated } from "../../models"
 import type { ResourceState } from "../../repository-state"
+import { BranchButton } from "../components/branch-button"
 import { PageShell } from "../components/page-shell"
 import { ListLine } from "../components/list-line"
 import { ResourceStateView } from "../components/resource-state"
 import { SelectableList } from "../components/selectable-list"
 import { ago, fitText } from "../format"
 import { useTheme } from "../theme"
-import { useIcons } from "../icon-style"
-import { iconPrefix } from "../icons"
-import { mouseClick, type MousePosition } from "../mouse"
+import type { MousePosition } from "../mouse"
 
 export function CommitsScreen(props: {
   commits: ResourceState<Paginated<CommitSummary>>
@@ -30,7 +29,6 @@ export function CommitsScreen(props: {
   onDiff?: (commit: CommitSummary) => void
 }) {
   const { colors } = useTheme()
-  const icons = useIcons()
   const dimensions = useTerminalDimensions()
   const loadedCount = () => props.commits.value?.items.length ?? 0
   const countLabel = () => {
@@ -59,29 +57,12 @@ export function CommitsScreen(props: {
               {countLabel()}
             </text>
           </Show>
-          <box
-            id="branch-dropdown"
-            flexGrow={1}
-            flexBasis={0}
-            maxWidth={Bun.stringWidth(`${iconPrefix(icons().branch)}${props.currentBranch}`) + 2}
-            minWidth={0}
-            flexDirection="row"
-            overflow="hidden"
-            {...mouseClick(
-              () => props.onOpenBranches?.(),
-              () => props.active && props.interactive && props.canOpenBranches !== false && Boolean(props.onOpenBranches),
-            )}
-          >
-            <box flexGrow={1} flexBasis={0} minWidth={0}>
-              <ListLine fg={props.canOpenBranches === false ? colors.muted : colors.blue} attributes={TextAttributes.BOLD}>
-                {(width) => fitText(`${iconPrefix(icons().branch)}${props.currentBranch}`, width)}
-              </ListLine>
-            </box>
-            <text flexShrink={0} fg={colors.muted}>
-              {" "}
-              ▾
-            </text>
-          </box>
+          <BranchButton
+            branch={props.currentBranch}
+            enabled={props.canOpenBranches !== false}
+            interactive={props.active && props.interactive}
+            onOpen={props.onOpenBranches}
+          />
         </box>
       }
     >

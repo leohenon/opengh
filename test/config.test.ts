@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { chmod, lstat, mkdir, readdir, readlink, rm, stat, symlink } from "node:fs/promises"
-import { userInfo } from "node:os"
+import { chmod, lstat, mkdir, mkdtemp, readdir, readlink, rm, stat, symlink } from "node:fs/promises"
+import { tmpdir, userInfo } from "node:os"
 import { join } from "node:path"
 import { configDirectory } from "../src/paths"
 import { ConfigFileError, defaultConfig, loadConfig, saveConfig } from "../src/config"
@@ -27,6 +27,26 @@ describe("config", () => {
     }
   })
 
+  test("drops obsolete document preferences on save without discarding other overrides", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "opengh-config-"))
+    const path = join(directory, "config.json")
+    try {
+      await Bun.write(
+        path,
+        JSON.stringify({
+          hideDocumentsTab: true,
+          keybindings: { "overview.nextDocument": ["n"], "code.previousDocument": ["["], "global.help": ["f1"] },
+        }),
+      )
+      const config = await loadConfig(path)
+      expect(config.keybindings).toEqual({ "global.help": ["f1"] })
+      await saveConfig(config, path)
+      expect(await Bun.file(path).json()).not.toHaveProperty("hideDocumentsTab")
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
   test("uses defaults when the config file does not exist", async () => {
     expect(await loadConfig("/path/that/does/not/exist.json")).toEqual({
       showScrollbars: false,
@@ -46,7 +66,6 @@ describe("config", () => {
       showTabShortcuts: true,
       showTabCounts: true,
       checkForUpdates: true,
-      hideDocumentsTab: false,
       compactHeader: false,
       iconStyle: "unicode",
     })
@@ -140,7 +159,6 @@ describe("config", () => {
           showTabShortcuts: false,
           showTabCounts: false,
           checkForUpdates: false,
-          hideDocumentsTab: true,
           compactHeader: true,
           detailsPlacement: "inline",
           iconStyle: "none",
@@ -168,7 +186,7 @@ describe("config", () => {
         showTabShortcuts: "yes",
         showTabCounts: "yes",
         checkForUpdates: "no",
-        hideDocumentsTab: "yes",
+
         diffLayout: "stacked",
         diffWrap: "yes",
       }),
@@ -192,7 +210,6 @@ describe("config", () => {
       showTabShortcuts: false,
       showTabCounts: false,
       checkForUpdates: false,
-      hideDocumentsTab: true,
       compactHeader: true,
       iconStyle: "none",
     })
@@ -214,7 +231,6 @@ describe("config", () => {
       showTabShortcuts: true,
       showTabCounts: true,
       checkForUpdates: true,
-      hideDocumentsTab: false,
       compactHeader: false,
       iconStyle: "unicode",
     })
@@ -375,7 +391,6 @@ describe("config", () => {
         showTabShortcuts: true,
         showTabCounts: true,
         checkForUpdates: true,
-        hideDocumentsTab: false,
         compactHeader: false,
         iconStyle: "unicode",
       },
@@ -415,7 +430,6 @@ describe("config", () => {
           showTabShortcuts: true,
           showTabCounts: false,
           checkForUpdates: false,
-          hideDocumentsTab: false,
           compactHeader: false,
           iconStyle: "nerd",
         },
@@ -443,12 +457,11 @@ describe("config", () => {
       showTabShortcuts: true,
       showTabCounts: false,
       checkForUpdates: false,
-      hideDocumentsTab: false,
       compactHeader: false,
       iconStyle: "nerd",
     })
     expect(await Bun.file(path).text()).toBe(
-      '{\n  "showScrollbars": true,\n  "theme": "dracula",\n  "colorMode": "system",\n  "reducedMotion": false,\n  "markdownStyle": "rich",\n  "renderImages": true,\n  "pageWidth": "wide",\n  "detailsPlacement": "auto",\n  "diffLayout": "auto",\n  "diffWrap": false,\n  "diffFullscreen": true,\n  "copyOnSelect": true,\n  "showToasts": true,\n  "showStatusBarHints": false,\n  "showTabShortcuts": true,\n  "showTabCounts": false,\n  "checkForUpdates": false,\n  "hideDocumentsTab": false,\n  "compactHeader": false,\n  "iconStyle": "nerd"\n}\n',
+      '{\n  "showScrollbars": true,\n  "theme": "dracula",\n  "colorMode": "system",\n  "reducedMotion": false,\n  "markdownStyle": "rich",\n  "renderImages": true,\n  "pageWidth": "wide",\n  "detailsPlacement": "auto",\n  "diffLayout": "auto",\n  "diffWrap": false,\n  "diffFullscreen": true,\n  "copyOnSelect": true,\n  "showToasts": true,\n  "showStatusBarHints": false,\n  "showTabShortcuts": true,\n  "showTabCounts": false,\n  "checkForUpdates": false,\n  "compactHeader": false,\n  "iconStyle": "nerd"\n}\n',
     )
   })
 
@@ -476,7 +489,6 @@ describe("config", () => {
           showTabShortcuts: true,
           showTabCounts: true,
           checkForUpdates: true,
-          hideDocumentsTab: false,
           compactHeader: false,
           iconStyle: "unicode",
         },
@@ -503,7 +515,6 @@ describe("config", () => {
         showTabShortcuts: true,
         showTabCounts: true,
         checkForUpdates: true,
-        hideDocumentsTab: false,
         compactHeader: false,
         iconStyle: "unicode" as const,
       }
@@ -568,7 +579,6 @@ describe("config", () => {
         showTabShortcuts: true,
         showTabCounts: true,
         checkForUpdates: true,
-        hideDocumentsTab: false,
         compactHeader: false,
         iconStyle: "unicode",
       },
@@ -600,7 +610,6 @@ describe("config", () => {
           showTabShortcuts: true,
           showTabCounts: true,
           checkForUpdates: true,
-          hideDocumentsTab: false,
           compactHeader: false,
           iconStyle: "unicode",
         },
@@ -632,7 +641,6 @@ describe("config", () => {
           showTabShortcuts: true,
           showTabCounts: true,
           checkForUpdates: true,
-          hideDocumentsTab: false,
           compactHeader: false,
           iconStyle: "unicode",
         },

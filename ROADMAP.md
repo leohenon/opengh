@@ -8,6 +8,7 @@ opengh aims to make everyday GitHub work fast from the terminal.
 - Comment, react, and manage assignees
 - Review PRs, leave inline comments, and reply to review threads
 - Merge, close, and reopen PRs
+- Browse repository files and preview source and Markdown in the Code tab
 - Open file references and links
 - Agent skill for context retrieval
 
@@ -27,7 +28,6 @@ opengh aims to make everyday GitHub work fast from the terminal.
 
 ## Later
 
-- Browse repository files
 - Manage discussions
 - Track your assigned work across repositories and organizations
 - View your notifications inbox

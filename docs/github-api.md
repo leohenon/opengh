@@ -47,16 +47,15 @@ don't send the field.
 
 ## Limits
 
-| Area               | Boundary                                                                                                          |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| Host               | GitHub.com only.                                                                                                  |
-| Processes          | 20-second timeout; JSON, GraphQL, and text requests support cancellation and byte limits.                         |
-| Responses          | 8 MiB default API cap; documents: 1 MiB; diffs: 4 MiB.                                                            |
-| Pagination         | 20-page automatic limit.                                                                                          |
-| Detail loading     | Shared budgets: 60 seconds, 100 requests, 10,000 items, 16 MiB.                                                   |
-| GraphQL variables  | `Record<string, string>`, sent in a JSON request body through stdin. Other types need explicit transport support. |
-| Scheduling         | Four concurrent requests with shared rate-limit cooldowns. No automatic retries.                                  |
-| `transport.page()` | Anonymous GitHub.com HTML fetch; rejects redirects. Not an authenticated API fallback.                            |
+| Area              | Boundary                                                                                                          |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Host              | GitHub.com only.                                                                                                  |
+| Processes         | 20-second timeout; JSON, GraphQL, and text requests support cancellation and byte limits.                         |
+| Responses         | 8 MiB default API cap; documents: 1 MiB; diffs: 4 MiB.                                                            |
+| Pagination        | 20-page automatic limit.                                                                                          |
+| Detail loading    | Shared budgets: 60 seconds, 100 requests, 10,000 items, 16 MiB.                                                   |
+| GraphQL variables | `Record<string, string>`, sent in a JSON request body through stdin. Other types need explicit transport support. |
+| Scheduling        | Four concurrent requests with shared rate-limit cooldowns. No automatic retries.                                  |
 
 ## Code map
 
@@ -65,6 +64,7 @@ don't send the field.
 | `src/github/transport.ts`, `process.ts`, `errors.ts`                                  | Transport, authentication, validation, cancellation, errors.                                           |
 | `src/github/client.ts`                                                                | Main API operations and domain mapping.                                                                |
 | `src/github/documents.ts`, `diff.ts`, `pull-context.ts`, `reactions.ts`, `reviews.ts` | Documents, diffs, PR context, reactions, review submission.                                            |
+| `src/github/code.ts`, `src/code-explorer.ts`                                          | Commit-pinned Code tab trees and blob previews; session-scoped cache and cancellation.                 |
 | `src/github/issue-templates.ts`                                                       | Issue templates and issue forms, converted to a title and Markdown description.                        |
 | `src/github/repository.ts`                                                            | Discovery and recent history.                                                                          |
 | `src/github/releases.ts`                                                              | Latest stable release validation for `opengh update`; the bundled installer downloads public archives. |

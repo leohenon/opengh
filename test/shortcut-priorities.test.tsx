@@ -13,7 +13,7 @@ test("Help puts primary actions before secondary actions and omits redundant nav
   const view = await testRender(
     () => (
       <KeybindingsProvider>
-        <Help view={page()} onClose={() => {}} hasDocumentTabs hasMoreFiles hasMoreComments hasReferences canComment hasIssueActions />
+        <Help view={page()} onClose={() => {}} hasMoreFiles hasMoreComments hasReferences canComment hasIssueActions />
       </KeybindingsProvider>
     ),
     { width: 100, height: 45 },

@@ -1,6 +1,6 @@
 import type { DiffTarget } from "./models"
 
-export type Page = "overview" | "commits" | "issues" | "pulls" | "actions"
+export type Page = "overview" | "commits" | "issues" | "pulls" | "actions" | "code"
 
 // Detail routes identify entities, never selected row positions.
 export type DetailTarget =

@@ -13,7 +13,6 @@ export type GitHubTransport = {
   mutate?<T>(path: string, method: "POST" | "PATCH" | "DELETE", body: Record<string, unknown>, options?: RequestOptions): Promise<T>
   graphql?<T>(query: string, variables: Record<string, string>, options?: RequestOptions): Promise<T>
   text(path: string, accept?: string, options?: RequestOptions): Promise<string>
-  page?(url: string, options?: RequestOptions): Promise<string>
 }
 
 type RequestArguments = [
@@ -363,42 +362,6 @@ export function createGitHubTransport(
     },
     text(path: string, accept?: string, options?: RequestOptions) {
       return authenticatedRequest(path, accept, undefined, undefined, options)
-    },
-    async page(url: string, options?: RequestOptions) {
-      // Restrict anonymous fetches too: no arbitrary destinations or redirects.
-      const target = new URL(url)
-      if (target.origin !== "https://github.com" || target.username || target.password)
-        throw new Error("Only anonymous GitHub.com pages are supported")
-      const signal = requestSignal(options)
-      return scheduler.run(
-        url,
-        async () => {
-          signal?.throwIfAborted()
-          options?.budget?.takeRequest()
-          const controller = new AbortController()
-          const response = await fetch(target, {
-            headers: { Accept: "text/html", "User-Agent": "opengh" },
-            redirect: "error",
-            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000), ...(signal ? [signal] : [])]),
-          })
-          const limited = response.status === 429 || (response.status === 403 && response.headers.has("retry-after"))
-          scheduler.observe(response.headers, limited)
-          if (!response.ok) {
-            await response.body?.cancel()
-            throw new GitHubApiError(url, `GitHub page failed (HTTP ${response.status})`)
-          }
-          return response.body
-            ? readLimited(
-                response.body,
-                2 * 1024 * 1024,
-                () => controller.abort(),
-                "GitHub page exceeds the viewing limit.",
-                options?.budget,
-              )
-            : ""
-        },
-        signal,
-      )
     },
   }
 }

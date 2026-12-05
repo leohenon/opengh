@@ -148,8 +148,7 @@ async function loadScreen(
   }
   if (kind === "actions") return { kind, items: await allPages((index) => client.runs(repository, index, options), operation) }
   const repo = await client.metadata(repository, options)
-  const documents = await client.documents(repo, repo.defaultBranch, options)
-  const document = documents.find((document) => document.label === "README") ?? documents[0]
+  const [document] = await client.documents(repo, repo.defaultBranch, options)
   return { kind: "overview", repo, documents: document ? [{ ...document, resource: ready(await client.document(document, options)) }] : [] }
 }
 
@@ -222,8 +221,6 @@ export function InlineScreen(props: { data: InlineScreenData; config: Config }) 
             repo={data().repo}
             documents={ready(data().documents)}
             scrollRef={() => {}}
-            hideDocumentsTab={props.config.hideDocumentsTab}
-            compactHeader={props.config.compactHeader}
             interactive={false}
             showScrollbar={false}
             aboutSidebar="auto"

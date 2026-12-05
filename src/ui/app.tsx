@@ -119,6 +119,9 @@ import type { UpdateNotice } from "../update-check"
 import { copyText } from "./clipboard"
 import { Toast } from "./components/toast"
 import { ActionsScreen } from "./pages/actions"
+import { codeUrl, type CodeExplorer } from "../code-explorer"
+import type { CodeEntry } from "../github/code"
+import { CodeScreen } from "./pages/code"
 import { CommitsScreen } from "./pages/commits"
 import { IssueScreen } from "./pages/issue"
 import { PullScreen } from "./pages/pull"
@@ -229,6 +232,7 @@ export type AppProps = {
   onOpenDocument?: (source: RepositoryDocument) => string | undefined
   onRetryResource?: (resource: RepositoryResource) => void
   canSwitchBranch?: boolean
+  code?: CodeExplorer
   onBranchChange?: (branch: string) => void
   onLoadMoreBranches?: () => Promise<void>
   onLoadMoreCommits?: () => Promise<void>
@@ -334,7 +338,9 @@ function AppContent(props: AppProps) {
   }
   const initialNavigation = props.initialNavigation
   const initialDetail = initialNavigation?.detail
-  const initialPage = initialNavigation?.page ?? props.initialPage ?? "overview"
+  const homePage: Page = props.code ? "code" : "overview"
+  const resolvePage = (page: Page) => (page === "overview" ? homePage : page)
+  const initialPage = resolvePage(initialNavigation?.page ?? props.initialPage ?? homePage)
   const requestedActions =
     props.initialState?.page === "actions" ||
     !!props.initialState?.details?.actions ||
@@ -343,8 +349,9 @@ function AppContent(props: AppProps) {
   const [initialPagePending, setInitialPagePending] = createSignal(
     !focus() && !props.initialState && !initialNavigation && initialPage === "actions",
   )
-  const initialState: NavigationState = { page: initialPagePending() ? "overview" : initialPage }
+  const initialState: NavigationState = { page: initialPagePending() ? homePage : initialPage }
   let startingState = props.initialState ?? (initialDetail ? openDetail(initialState, initialDetail) : initialState)
+  if (startingState.page !== resolvePage(startingState.page)) startingState = { ...startingState, page: resolvePage(startingState.page) }
   if (initialNavigation?.diff) startingState = openDiff(startingState, initialNavigation.diff)
   const repositoryEntry = props.repositoryEntry ?? startingState
   const [navigation, setNavigation] = createSignal<NavigationState>(startingState)
@@ -446,7 +453,29 @@ function AppContent(props: AppProps) {
   const config = () => props.config ?? defaultConfig
   const data = () => (typeof props.data === "function" ? props.data() : props.data)
   const operations = () => (typeof props.operations === "function" ? props.operations() : props.operations)
-  const page = createMemo(() => navigation().page)
+  const page = createMemo(() => resolvePage(navigation().page))
+  const codeState = () => props.code?.state()
+  const [codePane, setCodePane] = createSignal<"files" | "preview">(
+    initialNavigation?.page === "overview" ||
+      props.initialState?.page === "overview" ||
+      (props.initialState?.page === "code" && props.initialState.document)
+      ? "preview"
+      : "files",
+  )
+  const codeOverview = () => page() === "code" && !codeState()?.file && (codeState()?.folders.length ?? 0) <= 1
+  const codeHasPreview = () => codeOverview() || !!codeState()?.file
+  const codeFilesFocused = () => !codeHasPreview() || codePane() === "files"
+  const [codeSidebarHidden, setCodeSidebarHidden] = createSignal(false)
+  const codeWide = () => dimensions().width >= 100
+  const codeSidebarVisible = () => codeFilesFocused() || (codeWide() && !codeSidebarHidden())
+  const canSwitchCodeFocus = () => codeHasPreview() && (!codeWide() || codeSidebarVisible())
+  const readingOverview = () => page() === "overview" || (codeOverview() && !codeFilesFocused())
+  const codeBack = () => page() === "code" && Boolean(codeState()?.file || (codeState()?.folders.length ?? 0) > 1 || !codeFilesFocused())
+  createEffect(() => {
+    const { repo, currentBranch } = data()
+    if (page() === "code") void props.code?.ensure(repo, currentBranch)
+    else props.code?.discardIfChanged(repo, currentBranch)
+  })
   const diffTarget = () => navigation().diffs?.[page()]
   const configuredDiffLayout = () => {
     const layout = config().diffLayout
@@ -454,7 +483,7 @@ function AppContent(props: AppProps) {
   }
   const resourceScope = createMemo<RepositoryScope>(() => {
     const current = navigation()
-    return !focus() ? "full" : current.details?.[current.page] || current.diffs?.[current.page] ? "detail" : current.page
+    return !focus() ? "full" : current.details?.[current.page] || current.diffs?.[current.page] ? "detail" : resolvePage(current.page)
   })
   createEffect(() => {
     const scope = resourceScope()
@@ -1714,7 +1743,8 @@ function AppContent(props: AppProps) {
   const pullSummary = createMemo(() => listed([data().pulls.open, data().pulls.closed], (item) => item.number === pullNumber()))
   const commitSummary = createMemo(() => listed([data().commits], (item) => item.sha === commitSha()))
   const runSummary = createMemo(() => listed([data().runs], (item) => item.id === runId()))
-  const baseTabs = requestedActions || focus() ? tabs : tabs.filter((tab) => tab.page !== "actions")
+  const supportedTabs = () => tabs.filter((tab) => tab.page !== (props.code ? "overview" : "code"))
+  const baseTabs = requestedActions || focus() ? supportedTabs() : supportedTabs().filter((tab) => tab.page !== "actions")
   const sectionAvailable = (...resources: ResourceState<{ items: readonly unknown[]; hasMore: boolean }>[]) =>
     resources.some(
       (resource) => resource.status === "error" || Boolean(resource.value && (resource.value.items.length > 0 || resource.value.hasMore)),
@@ -1728,7 +1758,7 @@ function AppContent(props: AppProps) {
       // Freeze availability across partial refresh responses; unknown initial tabs stay hidden until availability is known.
       if (pending && previous.repository === repository && previous.resolved) return previous
       if (pending && conditional.some((resource) => resource.value === undefined)) return { repository, tabs: baseTabs, resolved: false }
-      const available = tabs.filter((tab) => {
+      const available = supportedTabs().filter((tab) => {
         if (tab.page === "actions")
           return requestedActions || (focusLaunch && navigation().page === "actions") || sectionAvailable(current.runs)
         return true
@@ -1765,15 +1795,16 @@ function AppContent(props: AppProps) {
       const part = issueDetailPart()
       return part === "issue" ? issueDetail().resource : issueDetail()[part]
     }
-    if (page() === "overview")
+    if (readingOverview())
       return data().documents.status !== "ready" ? data().documents : (currentOverviewDocument()?.resource ?? data().documents)
+    if (page() === "code") return codeState()?.file?.resource ?? codeState()?.directory
     if (page() === "commits") return data().commits
     if (page() === "issues") return issues()
     if (page() === "pulls") return pulls()
     if (page() === "actions") return data().runs
     return undefined
   }
-  let resuming = props.resume === true && startingState.page !== "overview"
+  let resuming = props.resume === true && startingState.page !== homePage
   createEffect(() => {
     if (!resuming) return
     const current = navigation()
@@ -1799,11 +1830,11 @@ function AppContent(props: AppProps) {
     if (!resource || resource.status === "loading") return
     resuming = false
     if (resource.status !== "error") return
-    setNavigation({ page: "overview" })
+    setNavigation({ page: homePage })
     setToast({ id: ++toastId, title: "Could not resume page", message: resource.message })
   })
   const retryTarget = (): RepositoryResource | undefined => {
-    if (page() === "overview") {
+    if (readingOverview()) {
       const document = currentOverviewDocument()
       return data().documents.status === "ready" && document ? { kind: "document", id: document.id } : { kind: "documents" }
     }
@@ -1882,8 +1913,9 @@ function AppContent(props: AppProps) {
     if (activePullNumber())
       return pullDetailPart() === "pull" ? "pull request" : pullDetailPart() === "context" ? "merge readiness" : pullDetailPart()
     if (activeIssueNumber()) return issueDetailPart()
-    if (page() === "overview")
+    if (readingOverview())
       return data().documents.status === "ready" ? (currentOverviewDocument()?.label ?? "documentation") : "documentation"
+    if (page() === "code") return codeState()?.file ? "file" : "directory"
     if (page() === "commits") return "commits"
     if (page() === "issues") return `${issueState()} issues`
     if (page() === "pulls") return `${pullState()} pull requests`
@@ -1920,8 +1952,8 @@ function AppContent(props: AppProps) {
     if (activeCommitSha()) return `resource:commit:${commitSha()}`
     if (activePullNumber()) return `resource:pull:${pullNumber()}:${pullDetailPart()}`
     if (activeIssueNumber()) return `resource:issue:${issueNumber()}:${issueDetailPart()}`
-    if (page() === "overview")
-      return `resource:overview:${data().documents.status === "ready" ? currentOverviewDocument()?.id : "documents"}`
+    if (readingOverview()) return `resource:overview:${data().documents.status === "ready" ? currentOverviewDocument()?.id : "documents"}`
+    if (page() === "code") return "resource:code"
     if (page() === "commits") return "resource:commits"
     if (page() === "issues") return `resource:issues:${issueState()}`
     if (page() === "pulls") return `resource:pulls:${pullState()}`
@@ -2024,7 +2056,7 @@ function AppContent(props: AppProps) {
 
   createEffect(() => {
     if (visibleTabs().some((tab) => tab.page === page())) return
-    setNavigation((state) => navigate(back(state), "overview"))
+    setNavigation((state) => navigate(back(state), homePage))
     if (
       overlay() === "issue-references" ||
       overlay() === "edit-comment" ||
@@ -2111,10 +2143,15 @@ function AppContent(props: AppProps) {
       restoreNavigation(navigate(navigation(), next))
     })
   const atEntry = () => !!props.onReturnToRepository && atRepositoryEntry(navigation(), repositoryEntry)
-  const canGoBack = () => Boolean(diffTarget() || atEntry() || navigation().details?.[page()] || navigation().pageOrigin?.page === page())
+  const canGoBack = () =>
+    Boolean(diffTarget() || codeBack() || atEntry() || navigation().details?.[page()] || navigation().pageOrigin?.page === page())
   const goBack = () => {
     if (diffTarget()) closeDiff()
-    else if (atEntry()) props.onReturnToRepository?.()
+    else if (codeBack()) {
+      setCodeSidebarHidden(false)
+      setCodePane("files")
+      void props.code?.back()
+    } else if (atEntry()) props.onReturnToRepository?.()
     else if (navigation().details?.[page()]) closeDetail()
     else restoreNavigation(back(navigation()))
   }
@@ -2129,19 +2166,6 @@ function AppContent(props: AppProps) {
       available.findIndex((tab) => tab.page === page()),
     )
     selectPage(available[(current + delta + available.length) % available.length]!.page)
-  }
-  const selectOverviewDocument = (id: string) => {
-    if (id === overviewDocument() || !overviewDocuments().some((document) => document.id === id)) return
-    setDocumentAnchor(undefined)
-    setOverviewDocument(id)
-    overviewScroll?.scrollTo(0)
-  }
-  const moveOverviewDocument = (delta: number) => {
-    const available = overviewDocuments()
-    if (!available.length) return
-    const index = available.findIndex((document) => document.id === overviewDocument())
-    const current = index === -1 ? (delta > 0 ? -1 : 0) : index
-    selectOverviewDocument(available[(current + delta + available.length) % available.length]!.id)
   }
   const openRepositoryPicker = () => {
     if (overlay() !== undefined || !props.onSwitchRepository) return false
@@ -2295,11 +2319,23 @@ function AppContent(props: AppProps) {
     props.onWorkFindChange && workFindKind() ? [{ label: "Find…", run: openWorkFind }] : []
   const workFindDisabled = () => operations().refresh.status === "loading" || operations().branch.status === "loading"
   const openBranchPicker = () => {
-    if (overlay() !== undefined || page() !== "commits" || activeCommitSha() || diffTarget()) return false
+    if (overlay() !== undefined || (page() !== "commits" && page() !== "code") || activeCommitSha() || diffTarget()) return false
     if (props.canSwitchBranch === false) return
     const branches = data().branches
     if (branches.status === "error" && branches.phase === "load") props.onRetryResource?.({ kind: "branches" })
     if (branches.value) setOverlay("branch-picker")
+  }
+  const codeLink = (entry?: CodeEntry) => {
+    const state = codeState()
+    return state && codeUrl(data().repo, state, entry)
+  }
+  const openCodeLink = (entry?: CodeEntry) => {
+    const url = codeLink(entry)
+    if (url) void openInBrowser(undefined, undefined, undefined, url)
+  }
+  const copyCodeLink = (entry?: CodeEntry) => {
+    const url = codeLink(entry)
+    if (url) void copyToClipboard(url, "URL")
   }
   const quit = () => (props.onQuit ? props.onQuit() : renderer.destroy())
   let openingBrowser = false
@@ -2560,7 +2596,7 @@ function AppContent(props: AppProps) {
         { label: "Open on GitHub", run: () => void openInBrowser(`actions/runs/${run}`), disabled: !props.onOpenInBrowser },
         { label: "Copy URL", run: () => void copyToClipboard(runUrl(run), "URL") },
       )
-    } else if (page() === "overview") {
+    } else if (readingOverview()) {
       items.push(
         { label: "Open on GitHub", run: () => void openInBrowser(), disabled: !props.onOpenInBrowser },
         { label: "Copy repository URL", run: () => void copyToClipboard(data().repo.url, "URL") },
@@ -2793,6 +2829,19 @@ function AppContent(props: AppProps) {
         ...(hasItems ? [copy] : []),
       )
     }
+    if (page() === "code")
+      return hint(
+        ...(canGoBack() ? [back] : []),
+        ...retry,
+        ...list(codeFilesFocused() && !!codeState()?.directory.value?.entries.length),
+        ["code.filterFiles", "filter"],
+        ...(codeHasPreview() ? [["code.toggleFiles", codeSidebarVisible() ? "hide files" : "show files"] as const] : []),
+        ...(canSwitchCodeFocus() ? [["code.switchFocus", "focus"] as const] : []),
+        ["commits.chooseBranch", "branch"],
+        ...refresh,
+        ...(codeLink() ? [github, copy] : []),
+        ...common,
+      )
     if (page() === "commits") {
       const hasItems = !!data().commits.value?.items.length
       return hint(
@@ -2809,7 +2858,6 @@ function AppContent(props: AppProps) {
     if (page() === "overview")
       return hint(
         ...retry,
-        ...(overviewDocuments().length > 1 ? [["overview.nextDocument", "documents"] as const] : []),
         ["overview.toggleSidebar", "sidebar"],
         ...(canClone() ? [["command.clone", "clone"] as const] : []),
         ...refresh,
@@ -2885,6 +2933,7 @@ function AppContent(props: AppProps) {
         else if (activeRunId()) void openInBrowser(`actions/runs/${activeRunId()}`)
         else if (activeCommitSha()) void openInBrowser(activeCommitSha())
         else if (activeIssueNumber() || activePullNumber()) void openInBrowser(activeIssueNumber() ?? activePullNumber())
+        else if (page() === "code" && codeLink()) openCodeLink()
         else if (page() === "overview") void openInBrowser()
         else return false
       },
@@ -2894,6 +2943,7 @@ function AppContent(props: AppProps) {
         else if (activeCommitSha()) void copyToClipboard(commitResource().value?.sha ?? activeCommitSha()!, "SHA")
         else if (activeIssueNumber()) void copyToClipboard(issueUrl(activeIssueNumber()!), "URL")
         else if (activePullNumber()) void copyToClipboard(pullUrl(activePullNumber()!), "URL")
+        else if (page() === "code" && codeLink()) copyCodeLink()
         else if (page() === "overview") void copyToClipboard(data().repo.url, "URL")
         else return false
       },
@@ -2937,6 +2987,7 @@ function AppContent(props: AppProps) {
           else void props.onLoadCommit?.(activeCommitSha()!, { force: true })
         } else if (activeIssueNumber()) void refreshIssue(activeIssueNumber()!)
         else if (activePullNumber()) void refreshPull(activePullNumber()!)
+        else if (page() === "code" && !readingOverview()) void props.code?.refresh()
         else {
           const resource = activeResource()
           const target = retryTarget()
@@ -2966,8 +3017,16 @@ function AppContent(props: AppProps) {
         if (diffTarget() || !(activeIssueNumber() || activePullNumber() || activeCommitSha()) || !activeMenuItems().length) return false
         setOverlay("issue-references")
       },
-      "command.clone": () => (page() === "overview" ? cloneRepository() : false),
+      "command.clone": () => (readingOverview() ? cloneRepository() : false),
       "commits.chooseBranch": openBranchPicker,
+      "code.toggleFiles": () => {
+        if (page() !== "code" || !codeHasPreview() || diffTarget()) return false
+        const hide = codeSidebarVisible()
+        batch(() => {
+          setCodeSidebarHidden(hide && codeWide())
+          setCodePane(hide ? "preview" : "files")
+        })
+      },
       "work.find": openWorkFind,
       "work.create": createNew,
       "work.toggleState": () => {
@@ -2975,14 +3034,6 @@ function AppContent(props: AppProps) {
         if (page() === "issues") setIssueState((value) => (value === "open" ? "closed" : "open"))
         else if (page() === "pulls") setPullState((value) => (value === "open" ? "closed" : "open"))
         else return false
-      },
-      "overview.nextDocument": () => {
-        if (page() !== "overview") return false
-        moveOverviewDocument(1)
-      },
-      "overview.previousDocument": () => {
-        if (page() !== "overview") return false
-        moveOverviewDocument(-1)
       },
       "overview.toggleSidebar": () => {
         if (page() !== "overview") return false
@@ -2993,7 +3044,15 @@ function AppContent(props: AppProps) {
   )
 
   useKeyActions(
+    { "code.switchFocus": () => setCodePane(codeFilesFocused() ? "preview" : "files") },
+    { when: () => page() === "code" && canSwitchCodeFocus() && !diffTarget() && overlay() === undefined, priority: 1 },
+  )
+
+  useKeyActions(
     {
+      // As in a rendered Markdown file, horizontal pan keys do not cycle tabs from the root preview.
+      "code.panLeft": () => codeOverview(),
+      "code.panRight": () => codeOverview(),
       "navigation.up": () => overviewScroll?.scrollBy(-1),
       "navigation.down": () => overviewScroll?.scrollBy(1),
       "navigation.halfPageUp": () => overviewScroll?.scrollBy(-Math.max(1, Math.floor((overviewScroll.viewport.height ?? 1) / 2))),
@@ -3003,7 +3062,7 @@ function AppContent(props: AppProps) {
       "navigation.first": () => overviewScroll?.scrollTo(0),
       "navigation.last": () => overviewScroll?.scrollTo(Math.max(0, overviewScroll.scrollHeight - overviewScroll.viewport.height)),
     },
-    { when: () => page() === "overview" && overlay() === undefined },
+    { when: () => readingOverview() && overlay() === undefined },
   )
 
   const [pendingBranch, setPendingBranch] = createSignal<string>()
@@ -3047,7 +3106,7 @@ function AppContent(props: AppProps) {
             `https://github.com/${item.repository}/blob/${encodeURIComponent(item.ref)}/${item.path.split("/").map(encodeURIComponent).join("/")}`,
       )
       let documentId = document?.id
-      if (!documentId && page() === "overview") {
+      if (!documentId && (page() === "overview" || codeOverview())) {
         const source = overviewDocumentLink(url, currentOverviewDocument(), overviewDocuments())
         if (source) documentId = props.onOpenDocument?.(source)
       }
@@ -3055,7 +3114,11 @@ function AppContent(props: AppProps) {
         batch(() => {
           setInitialPagePending(false)
           setOverlay()
-          setNavigation((state) => openPage(state, "overview", documentId))
+          if (props.code) {
+            void props.code.root()
+            setCodePane("preview")
+          }
+          setNavigation((state) => openPage(state, homePage, documentId))
           setDocumentAnchor(location.hash ? { document: documentId, fragment: location.hash, request } : undefined)
         })
         if (!location.hash) overviewScroll?.scrollTo(0)
@@ -3123,7 +3186,15 @@ function AppContent(props: AppProps) {
         if (detail?.kind === "issue") openIssue(detail.number)
         if (detail?.kind === "pull" && !(initial.diff && activePullNumber() === detail.number)) openPull(detail.number)
         if (detail?.kind === "run") openRun(detail.id)
-        if (initial.page) setNavigation((state) => openPage(state, initial.page!))
+        if (initial.page) {
+          if (initial.page === "overview" && props.code) {
+            void props.code.root()
+            setCodePane("preview")
+            setDocumentAnchor(undefined)
+            setOverviewDocument(overviewDocuments()[0]?.id)
+          }
+          setNavigation((state) => openPage(state, resolvePage(initial.page!)))
+        }
         if (initial.diff) viewDiff(initial.diff)
       })
       applyNavigationIntent(initial)
@@ -3132,6 +3203,23 @@ function AppContent(props: AppProps) {
         setToast({ id: ++toastId, title: "Could not open link", message: error instanceof Error ? error.message : String(error) })
     }
   }
+  const RepositoryOverview = (view: { embedded?: boolean }) => (
+    <OverviewScreen
+      repo={data().repo}
+      documents={data().documents}
+      linkedDocuments={data().linkedDocuments}
+      currentDocument={overviewDocument()}
+      documentAnchor={documentAnchor()}
+      embedded={view.embedded}
+      inlineAbout={view.embedded}
+      interactive={(page() === "overview" || codeOverview()) && !diffTarget() && overlay() === undefined}
+      showScrollbar={config().showScrollbars}
+      aboutSidebar={view.embedded ? "show" : aboutSidebar()}
+      pageWidth={config().pageWidth}
+      detailsPlacement={config().detailsPlacement}
+      scrollRef={(value) => (overviewScroll = value)}
+    />
+  )
   const linkIdentity = createMemo(() => ({ navigation: navigation(), overlay: overlay() }))
   const mentionUsers = createMemo(() => {
     const target = diffTarget()
@@ -3210,15 +3298,26 @@ function AppContent(props: AppProps) {
                         page(),
                         navigation().details?.[page()],
                         diffTarget(),
-                        page() === "commits"
-                          ? data().currentBranch
-                          : page() === "issues"
-                            ? issueState()
-                            : page() === "pulls"
-                              ? pullState()
-                              : page() === "overview"
-                                ? [overviewDocument() === overviewDocuments()[0]?.id ? undefined : overviewDocument(), data().currentBranch]
-                                : undefined,
+                        page() === "code"
+                          ? [
+                              data().currentBranch,
+                              codeState()?.folders.at(-1)?.sha,
+                              codeState()?.file?.entry.name,
+                              codePane(),
+                              codeOverview() ? overviewDocument() : undefined,
+                            ]
+                          : page() === "commits"
+                            ? data().currentBranch
+                            : page() === "issues"
+                              ? issueState()
+                              : page() === "pulls"
+                                ? pullState()
+                                : page() === "overview"
+                                  ? [
+                                      overviewDocument() === overviewDocuments()[0]?.id ? undefined : overviewDocument(),
+                                      data().currentBranch,
+                                    ]
+                                  : undefined,
                       ])}
                     >
                       <Show
@@ -3258,26 +3357,44 @@ function AppContent(props: AppProps) {
                           </box>
                         </Show>
                         <SearchSurface active={!diffTarget() && !initialPagePending()}>
-                          <Show when={!initialPagePending() && mountList("overview")}>
+                          <Show when={!props.code && !initialPagePending() && mountList("overview")}>
                             <RetainedPane visible={page() === "overview"}>
-                              <OverviewScreen
-                                repo={data().repo}
-                                documents={data().documents}
-                                linkedDocuments={data().linkedDocuments}
-                                currentDocument={overviewDocument()}
-                                documentAnchor={documentAnchor()}
-                                interactive={page() === "overview" && !diffTarget() && overlay() === undefined}
-                                onSelectDocument={selectOverviewDocument}
-                                onMoveDocument={moveOverviewDocument}
-                                compactHeader={config().compactHeader}
-                                hideDocumentsTab={config().hideDocumentsTab}
-                                showScrollbar={config().showScrollbars}
-                                aboutSidebar={aboutSidebar()}
-                                pageWidth={config().pageWidth}
-                                detailsPlacement={config().detailsPlacement}
-                                scrollRef={(value) => (overviewScroll = value)}
-                              />
+                              <RepositoryOverview />
                             </RetainedPane>
+                          </Show>
+                          <Show when={props.code && mountList("code") && codeState()}>
+                            {(state) => (
+                              <RetainedPane visible={page() === "code"}>
+                                <CodeScreen
+                                  overview={<RepositoryOverview embedded />}
+                                  state={state()}
+                                  repo={data().repo}
+                                  branch={data().currentBranch}
+                                  showScrollbar={config().showScrollbars}
+                                  interactive={page() === "code" && !diffTarget() && overlay() === undefined}
+                                  canOpenBranches={
+                                    props.canSwitchBranch !== false &&
+                                    (data().branches.value !== undefined || data().branches.status === "error")
+                                  }
+                                  onOpenBranches={openBranchPicker}
+                                  wide={codeWide()}
+                                  showFiles={codeSidebarVisible()}
+                                  filesFocused={codeFilesFocused()}
+                                  onFocus={(pane) => {
+                                    if (pane === "files") setCodeSidebarHidden(false)
+                                    setCodePane(pane)
+                                  }}
+                                  onOpen={(entry) => {
+                                    setCodePane(entry.kind === "directory" ? "files" : "preview")
+                                    if (entry !== codeState()?.file?.entry) void props.code?.open(entry)
+                                  }}
+                                  onSelect={(entry) => props.code?.select(entry.name)}
+                                  onBack={goBack}
+                                  onOpenGitHub={props.onOpenUrl ? openCodeLink : undefined}
+                                  onCopyUrl={copyCodeLink}
+                                />
+                              </RetainedPane>
+                            )}
                           </Show>
                           <Show when={mountList("commits")}>
                             <RetainedPane visible={page() === "commits" && !commitSha()}>
@@ -3623,7 +3740,6 @@ function AppContent(props: AppProps) {
                                       ? "pull"
                                       : page()
                           }
-                          hasDocumentTabs={overviewDocuments().length > 1}
                           hasMoreFiles={commitResource().value?.files.hasMore}
                           hasMoreComments={
                             activePullNumber() ? pullDetail().comments.value?.hasMore : issueDetail().comments.value?.hasMore
@@ -3631,7 +3747,7 @@ function AppContent(props: AppProps) {
                           hasReferences={activeMenuItems().length > 0}
                           canComment={canComment()}
                           hasIssueActions={hasIssueActions()}
-                          command={page() === "overview" && canClone() ? "clone repository" : undefined}
+                          command={readingOverview() && canClone() ? "clone repository" : undefined}
                         />
                       </Show>
                       <Show when={overlay() === "issue-actions" && (activeIssueNumber() || activePullNumber()) && hasIssueActions()}>

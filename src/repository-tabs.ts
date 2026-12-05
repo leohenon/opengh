@@ -9,7 +9,7 @@ export type RepositoryTabs = Record<string, Page>
 export type RepositoryTabBarHidden = Record<string, boolean>
 
 const isPage = (value: unknown): value is Page =>
-  value === "overview" || value === "commits" || value === "issues" || value === "pulls" || value === "actions"
+  value === "overview" || value === "commits" || value === "issues" || value === "pulls" || value === "actions" || value === "code"
 const isBoolean = (value: unknown): value is boolean => typeof value === "boolean"
 
 function normalizeValues<T>(input: unknown, valid: (value: unknown) => value is T): Record<string, T> {

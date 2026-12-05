@@ -83,7 +83,7 @@ opengh -i
 opengh --interactive --repo owner/repo
 ```
 
-Press 1–5 to open a page immediately.
+Press 1–5 to open a page immediately. Choose 1 for the Code tab.
 
 ## Resume the last page
 

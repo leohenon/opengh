@@ -290,7 +290,7 @@ describe("link intents when a repository opens", () => {
       if (mode === "hidden") {
         view.mockInput.pressKey("1")
         await settle(view)
-        expect(view.captureCharFrame()).toContain("Code of conduct")
+        expect(view.captureCharFrame()).toContain("1 Overview")
       }
       setReady(true)
       if (mode === "hidden") {

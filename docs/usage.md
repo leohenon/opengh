@@ -13,9 +13,13 @@ Press `?` for shortcuts or right-click for actions. For anything opengh doesn't 
 
 In tmux, add `set -g mouse on` for mouse support. If right-click does something else in your terminal, press `?` for shortcuts.
 
-## Overview
+## Code
 
-The Overview tab shows the README and, when the repository has them, the same document tabs as GitHub: Code of conduct, Contributing, License, and Security. Press `tab` / `shift+tab` to switch documents. Links to other Markdown files in the repository open in place. Press `s` to show or hide the About sidebar.
+Code is tab `1`. At the repository root it shows files beside About and the README. On narrow terminals it starts with the file list; `f` or `Tab` switches to the preview. Press `s` to hide the file sidebar and focus the preview; press it again to restore the list. About stays with the README. Open other files, including licenses and contributing guides, from the file list. Markdown links open in place when supported.
+
+Press `F` to filter names in the current directory. `Enter` keeps the matches, `Esc` clears the filter and restores your selection. Entering another folder starts with its full list.
+
+Press `B` to choose a branch. Press `Enter` to open a file, then `Tab` to switch between the file list and preview without closing it. In a source preview, `w` toggles line wrapping; scroll sideways over the preview, hold `Shift` while scrolling the wheel, or press `h` / `l` to pan left or right through unwrapped lines. Left and Right arrows cycle repository tabs from either pane; `h` / `l` also cycle tabs when the file list has focus. Rendered Markdown keeps its normal layout. Press `Esc` to close the file and return to its row.
 
 ## Issues and pull requests
 
@@ -33,7 +37,9 @@ In a PR diff, click a line's `[+]` to comment on it. To review, press `a` → **
 
 ## Commits and Actions
 
-On Commits, press `tab` to choose a branch. Actions lists workflow runs; open one to see its jobs and steps, which update while the run is in progress. CI links on pull requests open the same view. Job logs aren't shown yet.
+Press `B` to choose a branch on Commits.
+
+Actions lists workflow runs; open one to see its jobs and steps, which update while the run is in progress. CI links on pull requests open the same view. Job logs aren't shown yet.
 
 ## Links
 

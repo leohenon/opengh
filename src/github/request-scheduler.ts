@@ -7,7 +7,7 @@ type Cooldown = { blockedUntil: number; backoff: number }
 
 const isSearch = (path: string) => /^\/?search\//.test(path)
 
-// Shared by REST, GraphQL, identity probes, and anonymous page fetches. Cooldowns
+// Shared by REST, GraphQL, and identity probes. Cooldowns
 // reject locally rather than queueing stale polling reads or delayed writes.
 export class GitHubRequestScheduler {
   private active = 0

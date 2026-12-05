@@ -119,10 +119,9 @@ test("a missing gh executable gives installation and login instructions", async 
   }
 })
 
-test("unsafe API endpoints and anonymous-page destinations never reach the network", async () => {
+test("unsafe API endpoints never reach the network", async () => {
   const transport = createGitHubTransport()
   const spawn = spyOn(Bun, "spawn").mockImplementation(() => result())
-  const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => new Response("public page"), { preconnect() {} }))
   try {
     for (const path of [
       "https://evil.invalid/api",
@@ -138,19 +137,9 @@ test("unsafe API endpoints and anonymous-page destinations never reach the netwo
       await expect(transport.json(path)).rejects.toThrow("endpoint")
       await expect(transport.mutate!(path, "POST", { body: "private" })).rejects.toThrow("endpoint")
     }
-    for (const url of ["https://evil.invalid/repo", "http://github.com/owner/repo", "https://user:password@github.com/owner/repo"])
-      await expect(transport.page!(url)).rejects.toThrow("GitHub.com")
     expect(spawn).not.toHaveBeenCalled()
-    expect(fetch).not.toHaveBeenCalled()
-    expect(await transport.page!("https://github.com/owner/repo")).toBe("public page")
-    const options = fetch.mock.calls[0]?.[1]
-    expect(options?.redirect).toBe("error")
-    const headers = new Headers(options?.headers)
-    expect(headers.has("Authorization")).toBe(false)
-    expect(headers.has("Cookie")).toBe(false)
   } finally {
     spawn.mockRestore()
-    fetch.mockRestore()
   }
 })
 
@@ -513,7 +502,7 @@ test("API response headers are removed without changing raw or jq output and siz
   }
 })
 
-test("exhausted budgets pause polling, GraphQL, and pages across transports until reset", async () => {
+test("exhausted budgets pause polling and GraphQL across transports until reset", async () => {
   const scheduler = new GitHubRequestScheduler()
   const transport = createGitHubTransport(scheduler)
   const other = createGitHubTransport(scheduler)
@@ -540,7 +529,6 @@ test("exhausted budgets pause polling, GraphQL, and pages across transports unti
     }
     await expect(other.graphql!("query { viewer { login } }", {})).rejects.toThrow("paused until")
     await expect(transport.mutate!("repos/o/r/issues/1/comments", "POST", { body: "hello" })).rejects.toThrow("paused until")
-    await expect(other.page!("https://github.com/o/r")).rejects.toThrow("paused until")
     expect(spawn.mock.calls.length).toBe(sent)
     expect(fetch).not.toHaveBeenCalled()
     now = 1_800_000_121_001
@@ -640,7 +628,7 @@ test("rate-limit failures honor Retry-After, distinguish permission errors, and 
   }
 })
 
-test("the default shared queue caps REST, GraphQL, probes, and pages at four", async () => {
+test("the default shared queue caps REST, GraphQL and probes at four", async () => {
   const first = createGitHubTransport(),
     second = createGitHubTransport()
   const release = Promise.withResolvers<void>()
@@ -663,20 +651,11 @@ test("the default shared queue caps REST, GraphQL, probes, and pages at four", a
       exited: held().then(() => (path === "repos/o/bad" ? 1 : 0)),
     } as unknown as Bun.Subprocess
   })
-  const fetch = spyOn(globalThis, "fetch").mockImplementation(
-    Object.assign(
-      async () => {
-        await held()
-        return new Response("page")
-      },
-      { preconnect() {} },
-    ),
-  )
   const pending = [
     first.json("repos/o/bad"),
     second.graphql!("query { viewer { login } }", {}),
-    first.page!("https://github.com/o/r"),
-    second.page!("https://github.com/o/r/wiki"),
+    first.text("repos/o/r/contents/README.md"),
+    second.json("repos/o/r/commits"),
     ...Array.from({ length: 6 }, () => first.json("repos/o/r")),
   ]
   const completed = Promise.allSettled(pending)
@@ -692,7 +671,6 @@ test("the default shared queue caps REST, GraphQL, probes, and pages at four", a
     release.resolve()
     await completed
     spawn.mockRestore()
-    fetch.mockRestore()
   }
 })
 

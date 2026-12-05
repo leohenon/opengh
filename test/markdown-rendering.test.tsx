@@ -611,10 +611,10 @@ test("overview still updates relative links and plain-text mode when the documen
   }
 })
 
-test("overview tabs and documents share the reading column in both layouts, with or without About", async () => {
+test("overview documents share the reading column in both layouts, with or without About", async () => {
   const [layout, setLayout] = createSignal<PageWidth>("centered")
   const [sidebar, setSidebar] = createSignal<AboutSidebar>("hide")
-  const [documents, setDocuments] = createSignal<RepositoryDocumentState[]>([
+  const [documents] = createSignal<RepositoryDocumentState[]>([
     {
       ...repositoryDocumentsFixture[0]!,
       resource: {
@@ -639,11 +639,6 @@ test("overview tabs and documents share the reading column in both layouts, with
     ),
     { width: 200, height: 30 },
   )
-  const tabRow = () =>
-    view
-      .captureCharFrame()
-      .split("\n")
-      .find((row) => row.includes("README"))!
   try {
     for (const about of ["hide", "show"] as const) {
       setSidebar(about)
@@ -654,14 +649,11 @@ test("overview tabs and documents share the reading column in both layouts, with
       expect(prose().width).toBe(120)
       expect(panel().width).toBe(120)
       const centeredX = prose().screenX
-      expect(tabRow()).toContain("Contributing")
-      expect(tabRow().search(/\S/)).toBe(centeredX)
       setLayout("wide")
       await settle(view)
       expect(prose().width).toBeGreaterThan(120)
       expect(panel().width).toBe(prose().width)
       expect(prose().screenX).toBeLessThan(centeredX)
-      expect(tabRow().search(/\S/)).toBe(prose().screenX)
       expect(view.captureCharFrame().includes("About")).toBe(about === "show")
     }
     view.resize(76, 30)
@@ -671,19 +663,8 @@ test("overview tabs and documents share the reading column in both layouts, with
       await settle(view)
       const prose = codeBlocks(view.renderer.root).find((block) => block.content.includes("Overview prose"))!
       expect(prose.width).toBeLessThanOrEqual(76)
-      expect(tabRow().search(/\S/)).toBe(prose.screenX)
       expect(view.captureCharFrame()).toContain("example code")
     }
-
-    view.resize(160, 30)
-    const license = "GNU Lesser General Public License v2.1 or, at your option, any later published version"
-    setDocuments((items) => items.map((item) => (item.path === "LICENSE" ? { ...item, label: license } : item)))
-    setLayout("centered")
-    await settle(view)
-    expect(tabRow()).toContain("‹ README ›")
-    setLayout("wide")
-    await settle(view)
-    expect(tabRow()).toContain(license)
   } finally {
     view.renderer.destroy()
   }
@@ -739,9 +720,6 @@ test.each(["centered", "wide"] as const)(
       expect(inline()!.x).toBe(prose().x)
       expect(inline()!.width).toBe(prose().width)
       expect(prose().width).toBe(layout === "centered" ? 120 : 152)
-      const tabs = scroll!.findDescendantById("overview-document-tabs")!
-      expect(inline()!.y + inline()!.height).toBeLessThan(tabs.y)
-      expect(tabs.y + tabs.height).toBeLessThan(prose().y)
       const children = inline()!.getChildren()
       expect(children[0]!.y).toBe(inline()!.y)
       expect(view.captureCharFrame()).not.toContain("About")
@@ -759,7 +737,7 @@ test.each(["centered", "wide"] as const)(
       await settle(view)
       expect(sidebar()).toBeUndefined()
       expect(scroll!.viewport.width).toBe(46)
-      expect(scroll!.viewport.height).toBe(6)
+      expect(scroll!.viewport.height).toBe(7) // The reading pane reserves one bottom row.
       expect(inline()!.width).toBe(prose().width)
       expect(prose().width).toBe(42)
       expect(view.captureCharFrame()).toContain("A terminal library.")

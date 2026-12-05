@@ -25,7 +25,6 @@ type Setting =
   | "show-toasts"
   | "icon-style"
   | "compact-header"
-  | "hide-documents-tab"
   | "tab-counts"
   | "diff-layout"
   | "diff-wrap"
@@ -36,7 +35,7 @@ const sectionOrder = ["Appearance", "Layout", "Usability", "Diffs"] as const
 type Section = (typeof sectionOrder)[number]
 const sectionSettings: Record<Section, readonly Setting[]> = {
   Appearance: ["theme", "color-mode", "markdown-style", "render-images"],
-  Layout: ["compact-header", "tab-counts", "hide-documents-tab", "page-width", "details-placement"],
+  Layout: ["compact-header", "tab-counts", "page-width", "details-placement"],
   Usability: ["icon-style", "status-bar-hints", "scrollbars", "reduced-motion", "tab-shortcuts", "copy-on-select", "show-toasts"],
   Diffs: ["diff-layout", "diff-wrap", "diff-fullscreen"],
 }
@@ -49,7 +48,6 @@ const settingDefinitions: Record<Setting, { title: string; value: (config: Confi
   "compact-header": { title: "Compact header", value: (config) => (config.compactHeader ? "on" : "off") },
   "tab-shortcuts": { title: "Tab shortcuts", value: (config) => (config.showTabShortcuts ? "on" : "off") },
   "tab-counts": { title: "Tab counts", value: (config) => (config.showTabCounts ? "on" : "off") },
-  "hide-documents-tab": { title: "Document tabs", value: (config) => (config.hideDocumentsTab ? "off" : "on") },
   "page-width": { title: "Page width", value: (config) => config.pageWidth },
   "details-placement": { title: "Details placement", value: (config) => config.detailsPlacement },
   "icon-style": {
@@ -174,7 +172,6 @@ export function Settings(props: {
       | "showScrollbars"
       | "showStatusBarHints"
       | "compactHeader"
-      | "hideDocumentsTab"
       | "showTabCounts"
       | "showTabShortcuts"
       | "diffWrap"
@@ -325,9 +322,6 @@ export function Settings(props: {
         break
       case "tab-counts":
         void toggleBoolean("showTabCounts")
-        break
-      case "hide-documents-tab":
-        void toggleBoolean("hideDocumentsTab")
         break
       case "compact-header":
         void toggleBoolean("compactHeader")
@@ -509,13 +503,6 @@ export function Settings(props: {
       return {
         title: "Tab counts",
         description: "Show open issue and pull request totals in tabs.",
-      }
-    if (selected() === "hide-documents-tab")
-      return {
-        title: "Document tabs",
-        description:
-          "Show document tabs on Overview." +
-          (keys.key("overview.nextDocument") ? ` ${keys.key("overview.nextDocument")} cycles documents even when hidden.` : ""),
       }
     if (selected() === "compact-header")
       return {

@@ -486,8 +486,7 @@ test("fixture route crosses launcher, repository, tabs, branches, documents, Hun
     Array.from({ length: 60 }, (_, index) => `+new-${index}\n`).join("")
   const { view, session } = await setup(
     {
-      documents: async (repo, ref) =>
-        ["README", "Security"].map((label) => ({ id: label, path: `${label}.md`, label, repository: repo.nameWithOwner, ref })),
+      documents: async (repo, ref) => [{ id: "README", path: "README.md", label: "README", repository: repo.nameWithOwner, ref }],
       document: async (_repository, source) => Array.from({ length: 60 }, (_, index) => `${source.label} line ${index}\n\n`).join(""),
       commits: async () => ({ items: githubDataFixture.commits.value!.items, hasMore: false }),
       branches: async () => ({ items: ["main", "next"], hasMore: false }),
@@ -522,14 +521,13 @@ test("fixture route crosses launcher, repository, tabs, branches, documents, Hun
     await settle(view)
     expect(view.captureCharFrame()).toContain("next ▾")
     await clickText("Overview")
-    await clickText("Security")
     await Bun.sleep(60)
     await view.flush()
     const document = view.renderer.root.findDescendantById("overview-document-scroll") as ScrollBoxRenderable
     await view.mockMouse.scroll(document.viewport.x + 2, document.viewport.y + 2, "down")
     await settle(view)
     expect(document.scrollTop).toBeGreaterThan(0)
-    expect(view.captureCharFrame()).toContain("Security line")
+    expect(view.captureCharFrame()).toContain("README line")
     await clickText("Commits")
     await clickText(githubDataFixture.commits.value!.items[0]!.message, true)
     await clickControl(view, "context-menu-row-1")

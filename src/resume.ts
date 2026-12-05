@@ -6,7 +6,7 @@ import { atomicPrivateWrite, readPrivateJson } from "./filesystem"
 
 export type ResumeLocation = { repository: string; state: NavigationState }
 
-const pages: readonly Page[] = ["overview", "commits", "issues", "pulls", "actions"]
+const pages: readonly Page[] = ["overview", "commits", "issues", "pulls", "actions", "code"]
 const detailPages = { commit: "commits", issue: "issues", pull: "pulls", run: "actions" } as const
 const resumePath = () => join(configDirectory(), "resume.json")
 const record = (value: unknown): Record<string, unknown> | undefined =>

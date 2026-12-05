@@ -558,12 +558,11 @@ test("overview opens nested Markdown on demand, keeps loading and retry local, a
     expect(view.captureCharFrame()).not.toContain("Guide top")
     await click(`${prefix}docs/nested/child.MARKDOWN`)
     expect(requests).toEqual(["docs/guide.md", "docs/nested/child.MARKDOWN"])
-    const lines = view.captureCharFrame().split("\n")
-    const tabRow = lines.findIndex((line) => line.includes("README"))
-    expect(lines[tabRow]).toContain("CONTRIBUTING")
-    expect(lines[tabRow]).not.toContain("guide")
-    expect(lines[tabRow]).not.toContain("child")
-    await view.mockMouse.click(lines[tabRow]!.indexOf("README"), tabRow)
+    view.mockInput.pressEscape()
+    await Bun.sleep(30)
+    await settleMarkdown(view)
+    view.mockInput.pressEscape()
+    await Bun.sleep(30)
     await waitForText(view, "Start document")
     update("docs/nested/child.MARKDOWN", { status: "ready", value: "# Late child content" })
     await settleMarkdown(view)
@@ -577,9 +576,6 @@ test("overview opens nested Markdown on demand, keeps loading and retry local, a
     view.mockInput.pressEscape()
     await waitForText(view, "Guide top")
     expect(view.captureCharFrame()).not.toContain("Start document")
-    const backLines = view.captureCharFrame().split("\n")
-    const backTabs = backLines.find((line) => line.includes("README"))!
-    expect(backTabs).not.toContain("guide")
   } finally {
     view.renderer.destroy()
   }

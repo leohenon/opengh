@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto"
 import { createSignal, type Accessor, type Setter } from "solid-js"
 import type { Page as NavigationPage } from "./navigation"
+import { createCodeExplorer, type CodeExplorer } from "./code-explorer"
+import { githubCode } from "./github/code"
 
 export type RepositoryScope = "full" | "detail" | NavigationPage
 import {
@@ -270,6 +272,7 @@ export type RepositorySession = {
   openDocument(source: RepositoryDocument): string | undefined
   retryResource(resource: RepositoryResource): Promise<void>
   canSwitchBranch(): boolean
+  code?: CodeExplorer
   switchBranch(branch: string): Promise<void>
   loadMoreBranches(): Promise<void>
   loadMoreCommits(): Promise<void>
@@ -466,6 +469,7 @@ export function createRepositorySession(
   loaders: RepositoryLoaders = defaultLoaders,
   draftStore: DraftStore | undefined = loaders === defaultLoaders ? createDiskDraftStore() : undefined,
   cacheOptions: DetailCacheOptions = {},
+  code = loaders === defaultLoaders ? createCodeExplorer(githubCode) : undefined,
 ): RepositorySession {
   // Recently visited details stay reusable after navigating away; closing a page
   // deactivates it instead of discarding confirmed data.
@@ -1311,8 +1315,10 @@ export function createRepositorySession(
         fetch,
       )
     section("workCounts", ["issues", "pulls"], () => fetchWorkCounts(repository, request))
-    section("documents", ["overview"], () => fetchDocuments(repository, repo, branch, request))
-    section("branches", ["commits", "pulls"], () => fetchBranches(repository, repo.defaultBranch, request, previous?.branches.value?.page))
+    section("documents", ["overview", "code"], () => fetchDocuments(repository, repo, branch, request))
+    section("branches", ["commits", "pulls", "code"], () =>
+      fetchBranches(repository, repo.defaultBranch, request, previous?.branches.value?.page),
+    )
     section("commits", ["commits"], () => fetchCommits(repository, branch, request, previous?.commits.value?.page))
     section("commitCount", ["commits"], () => fetchCommitCount(repository, branch, request))
     for (const kind of ["issues", "pulls"] as const)
@@ -3621,6 +3627,7 @@ export function createRepositorySession(
     clearPull()
   }
   function invalidateRepository(repository: string) {
+    code?.reset()
     resetRepositoryReads()
     invalidRepositories.add(repository.toLowerCase())
     repositoryCache.markStale(repository.toLowerCase())
@@ -3641,6 +3648,7 @@ export function createRepositorySession(
   }
   const load = async (repository: string, scope: RepositoryScope = "full", expectedId?: number, branch?: string) => {
     retainRepository(state(), false)
+    code?.reset()
     resetRepositoryReads()
     resetLinkedReads()
     clearRepositoryDetails()
@@ -3973,7 +3981,7 @@ export function createRepositorySession(
       current.status === "ready" &&
       current.operations.branch.status !== "loading" &&
       current.operations.refresh.status !== "loading" &&
-      current.data.commits.status !== "loading" &&
+      !isLoading(current.data.commits) &&
       !hasLoadingDocuments(current.data)
     )
   }
@@ -4347,6 +4355,7 @@ export function createRepositorySession(
 
   return {
     state,
+    code,
     flushDrafts,
     draftSaveError,
     reactionAction,

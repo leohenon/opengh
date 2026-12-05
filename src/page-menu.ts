@@ -3,7 +3,7 @@ import type { Readable, Writable } from "node:stream"
 import type { Page } from "./navigation"
 
 const pages = [
-  { page: "overview", label: "Overview" },
+  { page: "code", label: "Code" },
   { page: "issues", label: "Issues" },
   { page: "pulls", label: "Pull requests" },
   { page: "commits", label: "Commits" },
@@ -27,8 +27,9 @@ export function choosePage(
       resolve(page)
     }
     const onKey = (_text: string, key: { name?: string; ctrl?: boolean; meta?: boolean }) => {
-      if (!key.ctrl && !key.meta && /^[1-5]$/.test(key.name ?? "")) {
-        finish(pages[Number(key.name) - 1]!.page)
+      const selected = /^[1-9]$/.test(key.name ?? "") ? pages[Number(key.name) - 1] : undefined
+      if (!key.ctrl && !key.meta && selected) {
+        finish(selected.page)
       } else if (key.name === "escape") {
         output.write("\n")
         finish()
@@ -44,7 +45,7 @@ export function choosePage(
     menu.on("line", (line) => {
       const choice = line.trim()
       if (!choice) return finish()
-      output.write("Choose a number from 1 to 5.\n")
+      output.write(`Choose a number from 1 to ${pages.length}.\n`)
     })
   })
 }
