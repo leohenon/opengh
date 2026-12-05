@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { fitImageFilename, imageFilename } from "../src/ui/markdown-images"
+import { fitImageFilename, imageFilename, previewRasterSize } from "../src/ui/markdown-images"
 
 test("image filenames exclude queries and fragments and decode URL paths safely", () => {
   expect(imageFilename("https://example.com/images/screen%20shot.png?token=secret#preview")).toBe("screen shot.png")
@@ -31,4 +31,18 @@ test("filename middle truncation fits terminal columns without splitting graphem
       else if (width) expect(result).toContain("…")
     }
   }
+})
+
+test("pixel previews retain pane detail without upsampling or exceeding the upload budget", () => {
+  const source = { width: 2564, height: 1447 }
+  const fit = (width: number, height: number) => previewRasterSize(source.width, source.height, { width, height })
+  const compact = fit(320, 180)
+  expect(compact).toEqual(previewRasterSize(source.width, source.height)) // ordinary cell fallback
+  const large = fit(1120, 632)
+  expect(large.width).toBeGreaterThanOrEqual(1120)
+  expect(large.height).toBeGreaterThanOrEqual(632)
+  expect(large.width / large.height).toBeCloseTo(source.width / source.height, 2)
+  const capped = fit(8000, 4000)
+  expect(capped.width * capped.height).toBeLessThanOrEqual(1_440_000)
+  expect(previewRasterSize(159, 87, { width: 1200, height: 750 })).toEqual({ width: 159, height: 87 })
 })

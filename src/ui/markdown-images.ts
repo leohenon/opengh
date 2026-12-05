@@ -44,3 +44,16 @@ export function fitImageFilename(name: string, width: number, measure: (text: st
   }
   return `${prefix}…${suffix}`
 }
+
+// Leave room in the 8 MiB native output queue for base64 and tmux framing,
+// even when a noisy RGBA image doesn't compress. Limit applies per preview.
+const MAX_PREVIEW_PIXELS = 1_440_000
+
+export function previewRasterSize(width: number, height: number, pixelBox?: { width: number; height: number }) {
+  // Keep the previous detail level for block rendering and as a floor when
+  // loading in a narrow pane. Headroom lets a preview resize without another upload.
+  const baseline = Math.min(960 / width, 640 / height)
+  const display = pixelBox ? Math.min((2 * pixelBox.width) / width, (2 * pixelBox.height) / height) : 0
+  const scale = Math.min(1, Math.max(baseline, display), Math.sqrt(MAX_PREVIEW_PIXELS / (width * height)))
+  return { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) }
+}

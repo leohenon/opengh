@@ -11,6 +11,10 @@ export function registerTmuxImages(renderer: CliRenderer, session: Output) {
   sessions.set(renderer, session)
 }
 
+export function hasTmuxImageSession(renderer: CliRenderer) {
+  return sessions.has(renderer)
+}
+
 export function supportsTmuxImages(client: string, protocol = "auto") {
   const [passthrough, term, features] = client.trim().split(/\s+/)
   return (

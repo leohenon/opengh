@@ -1,5 +1,15 @@
-import { BoxRenderable, ImageRenderable, NativeImage, imageInfo, type BoxOptions, type CliRenderer, type Renderable } from "@opentui/core"
-import { createTmuxPreview } from "../tmux-images"
+import {
+  BoxRenderable,
+  ImageRenderable,
+  NativeImage,
+  imageInfo,
+  resolveImageRenderProtocol,
+  type BoxOptions,
+  type CliRenderer,
+  type Renderable,
+} from "@opentui/core"
+import { previewRasterSize } from "../markdown-images"
+import { createTmuxPreview, hasTmuxImageSession } from "../tmux-images"
 import { fetchMarkdownImage } from "../markdown-image-source"
 
 const active = new WeakMap<CliRenderer, number>()
@@ -48,26 +58,35 @@ export class MarkdownImagePanel extends BoxRenderable {
       if (info.sourceWidth * info.sourceHeight > MAX_PIXELS) return
       let raster = NativeImage.decode(data, { owner })
       try {
-        // Retain only a display-sized raster in long documents.
-        const scale = Math.min(1, 960 / raster.width, 640 / raster.height)
-        if (scale < 1) {
-          const scaled = raster.resize({
-            width: Math.max(1, Math.round(raster.width * scale)),
-            height: Math.max(1, Math.round(raster.height * scale)),
-          })
-          raster.dispose()
-          raster = scaled
-        }
         const aspect = raster.width / raster.height
         const size = () => {
           const resolution = renderer.resolution
-          const cellHeight = resolution ? resolution.height / renderer.terminalHeight : 16
-          const cellWidth = resolution ? resolution.width / renderer.terminalWidth : 8
+          const cellHeight = resolution && renderer.terminalHeight > 0 ? resolution.height / renderer.terminalHeight || 16 : 16
+          const cellWidth = resolution && renderer.terminalWidth > 0 ? resolution.width / renderer.terminalWidth || 8 : 8
           const cellAspect = (aspect * cellHeight) / cellWidth
           const rows = Math.min(Math.max(1, this.width - 2) / cellAspect, 24, Math.max(1, info.height / cellHeight))
-          return { width: Math.max(1, Math.round(rows * cellAspect)), height: Math.max(1, Math.round(rows)) }
+          return { width: Math.max(1, Math.round(rows * cellAspect)), height: Math.max(1, Math.round(rows)), cellWidth, cellHeight }
         }
         const initial = size()
+        const protocol =
+          renderer.capabilities?.multiplexer === "tmux" && renderer.capabilities.image_protocol === "kitty" ? "blocks" : "auto"
+        const pixels =
+          hasTmuxImageSession(renderer) || resolveImageRenderProtocol(protocol, renderer.capabilities, !!renderer.resolution) !== "blocks"
+        const target = previewRasterSize(
+          raster.width,
+          raster.height,
+          pixels
+            ? {
+                width: initial.width * initial.cellWidth,
+                height: initial.height * initial.cellHeight,
+              }
+            : undefined,
+        )
+        if (target.width !== raster.width || target.height !== raster.height) {
+          const scaled = raster.resize({ ...target, kernel: pixels ? "catmull-rom" : "area" })
+          raster.dispose()
+          raster = scaled
+        }
         const placement = createTmuxPreview(renderer, raster, initial.width, initial.height)
         if (placement) {
           this.on("resize", () => {
@@ -81,11 +100,10 @@ export class MarkdownImagePanel extends BoxRenderable {
         const image = new ImageRenderable(renderer, {
           source: raster,
           onLoad: onDisplay,
-          ...initial,
+          width: initial.width,
+          height: initial.height,
           // Cursor-addressed Kitty placements are not pane-relative in tmux.
-          ...(renderer.capabilities?.multiplexer === "tmux" && renderer.capabilities.image_protocol === "kitty"
-            ? { protocol: "blocks" }
-            : {}),
+          protocol,
           flexShrink: 0,
           alignSelf: "flex-start",
         })

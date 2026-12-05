@@ -10,6 +10,7 @@ import {
 } from "@opentui/core"
 import type { GitHubMarkdownContext } from "../src/ui/github-markdown"
 import type { MarkdownAnchorResolver } from "../src/ui/markdown-anchors"
+import { registerTmuxImages } from "../src/ui/tmux-images"
 import { testRender } from "@opentui/solid"
 import { createSignal } from "solid-js"
 import type { PageWidth, DetailsPlacement, MarkdownStyle } from "../src/config"
@@ -1490,6 +1491,39 @@ test("picture previews follow the active color mode and show only the clickable 
       expect(y).toBeGreaterThan(0)
       expect(view.renderer.getLinkAt(rows[y]!.indexOf("Screenshot"), y)).toBe(`https://github.com/owner/repo/blob/main/${scheme}.png`)
     }
+  } finally {
+    view.renderer.destroy()
+    fetchImage.mockRestore()
+  }
+})
+
+test("tmux receives a sharper README raster without enlarging its placement or reuploading on resize", async () => {
+  const source = await Bun.file(new URL("../docs/assets/screenshot-dark.png", import.meta.url)).bytes()
+  const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
+    async () => new Response(source, { headers: { "content-type": "image/png" } }),
+  )
+  const [content, setContent] = createSignal("")
+  const view = await testRender(() => <MarkdownSample content={content()} />, { width: 120, height: 40 })
+  const packets: string[] = []
+  try {
+    registerTmuxImages(view.renderer, {
+      disposed: false,
+      write(bytes) {
+        expect(bytes.length).toBeLessThan(8 * 1024 * 1024)
+        packets.push(Buffer.from(bytes).toString())
+        return true
+      },
+    })
+    setContent("![Screen](https://github.com/user-attachments/assets/123)")
+    await settle(view)
+    const dimensions = packets[0]?.match(/s=(\d+),v=(\d+)/)
+    expect(Number(dimensions?.[1])).toBeGreaterThan(960)
+    expect(Number(dimensions?.[2])).toBeGreaterThan(640)
+    expect(packets[0]).toContain(",r=24,")
+    view.resize(40, 40)
+    await settle(view)
+    expect(packets.filter((packet) => packet.includes("a=t,"))).toHaveLength(1)
+    expect(fetchImage).toHaveBeenCalledTimes(1)
   } finally {
     view.renderer.destroy()
     fetchImage.mockRestore()
