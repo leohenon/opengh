@@ -7,10 +7,11 @@ import {
   type CliRenderer,
   type Renderable,
 } from "@opentui/core"
-import { previewRasterSize } from "../markdown-images"
+import { previewRasterSize, type ImageWidth } from "../markdown-images"
 import { rendererImageCache } from "../image-cache"
+import { looksLikeSvg, rasterizeSvg } from "../svg-preview"
 import { imageHeader } from "../image-header"
-import { createTmuxPreview, hasTmuxImageSession, tmuxGeneration, watchTmuxImages } from "../tmux-images"
+import { createTmuxPreview, hasTmuxImageSession, TMUX_IMAGE_GRID_LIMIT, tmuxGeneration, watchTmuxImages } from "../tmux-images"
 import { fetchMarkdownImage } from "../markdown-image-source"
 
 const MAX_CONCURRENT = 3
@@ -47,15 +48,21 @@ export class MarkdownImagePanel extends BoxRenderable {
   #slot?: BoxRenderable
   #display?: { node: Preview; key: object; raster: Size; generation: number }
   #cache
+  #centered: boolean
 
   constructor(
     private renderer: CliRenderer,
     options: BoxOptions,
-    private url: URL,
+    private source: URL | ((signal: AbortSignal) => Promise<URL | undefined>),
     private onDisplay: (shown: boolean) => void,
     cache = rendererImageCache(renderer),
+    private colorScheme: "dark" | "light" = "dark",
+    // An inline panel is as wide as its image and may use the width of its parent row.
+    private inline = false,
+    private widthHint?: ImageWidth,
   ) {
     super(renderer, options)
+    this.#centered = options.alignItems === "center"
     this.#cache = cache
     this.on("resize", () => {
       this.#blocked = 0
@@ -80,11 +87,25 @@ export class MarkdownImagePanel extends BoxRenderable {
     const r = this.renderer
     const cellHeight = (r.resolution && r.resolution.height / Math.max(1, r.terminalHeight)) || 16
     const cellWidth = (r.resolution && r.resolution.width / Math.max(1, r.terminalWidth)) || 8
-    const aspect = ((source.width / source.height) * cellHeight) / cellWidth
-    const rows = Math.min(Math.max(1, this.width - 2) / aspect, 24, Math.max(1, source.height / cellHeight))
-    const width = Math.max(1, Math.round(rows * aspect)),
-      height = Math.max(1, Math.round(rows))
-    const pixels = this.previewMode() !== "blocks"
+    const mode = this.previewMode()
+    const gridLimit = mode === "tmux" ? TMUX_IMAGE_GRID_LIMIT : Infinity
+    const available = this.inline ? (this.parent?.width ?? 0) : this.width - (this.#centered ? 0 : 2)
+    // Like max-width: 100%, shrink to fit but don't stretch small images.
+    // Standalone screenshots can scroll vertically; only inline badges need
+    // the compact row cap. Respect tmux's coordinate range on both axes.
+    const authoredWidth =
+      this.widthHint?.unit === "%" ? (Math.max(1, available) * cellWidth * this.widthHint.value) / 100 : this.widthHint?.value
+    const scale = Math.min(
+      (authoredWidth ?? Infinity) / source.width,
+      // Fit badges to one text row, keeping their aspect ratio and the existing
+      // readable size for short badges. Standalone images keep their native size.
+      this.inline ? cellHeight / source.height : 1,
+      (Math.min(gridLimit, Math.max(1, available)) * cellWidth) / source.width,
+      (gridLimit * cellHeight) / source.height,
+    )
+    const width = Math.max(1, Math.round((source.width * scale) / cellWidth))
+    const height = Math.max(1, Math.round((source.height * scale) / cellHeight))
+    const pixels = mode !== "blocks"
     const box = { width: width * cellWidth, height: height * cellHeight }
     return { width, height, box, pixels, target: previewRasterSize(source.width, source.height, pixels ? box : undefined) }
   }
@@ -93,6 +114,7 @@ export class MarkdownImagePanel extends BoxRenderable {
     if (!this.#original || !this.#slot) return
     const { width, height } = this.geometry(this.#original)
     this.#slot.height = height
+    if (this.inline) this.#slot.width = width
     const node = this.#display?.node
     if (node instanceof ImageRenderable) {
       node.width = width
@@ -188,21 +210,27 @@ export class MarkdownImagePanel extends BoxRenderable {
         }, 250)
       return
     }
-    const data = this.#cache.source(this.url.href) ?? (await fetchMarkdownImage(this.url, signal))
+    const url = typeof this.source === "function" ? await this.source(signal) : this.source
+    if (!url) throw Error("No GitHub image proxy for this source")
+    if (!current()) return
+    const data = this.#cache.source(url.href) ?? (await fetchMarkdownImage(url, signal))
     if (signal.aborted) return
-    const header = imageHeader(data)
-    this.#cache.remember(this.url.href, data)
+    this.#cache.remember(url.href, data)
     if (!current() || (display && display.generation === generation && !this.needsUpgrade())) return
-    // Preflight bounds the single temporary decode. Use decoded orientation for
-    // layout (JPEG EXIF can swap the two header dimensions).
-    let raster = NativeImage.decode(data, { owner: this.renderer.nativeScene.resourceContext })
+    const svg = looksLikeSvg(data) ? await rasterizeSvg(data, this.colorScheme, signal) : undefined
+    if (!current()) return
+    const encoded = svg?.png ?? data
+    const header = imageHeader(encoded)
+    let raster = NativeImage.decode(encoded, { owner: this.renderer.nativeScene.resourceContext })
     const key = {}
     let installed = false
     let node: Preview | undefined
     try {
-      const original = { width: raster.width, height: raster.height }
-      if (original.width * original.height !== header.width * header.height) throw Error("Image header dimensions disagree")
-      const { width, height, pixels, target } = this.geometry(original)
+      const original = { width: svg?.width ?? raster.width, height: svg?.height ?? raster.height }
+      if (raster.width * raster.height !== header.width * header.height) throw Error("Image header dimensions disagree")
+      const { width, height, box, pixels, target: fitted } = this.geometry(original)
+      // An SVG is rasterized above its nominal size. Shrinking it back would leave the terminal to enlarge it.
+      const target = svg ? previewRasterSize(raster.width, raster.height, pixels ? box : undefined) : fitted
       const rgbaBytes = target.width * target.height * 4
       // Include the retained tmux replay packet: worst-case deflate, base64,
       // and a DCS wrapper per 4 KiB. Most screenshots compress much smaller.
@@ -229,14 +257,26 @@ export class MarkdownImagePanel extends BoxRenderable {
           return
         }
       } else {
-        node = new ImageRenderable(this.renderer, { source: raster, width, height, protocol: mode, alignSelf: "flex-start", flexShrink: 0 })
+        node = new ImageRenderable(this.renderer, {
+          source: raster,
+          width,
+          height,
+          protocol: mode,
+          alignSelf: this.#centered ? "center" : "flex-start",
+          flexShrink: 0,
+        })
         await node.loadPromise
         if (!current()) return
         if (!node.image) throw Error("Image could not be displayed")
       }
       this.#original = original
       if (!this.#slot) {
-        this.#slot = new BoxRenderable(this.renderer, { width: "100%", height, flexShrink: 0 })
+        this.#slot = new BoxRenderable(this.renderer, {
+          width: this.inline ? width : "100%",
+          height,
+          alignItems: this.#centered ? "center" : "flex-start",
+          flexShrink: 0,
+        })
         this.add(this.#slot, 1)
       }
       if (this.#display) this.evict(this.#display.key)

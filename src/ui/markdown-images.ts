@@ -1,3 +1,25 @@
+import { anchorMarker, anchorMarkers } from "./markdown-anchors"
+
+export type ImageWidth = { value: number; unit: "px" | "%" }
+const widthPrefix = "opengh-layout:width:"
+
+function parseWidth(raw: string): ImageWidth | undefined {
+  const match = /^(\d{1,6}(?:\.\d{1,3})?)(px|%)?$/i.exec(raw.trim())
+  if (!match || Number(match[1]) <= 0) return
+  return { value: Number(match[1]), unit: match[2] === "%" ? "%" : "px" }
+}
+
+// Markdown image syntax has no width field. Carry the validated HTML hint on
+// the image token, not the paragraph (a row can contain different-sized badges).
+export function imageWidthMarker(raw: string) {
+  const width = parseWidth(raw)
+  return width ? anchorMarker(`${widthPrefix}${width.value}${width.unit}`) : ""
+}
+export function imageWidthHint(alt: string) {
+  const marker = anchorMarkers(alt).find(({ id }) => id.startsWith(widthPrefix))
+  return marker && parseWidth(marker.id.slice(widthPrefix.length))
+}
+
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" })
 
 // Image destinations may be relative to a repository document. Ignore query

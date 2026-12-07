@@ -16,6 +16,11 @@ import { rememberRepository } from "./github/repository"
 import { launchUsage, parseLaunchArguments, updateUsage, type LaunchOptions } from "./launch-target"
 import { version } from "../package.json"
 
+if (process.argv[2] === "--internal-render-svg") {
+  try { await (await import("./ui/svg-worker")).runSvgWorker(process.argv[3] ?? "") } catch { process.exit(1) }
+  process.exit(0)
+}
+
 const pendingSaves = new Set<Promise<void>>()
 
 function trackSave(save: Promise<void>) {

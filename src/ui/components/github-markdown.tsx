@@ -14,12 +14,20 @@ import {
 } from "@opentui/core"
 import { useRenderer } from "@opentui/solid"
 import { createMemo, onCleanup, onMount, Show } from "solid-js"
-import { assertGitHubMarkdownSource, gitHubMarkdownFallback, normalizeGitHubMarkdown, type GitHubMarkdownContext } from "../github-markdown"
+import {
+  centeredBlockMarker,
+  isBadgeImage,
+  assertGitHubMarkdownSource,
+  gitHubMarkdownFallback,
+  normalizeGitHubMarkdown,
+  type GitHubMarkdownContext,
+} from "../github-markdown"
 import { compactLinkChunks, compactMarkdownLinks } from "../markdown-links"
-import { fitImageFilename } from "../markdown-images"
+import { fitImageFilename, imageWidthHint } from "../markdown-images"
 import "../markdown-parsers"
 import { useTheme } from "../theme"
 import { useMarkdownImages, useMarkdownPreference } from "../markdown-preferences"
+import { documentImageProxies } from "../../github/document-image-proxies"
 import { markdownImageURL } from "../markdown-image-source"
 import { useHyperlinkMouse } from "../hyperlinks"
 import { useIcons } from "../icon-style"
@@ -61,6 +69,7 @@ export function GitHubMarkdown(props: {
   const images = useMarkdownImages()
   const icons = useIcons()
   const minimal = () => preference() === "minimal"
+  const proxies = createMemo(() => documentImageProxies(props.context))
   const prepared = createMemo(() => {
     try {
       // Bound input before allocating a source map, including plain-text documents.
@@ -80,6 +89,7 @@ export function GitHubMarkdown(props: {
               codePanels: props.codePanels,
               context: props.context,
               anchors: !!props.anchorRef,
+              layoutHints: true,
               sourceMap,
             }),
       }
@@ -191,6 +201,8 @@ export function GitHubMarkdown(props: {
     const proseNodes = prose
     const simple = minimal()
     const renderImages = images() && props.renderImages !== false
+    const resolveProxy = renderImages ? proxies() : undefined
+    const scheme = mode()
     const marker = imageMarker(icons())
     const background = colors.panel
     const canvas = props.backgroundColor ?? colors.canvas
@@ -360,6 +372,7 @@ export function GitHubMarkdown(props: {
     }
     const renderBlock: NonNullable<MarkdownOptions["renderNode"]> = (token, context) => {
       let block: Renderable | null
+      const centered = (token.type === "heading" || token.type === "paragraph") && token.raw.includes(centeredBlockMarker)
       const markers = anchorMarkers(token.raw)
       if (markers.length && !stripAnchorMarkers(token.raw).trim()) {
         const marker = new BoxRenderable(renderer, { width: "100%", height: 0, flexShrink: 0 })
@@ -374,29 +387,69 @@ export function GitHubMarkdown(props: {
       const nested = meaningful(link?.tokens)
       const candidate = link ? (nested?.length === 1 ? nested[0] : undefined) : only
       const image = candidate?.type === "image" ? candidate : undefined
-      if (image) {
+      const images = inline?.flatMap((child) => (child.type === "image" ? [child] : []))
+      const badges =
+        images?.length &&
+        images.length === inline!.filter((child) => child.type !== "br").length &&
+        (images.length > 1 || isBadgeImage(images[0]!.href, images[0]!.text))
+          ? images
+          : undefined
+      if (badges) {
+        // A badge is an image or nothing: the row takes no space until one is displayed.
+        const row = new BoxRenderable(renderer, {
+          width: "100%",
+          height: 0,
+          flexShrink: 0,
+          flexDirection: "row",
+          flexWrap: "wrap",
+          columnGap: 1,
+          justifyContent: centered ? "center" : "flex-start",
+        })
+        const shown = new Set<Renderable>()
+        for (const badge of renderImages ? badges : []) {
+          const url = markdownImageURL(badge.href) ?? (resolveProxy && ((signal: AbortSignal) => resolveProxy(badge.href, signal)))
+          if (!url) continue
+          const panel: MarkdownImagePanel = new MarkdownImagePanel(
+            renderer,
+            { minWidth: 1, minHeight: 1, flexShrink: 0 },
+            url,
+            (displayed) => (displayed ? shown.add(panel) : shown.delete(panel)),
+            undefined,
+            scheme,
+            true,
+            imageWidthHint(badge.text),
+          )
+          row.add(panel)
+        }
+        // Core resets block margins, so cancel the gap to the next block on every pass while hidden.
+        row.onLifecyclePass = () => {
+          const height = shown.size ? "auto" : 0
+          const margin = shown.size ? 0 : -1
+          if (row.height !== height) row.height = height
+          if (row.parent && row.parent.marginBottom !== margin) row.parent.marginBottom = margin
+        }
+        for (const { id } of markers) anchorTargets.set(id, { node: row })
+        block = row
+      } else if (image) {
         const options: BoxOptions = {
           width: "100%",
           minWidth: 0,
           flexShrink: 0,
           flexDirection: "column",
-          border: ["left"],
-          borderColor: border,
-          paddingLeft: 1,
+          ...(centered ? { alignItems: "center" } : { border: ["left"], borderColor: border, paddingLeft: 1 }),
         }
-        const url = renderImages ? markdownImageURL(image.href) : undefined
-        const label = new TextRenderable(renderer, { content: "image", fg: muted, height: 1 })
-        const panel = url
-          ? new MarkdownImagePanel(renderer, options, url, (shown) => {
-              label.visible = !shown
-            })
-          : new BoxRenderable(renderer, options)
-        panel.add(label)
+        const direct = renderImages ? markdownImageURL(image.href) : undefined
+        const url =
+          direct ??
+          (resolveProxy && /^https:\/\/[^?#]+\.svg(?:[?#]|$)/i.test(image.href)
+            ? (signal: AbortSignal) => resolveProxy(image.href, signal)
+            : undefined)
         const description = stripAnchorMarkers(image.text).trim()
         const filename = image.title || "open image"
         const linked = (text: string) => new StyledText([{ __isChunk: true, text, link: { url: link?.href ?? image.href } }])
         const caption = new TextRenderable(renderer, {
           content: linked(description || filename),
+          textAlign: centered ? "center" : "left",
           fg: foreground,
           wrapMode: description ? "word" : "none",
           width: "100%",
@@ -404,6 +457,24 @@ export function GitHubMarkdown(props: {
           flexShrink: 0,
           ...(!description ? { height: 1 } : {}),
         })
+        const label = new TextRenderable(renderer, { content: "image", fg: muted, height: 1 })
+        const panel = url
+          ? new MarkdownImagePanel(
+              renderer,
+              options,
+              url,
+              // The alt text and its link are only a fallback for an image that isn't displayed.
+              (shown) => {
+                label.visible = !shown
+                caption.visible = !shown
+              },
+              undefined,
+              scheme,
+              false,
+              imageWidthHint(image.text),
+            )
+          : new BoxRenderable(renderer, options)
+        panel.add(label)
         if (!description)
           panel.onSizeChange = () => {
             caption.content = linked(
@@ -414,7 +485,7 @@ export function GitHubMarkdown(props: {
           }
         if (description) wrapAtWhitespace(renderer, caption)
         panel.add(caption)
-        for (const { id } of markers) anchorTargets.set(id, { node: caption, position: { line: 0, column: 0 } })
+        for (const { id } of markers) anchorTargets.set(id, { node: panel })
         block = panel
       } else if (token.type === "blockquote") {
         const quote = new BoxRenderable(renderer, {
@@ -432,6 +503,10 @@ export function GitHubMarkdown(props: {
         block = context.defaultRender()
       }
       if (!block) return undefined
+      if (centered && (block instanceof CodeRenderable || block instanceof TextRenderable)) {
+        block.width = "100%"
+        block.textAlign = "center"
+      }
       if (token.type === "list") {
         // Core 0.6.6 skips checkbox tokens and always draws a normal list marker.
         const decorateTasks = (list: Extract<typeof token, { type: "list" }>, node: Renderable, followed = false): void => {
@@ -476,7 +551,7 @@ export function GitHubMarkdown(props: {
         ...(section && !simple ? { border: ["bottom"], borderColor: border } : {}),
       })
       if (token.type === "heading") headings.add(wrapper)
-      if (token.type === "paragraph") {
+      if (token.type === "paragraph" && !badges) {
         paragraphs.add(wrapper)
         wrapper.onLifecyclePass = () => {
           // Core applies margins after renderNode. Settle the whole parent once,

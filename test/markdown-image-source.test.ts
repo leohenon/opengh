@@ -9,8 +9,11 @@ test("preview URLs accept GitHub content and convert repository blob links to ra
   )
   expect(markdownImageURL("https://github.com/owner/repo/assets/123/57e04b25-422c-4420-ad7d-54f80e7e8f52")?.hostname).toBe("github.com")
   expect(markdownImageURL(attachment)?.href).toBe(attachment)
+  const workflow = "https://github.com/owner/repo/actions/workflows/ci.yml/badge.svg?branch=main"
+  expect(markdownImageURL(workflow)?.href).toBe(workflow)
   for (const source of [
     "https://github.com/owner/repo/settings",
+    "https://github.com/owner/repo/tree/main/workflows/ci/badge.svg",
     "https://github.com.evil.example/user-attachments/assets/123",
     "https://raw.githubusercontent.com:444/owner/repo/main/shot.png",
     "https://name:secret@raw.githubusercontent.com/owner/repo/main/shot.png",

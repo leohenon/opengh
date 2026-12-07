@@ -12,7 +12,7 @@ import remarkStringify from "remark-stringify"
 import { unified } from "unified"
 import { SKIP, visit } from "unist-util-visit"
 import { referenceLinkChunks } from "./reference-links"
-import { imageFilename } from "./markdown-images"
+import { imageFilename, imageWidthMarker } from "./markdown-images"
 import { isGitHubAttachmentPath } from "./markdown-image-source"
 import { anchorMarker, sourceLineAnchor, type MarkdownCodeSource, type MarkdownSourceMap } from "./markdown-anchors"
 
@@ -249,6 +249,20 @@ function property(element: Element, name: string) {
   return Array.isArray(value) ? value.join(" ") : value == null ? "" : String(value)
 }
 
+// Only interpret the text-align declaration; other CSS is never applied.
+function layoutAlign(node: Element) {
+  let align = property(node, "align").trim().toLowerCase() || (node.tagName === "center" ? "center" : "")
+  let important = false
+  for (const declaration of property(node, "style").split(";")) {
+    const match = /^\s*text-align\s*:\s*(center|left|right|start|end|justify)\s*(!\s*important)?\s*$/i.exec(declaration)
+    if (match && (!important || match[2])) {
+      align = match[1]!.toLowerCase()
+      important = !!match[2]
+    }
+  }
+  return align
+}
+
 function textContent(node: ElementContent): string {
   if (node.type === "text") return node.value
   if ("children" in node) return node.children.map((child) => textContent(child as ElementContent)).join("")
@@ -265,10 +279,9 @@ function firstDescendant(element: Element, tagName: string): Element | undefined
   return undefined
 }
 
-function isBadgeImage(element: Element, label: string) {
-  const source = property(element, "src")
+export function isBadgeImage(source: string, label: string) {
   return (
-    /(?:img\.shields\.io|badge\.fury\.io|badgen\.net|codecov\.io|coveralls\.io|\/badge(?:\.svg|\/))/i.test(source) ||
+    /(?:img\.shields\.io|badge\.fury\.io|badgen\.net|codecov\.io|coveralls\.io|\/badges?(?:\.svg|\/))/i.test(source) ||
     /\b(?:build status|coverage|npm version|package version|downloads? badge)\b/i.test(label)
   )
 }
@@ -362,7 +375,7 @@ function selectPictureSource(picture: Element, scheme: "dark" | "light") {
     }
     if (selected || child.tagName !== "source") continue
     const type = property(child, "type").trim().toLowerCase()
-    if (type && !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(type)) continue
+    if (type && !["image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml"].includes(type)) continue
     const media = property(child, "media").trim().toLowerCase().replace(/\s+/g, " ")
     if (
       media &&
@@ -380,8 +393,50 @@ function selectPictureSource(picture: Element, scheme: "dark" | "light") {
     )
       continue
     const candidate = property(child, "srcSet").trim().split(/[\s,]/, 1)[0] || property(child, "src")
-    if (!/\.(?:svgz?|avif|ico|bmp)(?:[?#]|$)/i.test(candidate)) selected = safeTarget(candidate)
+    if (!/\.(?:svgz|avif|ico|bmp)(?:[?#]|$)/i.test(candidate)) selected = safeTarget(candidate)
   }
+}
+
+// A README masthead sometimes puts its logo on a separate line *inside*
+// the heading (Ghostty also wraps both lines in a paragraph). Lift just that
+// image line out, keeping the heading node, its id and its formatted title.
+function headingImageLines() {
+  return (tree: Root) =>
+    visit(tree, "element", (heading, index, parent) => {
+      if (index === undefined || !parent || !/^h[1-6]$/.test(heading.tagName)) return
+      const meaningful = (children: ElementContent[]) => children.filter((node) => node.type !== "text" || node.value.trim())
+      const direct = meaningful(heading.children)
+      const wrapper = direct.length === 1 && direct[0]?.type === "element" && direct[0].tagName === "p" ? direct[0] : heading
+      const children = meaningful(wrapper.children)
+      const [image, br] = children
+      if (image?.type !== "element" || br?.type !== "element" || br.tagName !== "br") return
+      const imageOnly = (node: Element): boolean => {
+        if (node.tagName === "img") return true
+        if (node.tagName !== "a" && node.tagName !== "picture") return false
+        const body = meaningful(node.children).filter(
+          (child) => !(node.tagName === "picture" && child.type === "element" && child.tagName === "source"),
+        )
+        return body.length === 1 && body[0]?.type === "element" && imageOnly(body[0])
+      }
+      if (!imageOnly(image)) return
+      const title = wrapper.children.slice(wrapper.children.indexOf(br) + 1)
+      if (!title.some((child) => textContent(child).trim())) return
+      const align = layoutAlign(wrapper) || layoutAlign(heading)
+      if (align) {
+        // This is the effective alignment of the title after unwrapping it.
+        heading.properties.align = align
+        delete heading.properties.style
+      }
+      heading.children = title
+      parent.children.splice(index, 0, {
+        type: "element",
+        tagName: "p",
+        properties: align ? { align } : {},
+        children: [image],
+        position: image.position,
+      })
+      return [SKIP, index + 2]
+    })
 }
 
 function terminalMedia(options: { preserveImages?: boolean } = {}) {
@@ -422,17 +477,26 @@ function terminalMedia(options: { preserveImages?: boolean } = {}) {
       }
       return true
     }
+    const widthHint = (image: Element) => (file.data.layoutHints ? imageWidthMarker(property(image, "width")) : "")
     const caption = (image: Element, label: string, source: string, element = image, href = ""): ElementContent => {
       const target = href || source
       const src = safeTarget(source)
-      if (!isBadgeImage(image, label) && standalone(element) && src) {
+      if (!isBadgeImage(property(image, "src"), label) && standalone(element) && src) {
         const description = property(image, "alt").trim() || property(image, "title").trim()
+        // A linked picture can lose its wrappers during conversion. Keep the
+        // nearest alignment on the replacement image so inner overrides survive.
+        let align = ""
+        for (let node: Element | Root | undefined = image; node?.type === "element"; node = parents.get(node)) {
+          align = layoutAlign(node)
+          if (align) break
+        }
         const picture: Element = {
           type: "element",
           tagName: "img",
           properties: {
             src,
-            alt: description,
+            ...(align ? { align } : {}),
+            alt: widthHint(image) + description,
             // A linked image opens its enclosing link, but its filename comes from the image source.
             ...(!description ? { title: imageFilename(property(image, "src") || target) || "open image" } : {}),
           },
@@ -448,6 +512,41 @@ function terminalMedia(options: { preserveImages?: boolean } = {}) {
       presentationGroups.add(element)
       if (element.tagName === "p") element.tagName = "div"
     })
+    // A block of nothing but badges becomes one paragraph of images, shown as a
+    // row. Badges inside prose, headings, lists and tables stay hidden.
+    const badgeRows = new WeakSet<Element>()
+    const imageLabel = (image: Element) => property(image, "alt") || property(image, "title") || "image"
+    if (!options.preserveImages)
+      visit(tree, "element", (block) => {
+        if (!["p", "div", "center"].includes(block.tagName)) return
+        for (let parent = parents.get(block); parent?.type === "element"; parent = parents.get(parent))
+          if (parent.tagName !== "div" && parent.tagName !== "center") return
+        const images: Element[] = []
+        for (const child of block.children) {
+          if (child.type === "text" ? !child.value.trim() : child.type === "element" && child.tagName === "br") continue
+          const image =
+            child.type !== "element"
+              ? undefined
+              : child.tagName === "img"
+                ? child
+                : child.tagName === "a" || child.tagName === "picture"
+                  ? firstDescendant(child, "img")
+                  : undefined
+          if (!image || textContent(child).trim() || !isBadgeImage(property(image, "src"), imageLabel(image))) return
+          images.push(image)
+        }
+        if (!images.length) return
+        for (const image of images) badgeRows.add(image)
+        if (block.tagName === "center") block.properties.align = "center"
+        block.tagName = "p"
+      })
+    // The link is dropped: a displayed image is not clickable, and a badge that isn't displayed shows nothing.
+    const badge = (image: Element, position: Element["position"]): ElementContent => {
+      const src = badgeRows.has(image) ? safeTarget(property(image, "src")) : ""
+      return src
+        ? { type: "element", tagName: "img", properties: { src, alt: widthHint(image) + imageLabel(image) }, children: [], position }
+        : { type: "text", value: "", position }
+    }
 
     visit(tree, "element", (element, index, parent) => {
       if (index === undefined || !parent) return
@@ -462,9 +561,9 @@ function terminalMedia(options: { preserveImages?: boolean } = {}) {
         const href = safeTarget(property(element, "href"))
         const image = firstDescendant(element, "img")
         if (image) {
-          const label = property(image, "alt") || property(image, "title") || "image"
-          if (!options.preserveImages && isBadgeImage(image, label)) {
-            parent.children[index] = { type: "text", value: "", position: element.position }
+          const label = imageLabel(image)
+          if (!options.preserveImages && isBadgeImage(property(image, "src"), label)) {
+            parent.children[index] = badge(image, element.position)
             return SKIP
           }
           const link = { ...caption(image, label, property(image, "src"), element, href), position: element.position }
@@ -486,9 +585,9 @@ function terminalMedia(options: { preserveImages?: boolean } = {}) {
       }
 
       if (tag === "img") {
-        const label = property(element, "alt") || property(element, "title") || "image"
-        if (!options.preserveImages && isBadgeImage(element, label)) {
-          parent.children[index] = { type: "text", value: "", position: element.position }
+        const label = imageLabel(element)
+        if (!options.preserveImages && isBadgeImage(property(element, "src"), label)) {
+          parent.children[index] = badge(element, element.position)
           return
         }
         parent.children[index] = { ...caption(element, label, property(element, "src")), position: element.position }
@@ -679,6 +778,34 @@ function documentAnchors() {
         parent.children.splice(index, 0, { type: "text", value: markers.join("") })
         return index + 2
       })
+  }
+}
+
+// Markdown has no paragraph alignment syntax. Use the same concealed metadata
+// channel as source anchors, after heading slugs and source positions are set.
+export const centeredBlockMarker = anchorMarker("opengh-layout:center")
+function blockAlignment() {
+  return (tree: Root, file: { data: Record<string, unknown> }) => {
+    if (!file.data.layoutHints) return
+    function walk(node: Element, inherited: boolean) {
+      const align = layoutAlign(node)
+      const center = align ? align === "center" : inherited
+      // div, center and picture can disappear when converted to Markdown. Keep
+      // the hint on the surviving image token, inside or outside a paragraph.
+      if (node.tagName === "img") {
+        if (center) node.properties.alt = centeredBlockMarker + property(node, "alt")
+        return
+      }
+      if (center && (node.tagName === "p" || /^h[1-6]$/.test(node.tagName))) {
+        const image = firstDescendant(node, "img")
+        if (!image || !layoutAlign(image) || layoutAlign(image) === "center") {
+          node.children.unshift({ type: "text", value: centeredBlockMarker })
+          return
+        }
+      }
+      for (const child of node.children) if (child.type === "element") walk(child, center)
+    }
+    for (const node of tree.children) if (node.type === "element") walk(node, false)
   }
 }
 
@@ -890,8 +1017,10 @@ const processor = unified()
   .use(boundedHtml)
   .use(rehypeRaw)
   .use(readOnlyHtml)
+  .use(headingImageLines)
   .use(terminalMedia)
   .use(documentAnchors)
+  .use(blockAlignment)
   .use(boundedHtmlTables)
   .use(recordListSpread)
   .use(rehypeRemark)
@@ -944,6 +1073,7 @@ export function normalizeGitHubMarkdown(
     codePanels?: boolean
     context?: GitHubMarkdownContext
     anchors?: boolean
+    layoutHints?: boolean
     sourceMap?: MarkdownSourceMap
   } = {},
 ) {
@@ -963,7 +1093,15 @@ export function normalizeGitHubMarkdown(
   const convert = (breaks: "all" | "unwrapped" | "none") => {
     const base = breaks === defaultBreaks ? selected : selected().use(softLineBreaks, { breaks })
     const contextual = options.context?.repositoryUrl ? base().use(githubLinks, options.context) : base
-    const file = { value, data: { colorScheme: options.colorScheme, documentAnchors: options.anchors, sourceMap: options.sourceMap } }
+    const file = {
+      value,
+      data: {
+        layoutHints: options.layoutHints,
+        colorScheme: options.colorScheme,
+        documentAnchors: options.anchors,
+        sourceMap: options.sourceMap,
+      },
+    }
     const tree = contextual.runSync(contextual.parse(file), file)
     sanitizeDestinations(tree as MarkdownRoot)
     const markdown = String(contextual.stringify(tree, file))

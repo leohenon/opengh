@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { fitImageFilename, imageFilename, previewRasterSize } from "../src/ui/markdown-images"
+import { fitImageFilename, imageFilename, imageWidthHint, imageWidthMarker, previewRasterSize } from "../src/ui/markdown-images"
 
 test("image filenames exclude queries and fragments and decode URL paths safely", () => {
   expect(imageFilename("https://example.com/images/screen%20shot.png?token=secret#preview")).toBe("screen shot.png")
@@ -45,4 +45,11 @@ test("pixel previews retain pane detail without upsampling or exceeding the uplo
   const capped = fit(8000, 4000)
   expect(capped.width * capped.height).toBeLessThanOrEqual(1_440_000)
   expect(previewRasterSize(159, 87, { width: 1200, height: 750 })).toEqual({ width: 159, height: 87 })
+})
+
+test("HTML width hints preserve pixel and percentage units and ignore invalid values", () => {
+  expect(imageWidthHint(imageWidthMarker("360") + "opengh")).toEqual({ value: 360, unit: "px" })
+  expect(imageWidthHint(imageWidthMarker("128px"))).toEqual({ value: 128, unit: "px" })
+  expect(imageWidthHint(imageWidthMarker("50%"))).toEqual({ value: 50, unit: "%" })
+  for (const width of ["", "auto", "0", "-2", "1e300", "12garbage"]) expect(imageWidthMarker(width)).toBe("")
 })

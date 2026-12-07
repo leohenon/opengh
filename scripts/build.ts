@@ -63,6 +63,7 @@ function thirdPartyNotices(nativePackage: string): string {
     if (existsSync(join(parsers, language, "LICENSE")))
       section(`tree-sitter-${language} (bundled grammar)`, "MIT", join(parsers, language), ["LICENSE"])
   }
+  section("Abel font (bundled)", "OFL-1.1", join(root, "src/ui/fonts"), ["LICENSE-Abel"])
   section("OpenCode themes (bundled)", "MIT", join(root, "src/theme"), ["LICENSE-opencode"])
   return `${sections.join("\n")}\n`
 }

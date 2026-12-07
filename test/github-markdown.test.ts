@@ -3,7 +3,13 @@ import { spawnSync } from "node:child_process"
 import { unified } from "unified"
 import remarkParse from "remark-parse"
 import { visit } from "unist-util-visit"
-import { GitHubMarkdownError, gitHubMarkdownFallback, hasMarkdownSyntax, normalizeGitHubMarkdown } from "../src/ui/github-markdown"
+import {
+  centeredBlockMarker,
+  GitHubMarkdownError,
+  gitHubMarkdownFallback,
+  hasMarkdownSyntax,
+  normalizeGitHubMarkdown,
+} from "../src/ui/github-markdown"
 
 describe("GitHub Markdown normalization", () => {
   test("rejects container-prefix attacks before parsing, under a parent-enforced deadline", () => {
@@ -453,6 +459,33 @@ other/repo@abc1234 @hidden
     )
     expect(normalizeGitHubMarkdown("![](https://example.com/)")).toBe('![](https://example.com/ "open image")')
     expect(normalizeGitHubMarkdown('<img alt=" " title="Useful description" src="screen.png">')).toBe("![Useful description](screen.png)")
+  })
+
+  test("lifts a Ghostty-style heading logo without losing the title or link", () => {
+    const src = "https://github.com/user-attachments/assets/fe853809-ba8b-400b-83ab-a9a0da25be8a"
+    const html = `<h1>\n<p align="center">\n<img src="${src}" alt="Logo" width="128">\n<br>Ghostty\n</h1>`
+    expect(normalizeGitHubMarkdown(html)).toMatch(new RegExp(`^!\\[Logo\\]\\(${src}\\)\n\n(?:# Ghostty|Ghostty\n=+)$`))
+    expect(normalizeGitHubMarkdown('<h2><a href="guide"><img src="book.png" alt="Book"></a><br><em>Guide</em></h2>')).toContain(
+      "[![Book](book.png)](guide)",
+    )
+    expect(normalizeGitHubMarkdown('<h2><img src="icon.png" alt="Icon"> Inline title</h2>')).toContain("▧ [Icon](icon.png) Inline title")
+  })
+
+  test("a block of only badges becomes a row of images; badges elsewhere stay hidden", () => {
+    const shield = "https://img.shields.io/npm/v/core"
+    expect(
+      normalizeGitHubMarkdown(
+        `<center><a href="https://npmjs.com"><img alt="npm" src="${shield}"></a><br>
+        <picture><source media="(prefers-color-scheme: dark)" srcset="brand/badges/dark.svg"><img src="brand/badges/light.svg"></picture></center>`,
+        { layoutHints: true },
+      ),
+    ).toBe(`${centeredBlockMarker}![npm](${shield})\\\n![image](brand/badges/dark.svg)`)
+    expect(normalizeGitHubMarkdown(`[![CI](ci/badge.svg)](https://ci.example) ![npm](${shield})`)).toBe(
+      `![CI](ci/badge.svg) ![npm](${shield})`,
+    )
+    for (const hidden of [`# Title ![npm](${shield})`, `Text ![npm](${shield}) more`, `- ![npm](${shield})`, `> ![npm](${shield})`])
+      expect(normalizeGitHubMarkdown(hidden)).not.toContain("npm")
+    expect(normalizeGitHubMarkdown(`![npm](${shield})`, { preserveImages: true })).toBe(`▧ [npm](${shield})`)
   })
 
   test("the README header logo uses the source for the active color scheme", () => {

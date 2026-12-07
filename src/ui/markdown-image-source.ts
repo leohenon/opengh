@@ -1,3 +1,5 @@
+import { MAX_SVG_BYTES } from "./svg-preview"
+
 const IMAGE_HOSTS = new Set([
   "raw.githubusercontent.com",
   "user-images.githubusercontent.com",
@@ -23,6 +25,8 @@ export function markdownImageURL(source: string): URL | undefined {
   if (IMAGE_HOSTS.has(url.hostname)) return url
   if (url.hostname !== "github.com") return
   if (isGitHubAttachmentPath(url.pathname)) return url
+  // Workflow status badges are served by GitHub itself, not through Camo.
+  if (/^\/[^/]+\/[^/]+\/(?:actions\/)?workflows\/[^/]+\/badge\.svg$/.test(url.pathname)) return url
   const raw = /^\/([^/]+\/[^/]+)\/(?:blob|raw)\/(.+)$/.exec(url.pathname)
   if (raw) return new URL(`https://raw.githubusercontent.com/${raw[1]}/${raw[2]}`)
 }
@@ -40,11 +44,12 @@ export async function fetchMarkdownImage(url: URL, signal: AbortSignal): Promise
       continue
     }
     const type = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase()
+    const limit = type === "image/svg+xml" || /\.svg$/i.test(url.pathname) ? MAX_SVG_BYTES : MAX_BYTES
     if (
       !response.ok ||
       !response.body ||
-      (type && !["image/png", "image/jpeg", "image/gif", "image/webp", "application/octet-stream"].includes(type)) ||
-      Number(response.headers.get("content-length")) > MAX_BYTES
+      (type && !["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml", "application/octet-stream"].includes(type)) ||
+      Number(response.headers.get("content-length")) > limit
     ) {
       await response.body?.cancel()
       throw new Error("Unsupported image response")
@@ -57,7 +62,7 @@ export async function fetchMarkdownImage(url: URL, signal: AbortSignal): Promise
         const { done, value } = await reader.read()
         if (done) break
         length += value.byteLength
-        if (length > MAX_BYTES) throw new Error("Image exceeds the viewing limit")
+        if (length > limit) throw new Error("Image exceeds the viewing limit")
         chunks.push(value)
       }
     } finally {

@@ -25,6 +25,7 @@ import type { RepositoryDocumentState, ResourceState } from "../src/repository-s
 import { githubDataFixture, repositoryDocumentsFixture } from "./fixtures/github-data"
 import { OverviewScreen, type AboutSidebar } from "../src/ui/pages/overview"
 import { GitHubMarkdown } from "../src/ui/components/github-markdown"
+import { githubTransport } from "../src/github/transport"
 import { createReactiveMarkdownStyle } from "../src/ui/markdown-style"
 import { ThemeProvider, useTheme } from "../src/ui/theme"
 import { MarkdownProvider } from "../src/ui/markdown-preferences"
@@ -340,7 +341,7 @@ test("references, image captions, nested fences, and plain-text documents keep t
       expect(frame).toContain("│ Screenshot")
       const imageAnchor = await resolveAnchor?.("L3")
       expect(imageAnchor).toBeDefined()
-      expect(imageAnchor!.node.y + imageAnchor!.row).toBe(frame.split("\n").findIndex((row) => row.includes("│ Screenshot")))
+      expect(imageAnchor!.node.y + imageAnchor!.row).toBe(frame.split("\n").findIndex((row) => row.includes("│ image")))
       expect(frame).not.toContain("Image:")
       expect(frame).not.toContain("```")
       const codes = codeBlocks(view.renderer.root)
@@ -1300,7 +1301,7 @@ const redScreenshot = Buffer.from(
   "base64",
 )
 
-test("standalone Markdown images load in view, resize, and keep their caption link and source anchor", async () => {
+test("standalone Markdown images load in view, resize, and replace their linked caption while keeping the source anchor", async () => {
   const target = "https://example.com/view"
   const source = "https://raw.githubusercontent.com/owner/repo/dev/docs/ui.png"
   const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
@@ -1337,8 +1338,9 @@ test("standalone Markdown images load in view, resize, and keep their caption li
     expect(image?.image?.width).toBe(160)
     const row = (await resolveAnchor?.("L1"))?.node.y
     const frame = view.captureCharFrame().split("\n")
-    expect(frame[row!]).toContain("Screenshot")
-    expect(view.renderer.getLinkAt(frame[row!]!.indexOf("Screenshot"), row!)).toBe(target)
+    expect(row).toBe(image!.y)
+    expect(frame.join("\n")).not.toContain("Screenshot")
+    expect(view.renderer.getLinkAt(image!.x, image!.y)).toBeFalsy()
     const red = RGBA.fromHex("#ff0000")
     expect(view.captureSpans().lines[image!.y]?.spans.some((span) => span.fg.equals(red) || span.bg.equals(red))).toBe(true)
     expect(view.captureSpans().lines[scroll.viewport.height]?.spans.some((span) => span.fg.equals(red) || span.bg.equals(red))).toBe(false)
@@ -1438,7 +1440,7 @@ test("the image preference switches live between preview and linked caption with
     expect(fetchImage).not.toHaveBeenCalled()
     setEnabled(true)
     await settle(view)
-    expect(captionRow()).toBeGreaterThan(off)
+    expect(captionRow()).toBe(-1)
     setEnabled(false)
     await settle(view)
     expect(captionRow()).toBe(off)
@@ -1450,7 +1452,7 @@ test("the image preference switches live between preview and linked caption with
   }
 })
 
-test("picture previews follow the active color mode and show only the clickable caption after loading", async () => {
+test("picture previews follow the active color mode and show only the image after loading", async () => {
   const [mode, setMode] = createSignal<"dark" | "light">("dark")
   const content = `<picture>
     <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="dark.png">
@@ -1476,10 +1478,7 @@ test("picture previews follow the active color mode and show only the clickable 
       expect(String(fetchImage.mock.calls.at(-1)?.[0])).toBe(`https://raw.githubusercontent.com/owner/repo/main/${scheme}.png`)
       const frame = view.captureCharFrame()
       expect(frame).not.toContain("│ image")
-      const rows = frame.split("\n")
-      const y = rows.findIndex((row) => row.includes("Screenshot"))
-      expect(y).toBeGreaterThan(0)
-      expect(view.renderer.getLinkAt(rows[y]!.indexOf("Screenshot"), y)).toBe(`https://github.com/owner/repo/blob/main/${scheme}.png`)
+      expect(frame).not.toContain("Screenshot")
     }
   } finally {
     view.renderer.destroy()
@@ -1487,7 +1486,7 @@ test("picture previews follow the active color mode and show only the clickable 
   }
 })
 
-test("tmux receives a sharper README raster without enlarging its placement or reuploading on resize", async () => {
+test("standalone README screenshot fits the column in tmux without reuploading on shrink", async () => {
   const source = await Bun.file(new URL("../docs/assets/screenshot-dark.png", import.meta.url)).bytes()
   const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
     async () => new Response(source, { headers: { "content-type": "image/png" } }),
@@ -1509,9 +1508,11 @@ test("tmux receives a sharper README raster without enlarging its placement or r
     const dimensions = packets[0]?.match(/s=(\d+),v=(\d+)/)
     expect(Number(dimensions?.[1])).toBeGreaterThan(960)
     expect(Number(dimensions?.[2])).toBeGreaterThan(640)
-    expect(packets[0]).toContain(",r=24,")
+    // 120 columns minus the image border and padding; height follows the source aspect.
+    expect(packets[0]).toContain(",c=118,r=33,")
     view.resize(40, 40)
     await settle(view)
+    expect(packets.at(-1)).toContain(",c=38,r=11,")
     expect(packets.filter((packet) => packet.includes("a=t,"))).toHaveLength(1)
     expect(fetchImage).toHaveBeenCalledTimes(1)
   } finally {
@@ -1770,6 +1771,172 @@ test("automatic block fallback keeps the caption link without downloading the im
     const rows = view.captureCharFrame().split("\n")
     const y = rows.findIndex((row) => row.includes("Screenshot"))
     expect(view.renderer.getLinkAt(rows[y]!.indexOf("Screenshot"), y)).toBe(url)
+  } finally {
+    view.renderer.destroy()
+    fetchImage.mockRestore()
+  }
+})
+
+test("a centered heading logo shows its alt text only when the image isn't displayed", async () => {
+  const url = "https://github.com/user-attachments/assets/123"
+  const content = `<h1><p align="center"><img src="${url}" alt="Logo" width="128"><br>Ghostty</h1>`
+  const [enabled, setEnabled] = createSignal(true)
+  const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
+    async () => new Response(redScreenshot, { headers: { "content-type": "image/png" } }),
+  )
+  const view = await testRender(() => <MarkdownSample content={content} renderImages={enabled()} />, {
+    width: 40,
+    height: 16,
+    environment: { OPENTUI_IMAGE_PROTOCOL: "blocks" },
+  })
+  try {
+    await settle(view)
+    for (const width of [40, 12, 64]) {
+      view.resize(width, 16)
+      await settle(view)
+      const row = view
+        .captureCharFrame()
+        .split("\n")
+        .find((row) => row.includes("Ghostty"))!
+      expect(Math.abs(row.indexOf("Ghostty") - (width - 6) / 2)).toBeLessThanOrEqual(1)
+      const descendants = (node: Renderable): Renderable[] => [node, ...node.getChildren().flatMap(descendants)]
+      const image = descendants(view.renderer.root).find((node) => node instanceof ImageRenderable)!
+      // 128px in 8px cells, clamped to the pane on a narrow terminal.
+      expect(image.width).toBe(Math.min(16, width))
+      expect(Math.abs(image.x - (width - image.width) / 2)).toBeLessThanOrEqual(1)
+    }
+    expect(view.captureCharFrame()).not.toContain("Logo")
+    setEnabled(false)
+    await settle(view)
+    const rows = view.captureCharFrame().split("\n")
+    const y = rows.findIndex((row) => row.includes("Logo"))
+    expect(y).toBeGreaterThanOrEqual(0)
+    expect(view.renderer.getLinkAt(rows[y]!.indexOf("Logo"), y)).toBe(url)
+    expect(fetchImage).toHaveBeenCalledTimes(1)
+  } finally {
+    view.renderer.destroy()
+    fetchImage.mockRestore()
+  }
+})
+
+test("a block of badges displays as one row of images and takes no space when they aren't displayed", async () => {
+  const badge = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAACgAAAAQCAIAAADrtar6AAAAIElEQVR42mP4z8AwIIhh1OJRi0ctHrV41OJRi0cthiEAnnN9n7FFm5kAAAAASUVORK5CYII=",
+    "base64",
+  )
+  const shield = "https://img.shields.io/npm/v/core?style=flat&logo=npm"
+  const themed = "https://example.com/badges/built-dark.svg"
+  const workflow = "https://github.com/owner/repo/actions/workflows/ci.yml/badge.svg"
+  const camo = (id: string) => `https://camo.githubusercontent.com/${id}/00`
+  const content = `Intro
+
+<div align="center">
+  <a href="https://npmjs.com/package/core"><img alt="npm version" src="${shield}"></a>
+  <a href="https://example.com"><picture><source media="(prefers-color-scheme: dark)" srcset="${themed}"><img alt="Built with" src="https://example.com/badges/built-light.svg"></picture></a>
+  <a href="https://github.com/owner/repo/actions"><img alt="CI" src="${workflow}"></a>
+  <img alt="Coverage" src="https://codecov.io/unproxied.svg">
+</div>
+
+Outro`
+  const proxy = spyOn(githubTransport, "text").mockResolvedValue(
+    `<img src="${camo("a1")}" data-canonical-src="${shield.replace("&", "&amp;")}"><picture><source srcset="${camo("b2")}" data-canonical-src="${themed}"><img src="${camo("c3")}" data-canonical-src="https://example.com/badges/built-light.svg"></picture>`,
+  )
+  const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
+    async (url) =>
+      String(url) === workflow
+        ? new Response('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="8"><rect width="20" height="8" fill="red"/></svg>', {
+            headers: { "content-type": "image/svg+xml" },
+          })
+        : new Response(String(url) === camo("b2") ? redScreenshot : badge, { headers: { "content-type": "image/png" } }),
+  )
+  const [enabled, setEnabled] = createSignal(false)
+  const view = await testRender(
+    () => (
+      <MarkdownSample
+        content={content}
+        renderImages={enabled()}
+        context={{ repositoryUrl: "https://github.com/owner/repo", ref: "main", path: "README.md" }}
+      />
+    ),
+    { width: 60, height: 10, environment: { OPENTUI_IMAGE_PROTOCOL: "blocks" } },
+  )
+  const rows = () =>
+    view
+      .captureCharFrame()
+      .split("\n")
+      .map((row) => row.trimEnd())
+  const images = (node: Renderable): ImageRenderable[] => [
+    ...(node instanceof ImageRenderable ? [node] : []),
+    ...node.getChildren().flatMap(images),
+  ]
+  try {
+    await settle(view)
+    expect(rows().slice(0, 4)).toEqual(["Intro", "", "Outro", ""])
+    expect(fetchImage).not.toHaveBeenCalled()
+    expect(proxy).not.toHaveBeenCalled()
+    setEnabled(true)
+    for (let pass = 0; pass < 10 && images(view.renderer.root).length < 3; pass++) await settle(view)
+    const shown = images(view.renderer.root)
+    expect(shown.map((image) => image.y)).toEqual([2, 2, 2])
+    expect(shown[1]!.x).toBe(shown[0]!.x + shown[0]!.width + 1)
+    expect(shown[2]!.x).toBe(shown[1]!.x + shown[1]!.width + 1)
+    expect(Math.abs((shown[0]!.x + shown[2]!.x + shown[2]!.width) / 2 - 30)).toBeLessThanOrEqual(2)
+    expect(rows().slice(0, 5)).toEqual(["Intro", "", expect.stringMatching(/^ +█+ █+ █+$/), "", "Outro"])
+    expect(view.renderer.getLinkAt(shown[0]!.x, 2)).toBeFalsy()
+    // A natural-height PNG, a tall PNG and a short SVG all fit one row.
+    expect(shown.map((image) => [image.width, image.height])).toEqual([
+      [5, 1],
+      [3, 1],
+      [5, 1],
+    ])
+    // An SVG keeps the pixels it was rasterized with, so the terminal doesn't enlarge a nominal-size copy.
+    expect(shown.map((image) => image.image?.width)).toEqual([40, 160, 40])
+    // Only GitHub's own hosts are contacted; the badge without a proxy is skipped.
+    expect(fetchImage.mock.calls.map(([url]) => String(url)).sort()).toEqual([camo("a1"), camo("b2"), workflow].sort())
+    expect(proxy).toHaveBeenCalledTimes(1)
+    view.resize(10, 10)
+    await settle(view)
+    expect(shown.map((image) => image.width)).toEqual([5, 3, 5])
+    expect(shown[2]!.y).toBe(shown[0]!.y + 1)
+    setEnabled(false)
+    await settle(view)
+    expect(rows().slice(0, 4)).toEqual(["Intro", "", "Outro", ""])
+  } finally {
+    view.renderer.destroy()
+    fetchImage.mockRestore()
+    proxy.mockRestore()
+  }
+})
+
+test("standalone images inherit HTML alignment after wrapper removal without centering ordinary images", async () => {
+  const url = "https://github.com/user-attachments/assets/123"
+  const img = `<img src="${url}" alt="Diagram">`
+  const [content, setContent] = createSignal("")
+  const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
+    async () => new Response(redScreenshot, { headers: { "content-type": "image/png" } }),
+  )
+  const view = await testRender(() => <MarkdownSample content={content()} />, {
+    width: 60,
+    height: 16,
+    environment: { OPENTUI_IMAGE_PROTOCOL: "blocks" },
+  })
+  const descendants = (node: Renderable): Renderable[] => [node, ...node.getChildren().flatMap(descendants)]
+  try {
+    for (const [html, centered] of [
+      [`<div align="center">${img}</div>`, true],
+      [`<center><a href="https://example.com/"><picture>${img}</picture></a></center>`, true],
+      [`<div style="text-align: center"><p>${img}</p></div>`, true],
+      [`<img src="${url}" align="center" alt="Diagram">`, true],
+      [`<p align="center"><img src="${url}" style="text-align: left" alt="Diagram"></p>`, false],
+      [`<center><div align="left">${img}</div></center>`, false],
+      [img, false],
+    ] as const) {
+      setContent(html)
+      await settle(view)
+      const image = descendants(view.renderer.root).find((node) => node instanceof ImageRenderable)!
+      expect(image?.width).toBeGreaterThan(0)
+      expect(Math.abs(image.x - (view.renderer.width - image.width) / 2) <= 1).toBe(centered)
+    }
   } finally {
     view.renderer.destroy()
     fetchImage.mockRestore()
