@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js"
 import { createDetailCache } from "./detail-cache"
 import type { CodeDirectory, CodeEntry, CodePreview, CodeSnapshot, githubCode } from "./github/code"
+import type { RequestOptions } from "./github/transport"
 import type { Repo } from "./models"
 import type { ResourceState } from "./repository-state"
 
@@ -63,7 +64,8 @@ export function createCodeExplorer(client: typeof githubCode) {
     const cached = cache.get(id)
     if (cached) return cached.value as T
     const value = await fetch()
-    if (!signal.aborted) cache.set(id, value)
+    signal.throwIfAborted()
+    cache.set(id, value)
     return value
   }
   async function directory(repo: Repo, tree: string, signal: AbortSignal, parent?: TreeEntry): Promise<TreeDirectory> {
@@ -138,13 +140,39 @@ export function createCodeExplorer(client: typeof githubCode) {
     if (entry.kind === "directory") return toggle(repo, entry)
     return previewFile(repo, entry)
   }
+  const fileReads = new Map<string, { signal: AbortSignal; result: Promise<CodePreview> }>()
+  async function readFile(repo: Repo, entry: CodeEntry, options: RequestOptions & { signal: AbortSignal }): Promise<CodePreview> {
+    const { signal } = options
+    signal.throwIfAborted()
+    const key = `${entry.kind}:${entry.sha}`
+    const id = `${repo.id}:${key}`
+    const pending = fileReads.get(id)
+    if (pending && !pending.signal.aborted) {
+      try {
+        const value = await pending.result
+        signal.throwIfAborted()
+        return value
+      } catch (error) {
+        signal.throwIfAborted()
+        if (!pending.signal.aborted) throw error
+        return readFile(repo, entry, options)
+      }
+    }
+    const result = read(repo, key, signal, () => client.preview(repo, entry, options))
+    fileReads.set(id, { signal, result })
+    try {
+      return await result
+    } finally {
+      if (fileReads.get(id)?.result === result) fileReads.delete(id)
+    }
+  }
   async function previewFile(repo: Repo, entry: TreeEntry) {
     preview.abort()
     preview = new AbortController()
     const { signal } = preview
     setState((current) => ({ ...current, file: { entry, resource: loading() } }))
     try {
-      const value = await read(repo, `${entry.kind}:${entry.sha}`, signal, () => client.preview(repo, entry, { signal }))
+      const value = await readFile(repo, entry, { signal })
       if (!signal.aborted) setState((current) => ({ ...current, file: { entry, resource: ready(value) } }))
     } catch (error) {
       if (!signal.aborted) setState((current) => ({ ...current, file: { entry, resource: failed(error) } }))
@@ -156,6 +184,7 @@ export function createCodeExplorer(client: typeof githubCode) {
   }
   return {
     state,
+    readFile,
     ensure(repo: Repo, branch: string) {
       if (target?.repo.id !== repo.id || target.branch !== branch) return load(repo, branch)
     },

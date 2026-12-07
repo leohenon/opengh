@@ -22,14 +22,25 @@ export function createGitHubDocuments(transport: GitHubTransport) {
       const endpoint = `${repositoryPath(repo)}/readme?ref=${encodeURIComponent(branch)}`
       let response: unknown
       try {
-        response = await transport.json<unknown>(endpoint, { ...options, jq: "{path}" })
+        response = await transport.json<unknown>(endpoint, { ...options, jq: "{path,sha}" })
       } catch (error) {
         if (error instanceof GitHubApiError && error.status === 404) return []
         throw error
       }
       const path = object(response)?.path
       if (!filePath(path)) throw new Error("GitHub returned an invalid README path.")
-      return [{ id: `${repo.nameWithOwner}:${path}`, label: "README", repository: repo.nameWithOwner, ref: branch, path }]
+      const sha = object(response)?.sha
+      if (typeof sha !== "string" || !/^[a-f\d]{40}$/i.test(sha)) throw new Error("GitHub returned an invalid README blob ID.")
+      return [
+        {
+          blobSha: sha.toLowerCase(),
+          id: `${repo.nameWithOwner}:${path}`,
+          label: "README",
+          repository: repo.nameWithOwner,
+          ref: branch,
+          path,
+        },
+      ]
     },
     document: loadDocument,
   }

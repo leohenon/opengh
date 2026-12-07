@@ -20,6 +20,7 @@ import type {
 import type { RepositoryLoaders } from "../src/repository-session"
 import type { AssigneeChanges } from "../src/github/client"
 import { GitHubApiError } from "../src/github/errors"
+import { createCodeExplorer } from "../src/code-explorer"
 import { createRepositorySession } from "../src/repository-session"
 import {
   commitDetailFixture,
@@ -3058,3 +3059,44 @@ for (const parent of ["issue", "pull"] as const) {
     expect(rows()).toEqual(before.map((row) => (row.number === item.number ? { ...row, title: draft.title } : row)))
   })
 }
+
+test.each(["overview", "files"])("the session reuses README content with %s first, but not across blob revisions", async (first) => {
+  const repo = githubDataFixture.repo
+  const path = "README.md"
+  let sha = "a".repeat(40)
+  const reads: string[] = []
+  const explorer = createCodeExplorer({
+    snapshot: async () => ({ commit: "c".repeat(40), tree: "d".repeat(40) }),
+    directory: async () => ({ entries: [{ kind: "file", name: path, sha }], truncated: false }),
+    preview: async (target, entry) => {
+      expect(typeof target === "object" && target.id).toBe(repo.id)
+      reads.push(entry.sha)
+      return { kind: "text", text: `# ${entry.sha}` }
+    },
+  })
+  const session = createRepositorySession(
+    loaders({
+      documents: async (repo, ref) => [{ id: path, label: "README", repository: repo.nameWithOwner, path, ref, blobSha: sha }],
+      document: async () => {
+        throw new Error("unexpected Contents request")
+      },
+    }),
+    undefined,
+    {},
+    explorer,
+  )
+  const openFile = async () => {
+    await explorer.ensure(repo, repo.defaultBranch)
+    await explorer.open(explorer.state().directory.value!.entries[0]!)
+    expect(explorer.state().file?.resource.value).toEqual({ kind: "text", text: `# ${sha}` })
+  }
+  if (first === "files") await openFile()
+  await session.load(repo.nameWithOwner)
+  if (first === "overview") await openFile()
+  expect(ready(session).data.documents.value![0]!.resource.value).toBe(`# ${sha}`)
+  expect(reads).toEqual([sha])
+  sha = "b".repeat(40)
+  await session.switchBranch("next")
+  expect(ready(session).data.documents.value![0]!.resource.value).toBe(`# ${sha}`)
+  expect(reads).toEqual(["a".repeat(40), sha])
+})

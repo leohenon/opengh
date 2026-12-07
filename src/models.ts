@@ -18,6 +18,7 @@ export type Repo = {
 export type RepositoryDocument = {
   id: string
   label: string
+  blobSha?: string
   repository: string
   ref: string
   path: string

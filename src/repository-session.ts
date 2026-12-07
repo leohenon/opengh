@@ -383,7 +383,9 @@ async function loadPageSet<T, K>(
 }
 const MERGEABILITY_RECHECK_DELAYS_MS = [2000, 4000, 8000, 15000]
 
-async function withRequestBudget<T>(options: RequestOptions, load: (options: RequestOptions) => Promise<T>): Promise<T> {
+type BudgetedRequest = RequestOptions & { budget: ReturnType<typeof createRequestBudget> }
+
+async function withRequestBudget<T>(options: RequestOptions, load: (options: BudgetedRequest) => Promise<T>): Promise<T> {
   const budget = options.budget ?? createRequestBudget(options.signal)
   try {
     return await load({ ...options, budget })
@@ -943,6 +945,18 @@ export function createRepositorySession(
     return current.data.repo
   }
 
+  const readOverviewDocument = async (repo: Repo, source: RepositoryDocument, options: BudgetedRequest) => {
+    if (!code || !source.blobSha || source.repository.toLowerCase() !== repo.nameWithOwner.toLowerCase())
+      return loaders.document(repo, source, options)
+    const preview = await code.readFile(
+      repo,
+      { name: source.path, kind: "file", sha: source.blobSha },
+      { ...options, signal: options.budget.signal },
+    )
+    if (preview.kind !== "text") throw new Error(preview.reason)
+    return preview.text
+  }
+
   const fetchDocument = async (
     source: RepositoryDocument,
     repository: string,
@@ -953,7 +967,9 @@ export function createRepositorySession(
     documentRequest = documentsGeneration,
   ) => {
     const target = repositorySnapshot(repository, request)
-    const resource = await withRequestBudget(options, (options) => loadDocument(() => loaders.document(target, source, options), previous))
+    const resource = await withRequestBudget(options, (options) =>
+      loadDocument(() => readOverviewDocument(target, source, options), previous),
+    )
     if (documentRequest !== documentsGeneration) return
     updateReady(setState, request, generation, repository, (current) => {
       const documents = current.data.documents
@@ -1043,7 +1059,11 @@ export function createRepositorySession(
       const previous = new Map(current.data.documents.value?.map((document) => [document.id, document]))
       const documents = sources.map((source): RepositoryDocumentState => ({
         ...source,
-        resource: loadingResource(previous.get(source.id)?.ref === source.ref ? previous.get(source.id)?.resource.value : undefined),
+        resource: loadingResource(
+          previous.get(source.id)?.ref === source.ref && previous.get(source.id)?.blobSha === source.blobSha
+            ? previous.get(source.id)?.resource.value
+            : undefined,
+        ),
       }))
       setState({ ...current, data: { ...current.data, documents: { status: "ready", value: documents } } })
       await mapBounded(
@@ -4035,7 +4055,7 @@ export function createRepositorySession(
             sources,
             async (source) => ({
               ...source,
-              resource: await loadDocument(() => loaders.document(current.data.repo, source, options)),
+              resource: await loadDocument(() => readOverviewDocument(current.data.repo, source, options)),
             }),
             options,
           )

@@ -19,6 +19,7 @@ const repo: Repo = {
   updatedAt: "",
 }
 const branch = "topic/docs"
+const sha = "a".repeat(40)
 const query = "?ref=topic%2Fdocs"
 const base = "repositories/71"
 function transport(responses: Record<string, unknown> = {}) {
@@ -41,9 +42,16 @@ function transport(responses: Record<string, unknown> = {}) {
 
 test("fetches only the README by repository ID and encodes nested file paths and branch names", async () => {
   const endpoint = `${base}/readme${query}`
-  const { api, calls } = transport({ [endpoint]: { path: "docs/A #?.md" } })
+  const { api, calls } = transport({ [endpoint]: { path: "docs/A #?.md", sha } })
   const [document] = await api.documents(repo, branch)
-  expect(document).toEqual({ id: "owner/repo:docs/A #?.md", label: "README", repository: "owner/repo", ref: branch, path: "docs/A #?.md" })
+  expect(document).toEqual({
+    blobSha: sha,
+    id: "owner/repo:docs/A #?.md",
+    label: "README",
+    repository: "owner/repo",
+    ref: branch,
+    path: "docs/A #?.md",
+  })
   expect(await api.document(repo, document!)).toBe("body")
   expect(calls).toEqual([endpoint, `${base}/contents/docs/A%20%23%3F.md${query} application/vnd.github.raw+json`])
   for (const change of [{ path: "../README.md" }, { repository: "https://example.com/repo" }, { path: "docs\\README.md" }])
@@ -56,7 +64,12 @@ test("a missing README leaves About alone; access and validation failures stay v
   const missing = transport()
   expect(await missing.api.documents(repo, branch)).toEqual([])
   expect(missing.calls).toEqual([endpoint])
-  for (const response of [{ path: "../outside" }, {}, new GitHubApiError(endpoint, "Forbidden", 403)]) {
+  for (const response of [
+    { path: "../outside", sha },
+    { path: "README.md", sha: "main" },
+    {},
+    new GitHubApiError(endpoint, "Forbidden", 403),
+  ]) {
     await expect(transport({ [endpoint]: response }).api.documents(repo, branch)).rejects.toThrow()
   }
 })

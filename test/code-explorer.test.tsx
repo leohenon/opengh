@@ -663,3 +663,30 @@ test("disabling Markdown in Files shows numbered source but keeps the overview r
     view.renderer.destroy()
   }
 })
+
+test.each([false, true])(
+  "overlapping reads share a blob and retry for the remaining reader if the first cancels (%s)",
+  async (cancelFirst) => {
+    const response = Promise.withResolvers<void>()
+    let reads = 0
+    const explorer = createCodeExplorer({
+      ...fixture().client,
+      preview: async () => {
+        reads++
+        await response.promise
+        return { kind: "text", text: markdown }
+      },
+    })
+    const entry = { kind: "file" as const, name: "README.md", sha: readme }
+    const controller = new AbortController()
+    const first = explorer.readFile(repo, entry, { signal: controller.signal })
+    const second = explorer.readFile(repo, entry, { signal: new AbortController().signal })
+    expect(reads).toBe(1)
+    if (cancelFirst) controller.abort()
+    response.resolve()
+    const [one, two] = await Promise.allSettled([first, second])
+    expect(one.status).toBe(cancelFirst ? "rejected" : "fulfilled")
+    expect(two).toEqual({ status: "fulfilled", value: { kind: "text", text: markdown } })
+    expect(reads).toBe(cancelFirst ? 2 : 1)
+  },
+)
