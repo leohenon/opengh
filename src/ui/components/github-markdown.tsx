@@ -458,15 +458,17 @@ export function GitHubMarkdown(props: {
           ...(!description ? { height: 1 } : {}),
         })
         const label = new TextRenderable(renderer, { content: "image", fg: muted, height: 1 })
-        const panel = url
+        const panel: BoxRenderable = url
           ? new MarkdownImagePanel(
               renderer,
               options,
               url,
-              // The alt text and its link are only a fallback for an image that isn't displayed.
               (shown) => {
                 label.visible = !shown
                 caption.visible = !shown
+                if (centered) return
+                panel.border = shown ? false : ["left"]
+                panel.paddingLeft = shown ? 0 : 1
               },
               undefined,
               scheme,

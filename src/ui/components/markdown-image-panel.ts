@@ -89,7 +89,7 @@ export class MarkdownImagePanel extends BoxRenderable {
     const cellWidth = (r.resolution && r.resolution.width / Math.max(1, r.terminalWidth)) || 8
     const mode = this.previewMode()
     const gridLimit = mode === "tmux" ? TMUX_IMAGE_GRID_LIMIT : Infinity
-    const available = this.inline ? (this.parent?.width ?? 0) : this.width - (this.#centered ? 0 : 2)
+    const available = this.inline ? (this.parent?.width ?? 0) : this.width
     // Like max-width: 100%, shrink to fit but don't stretch small images.
     // Standalone screenshots can scroll vertically; only inline badges need
     // the compact row cap. Respect tmux's coordinate range on both axes.

@@ -1320,6 +1320,8 @@ test("standalone Markdown images load in view, resize, and replace their linked 
     const frame = view.captureCharFrame().split("\n")
     expect(row).toBe(image!.y)
     expect(frame.join("\n")).not.toContain("Screenshot")
+    expect(image!.x).toBe(0)
+    expect(frame.join("\n")).not.toContain("│")
     expect(view.renderer.getLinkAt(image!.x, image!.y)).toBeFalsy()
     const red = RGBA.fromHex("#ff0000")
     expect(view.captureSpans().lines[image!.y]?.spans.some((span) => span.fg.equals(red) || span.bg.equals(red))).toBe(true)
@@ -1488,11 +1490,10 @@ test("standalone README screenshot fits the column in tmux without reuploading o
     const dimensions = packets[0]?.match(/s=(\d+),v=(\d+)/)
     expect(Number(dimensions?.[1])).toBeGreaterThan(960)
     expect(Number(dimensions?.[2])).toBeGreaterThan(640)
-    // 120 columns minus the image border and padding; height follows the source aspect.
-    expect(packets[0]).toContain(",c=118,r=33,")
+    expect(packets[0]).toContain(",c=120,r=34,")
     view.resize(40, 40)
     await settle(view)
-    expect(packets.at(-1)).toContain(",c=38,r=11,")
+    expect(packets.at(-1)).toContain(",c=40,r=11,")
     expect(packets.filter((packet) => packet.includes("a=t,"))).toHaveLength(1)
     expect(fetchImage).toHaveBeenCalledTimes(1)
   } finally {
