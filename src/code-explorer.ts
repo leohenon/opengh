@@ -53,7 +53,11 @@ export function createCodeExplorer(client: typeof githubCode) {
   let session = new AbortController()
   let preview = new AbortController()
   const pending = new Map<string, Promise<CodeDirectory>>()
+  const [refreshing, setRefreshing] = createSignal(false)
+  let refreshGeneration = 0
   function reset() {
+    ++refreshGeneration
+    setRefreshing(false)
     session.abort()
     preview.abort()
     session = new AbortController()
@@ -180,15 +184,20 @@ export function createCodeExplorer(client: typeof githubCode) {
       if (!signal.aborted) setState((current) => ({ ...current, file: { entry, resource: failed(error) } }))
     }
   }
-  let refreshGeneration = 0
   async function refresh(head?: typeof pinned) {
-    if (!target) return
+    if (!target || (!head && refreshing())) return
     const { repo, branch } = target
     const { signal } = session
     const generation = ++refreshGeneration
     const before = state()
     if (!before.snapshot) return load(repo, branch, head)
-    const current = () => !signal.aborted && refreshGeneration === generation && state() === before
+    setRefreshing(true)
+    const current = () =>
+      !signal.aborted &&
+      refreshGeneration === generation &&
+      state().file === before.file &&
+      state().expanded === before.expanded &&
+      state().directory === before.directory
     try {
       const snapshot = head ? head.snapshot : await client.snapshot(repo, branch, { signal })
       if (!current()) return
@@ -202,7 +211,7 @@ export function createCodeExplorer(client: typeof githubCode) {
         (!before.file || before.file.resource.status === "ready") &&
         [...before.expanded.values()].every((dir) => dir.status === "ready")
       ) {
-        if (snapshot.commit !== before.snapshot.commit) setState({ ...before, snapshot })
+        if (snapshot.commit !== before.snapshot.commit) setState({ ...state(), snapshot })
         return
       }
       const root = await directory(repo, snapshot.tree, signal)
@@ -235,13 +244,15 @@ export function createCodeExplorer(client: typeof githubCode) {
             ? old
             : { entry, resource: ready(await readFile(repo, entry, { signal })) }
       }
-      let selected = before.selected
+      let selected = state().selected
       while (selected && !find(selected)) selected = parentPath(selected) || undefined
       if (current()) setState({ snapshot, directory: ready(root), expanded, selected, file })
     } catch (error) {
       if (!current()) return
-      if (before.file) setState({ ...before, file: { ...before.file, resource: failed(error, before.file.resource.value) } })
-      else setState({ ...before, directory: failed(error, before.directory.value) })
+      if (before.file) setState({ ...state(), file: { ...before.file, resource: failed(error, before.file.resource.value) } })
+      else setState({ ...state(), directory: failed(error, before.directory.value) })
+    } finally {
+      if (refreshGeneration === generation) setRefreshing(false)
     }
   }
   function root() {
@@ -250,6 +261,7 @@ export function createCodeExplorer(client: typeof githubCode) {
   }
   return {
     state,
+    refreshing,
     readFile,
     async pinOverview(repo: Repo, branch: string, options: RequestOptions) {
       const snapshot = await client.snapshot(repo, branch, options)

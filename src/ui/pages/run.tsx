@@ -354,7 +354,7 @@ export function RunScreen(props: {
       backgroundColor={colors.canvas}
       paddingX={2}
     >
-      <box width="100%" maxWidth={contentWidth()} flexDirection="column" flexShrink={0} paddingTop={1}>
+      <box width="100%" maxWidth={contentWidth()} flexDirection="column" flexShrink={0}>
         <text ref={(node) => wrapAtWhitespace(renderer, node)} width="100%" fg={colors.text} attributes={TextAttributes.BOLD}>
           {run()?.title || props.summary?.title || `Workflow run ${props.id}`}
         </text>

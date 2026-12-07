@@ -1905,6 +1905,7 @@ function AppContent(props: AppProps) {
     const current = operations()
     if (current.refresh.status === "loading" && !activeRunId()) return "refreshing"
     if (current.branch.status === "loading") return "switching-branch"
+    if (page() === "code" && !diffTarget() && props.code?.refreshing()) return "refreshing"
     const resource = activeResource()
     if (resource?.status === "loading") {
       if (diffTarget()) return resource.value === undefined ? "loading-resource" : "refreshing"

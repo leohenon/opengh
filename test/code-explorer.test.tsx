@@ -890,3 +890,36 @@ test("a late refresh doesn't reopen a preview after navigating away", async () =
   expect(explorer.state().file).toBeUndefined()
   expect(explorer.state().snapshot?.commit).toBe(commit)
 })
+
+test("refresh in Files shows progress and accepts a new tree after moving the cursor", async () => {
+  const { client, responses, requests } = fixture()
+  const explorer = createCodeExplorer(client)
+  const view = await testRender(() => <App data={githubDataFixture} operations={repositoryOperationsFixture} code={explorer} />, {
+    width: 71,
+    height: 24,
+  })
+  const endpoint = `/commits?per_page=1&sha=${repo.defaultBranch}`
+  try {
+    await view.flush()
+    view.mockInput.pressTab()
+    await view.flush()
+    const pending = Promise.withResolvers<unknown>()
+    responses[endpoint] = pending.promise
+    responses[`/git/trees/${other}`] = tree(other, [item("main.ts", source), item("new.ts", source)])
+    const count = requests.length
+    view.mockInput.pressKey("r")
+    view.mockInput.pressKey("j")
+    view.mockInput.pressKey("r")
+    await Bun.sleep(240)
+    await view.flush()
+    expect(view.captureCharFrame()).toContain("Refreshing")
+    expect(requests.slice(count)).toEqual([endpoint])
+    pending.resolve(head(other, other))
+    await view.flush()
+    expect(view.captureCharFrame()).toContain("new.ts")
+    expect(view.captureCharFrame()).not.toContain("Refreshing")
+    expect(explorer.state().selected).toBe("main.ts")
+  } finally {
+    view.renderer.destroy()
+  }
+})
