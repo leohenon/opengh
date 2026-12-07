@@ -4,13 +4,17 @@ import type { Page } from "./navigation"
 import { configDirectory } from "./paths"
 import { atomicPrivateWrite, ensureTrustedDirectory, readPrivateJson, trustedReadDirectory } from "./filesystem"
 import { normalizeRepository } from "./repository-name"
+import { validRef } from "./link-target"
 
 export type RepositoryTabs = Record<string, Page>
 export type RepositoryTabBarHidden = Record<string, boolean>
+export type RepositoryBranches = Record<string, string | null>
 
 const isPage = (value: unknown): value is Page =>
   value === "overview" || value === "commits" || value === "issues" || value === "pulls" || value === "actions" || value === "code"
 const isBoolean = (value: unknown): value is boolean => typeof value === "boolean"
+const isBranch = (value: unknown): value is string | null =>
+  value === null || (typeof value === "string" && Buffer.byteLength(value) <= 1024 && validRef(value) !== undefined)
 
 function normalizeValues<T>(input: unknown, valid: (value: unknown) => value is T): Record<string, T> {
   if (!input || typeof input !== "object" || Array.isArray(input)) return {}
@@ -85,4 +89,15 @@ export function saveRepositoryTabBarHidden(
   path = join(configDirectory(), "repository-tab-bar.json"),
 ): Promise<void> {
   return saveRepositoryValues(hidden, path, isBoolean)
+}
+
+export function loadRepositoryBranches(path = join(configDirectory(), "repository-branches.json")): Promise<RepositoryBranches> {
+  return loadRepositoryValues(path, isBranch)
+}
+
+export function saveRepositoryBranches(
+  branches: RepositoryBranches,
+  path = join(configDirectory(), "repository-branches.json"),
+): Promise<void> {
+  return saveRepositoryValues(branches, path, isBranch)
 }

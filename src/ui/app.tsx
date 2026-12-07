@@ -233,6 +233,7 @@ export type AppProps = {
   canSwitchBranch?: boolean
   code?: CodeExplorer
   onBranchChange?: (branch: string) => void
+  onSelectBranch?: (branch: string) => void
   onLoadMoreBranches?: () => Promise<void>
   onLoadMoreCommits?: () => Promise<void>
   diffs?: Partial<Record<DiffTarget["kind"], DiffState>>
@@ -4289,10 +4290,11 @@ function AppContent(props: AppProps) {
                           onClose={() => setOverlay()}
                           onSelect={(branch) => {
                             if (props.canSwitchBranch === false) return
+                            const changed = branch !== data().currentBranch
                             setOverlay()
-                            if (branch === data().currentBranch) return
-                            props.onBranchChange?.(branch)
-                            overviewScroll?.scrollTo(0)
+                            if (props.onSelectBranch) props.onSelectBranch(branch)
+                            else if (changed) props.onBranchChange?.(branch)
+                            if (changed) overviewScroll?.scrollTo(0)
                           }}
                         />
                       </Show>

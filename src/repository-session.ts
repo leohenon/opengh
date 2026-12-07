@@ -266,14 +266,20 @@ export type RepositorySession = {
   ): void
   discardIssueDraft(number: number, parent?: IssueActionParent): void
   submitIssueAction(number: number, kind: IssueActionKind, parent?: IssueActionParent): Promise<IssueActionResult>
-  load(repository: string, scope?: RepositoryScope, expectedId?: number, branch?: string): Promise<void>
+  load(
+    repository: string,
+    scope?: RepositoryScope,
+    expectedId?: number,
+    branch?: string,
+    restoreBranch?: (signal: AbortSignal) => Promise<string | undefined>,
+  ): Promise<void>
   ensure?(scope: RepositoryScope): Promise<void>
   refresh(): Promise<void>
   openDocument(source: RepositoryDocument): string | undefined
   retryResource(resource: RepositoryResource): Promise<void>
   canSwitchBranch(): boolean
   code?: CodeExplorer
-  switchBranch(branch: string): Promise<void>
+  switchBranch(branch: string, onSelected?: () => void): Promise<void>
   loadMoreBranches(): Promise<void>
   loadMoreCommits(): Promise<void>
   loadMoreRuns(): Promise<void>
@@ -3646,7 +3652,7 @@ export function createRepositorySession(
       throw new Error("GitHub returned an invalid repository identity.")
     return canonical
   }
-  const load = async (repository: string, scope: RepositoryScope = "full", expectedId?: number, branch?: string) => {
+  const load: RepositorySession["load"] = async (repository, scope = "full", expectedId, branch, restoreBranch) => {
     retainRepository(state(), false)
     code?.reset()
     resetRepositoryReads()
@@ -3656,9 +3662,15 @@ export function createRepositorySession(
     ++branchGeneration
     const retained = invalidRepositories.has(repository.toLowerCase()) ? undefined : repositoryCache.get(repository.toLowerCase())
     const cached = expectedId === undefined || retained?.value.repo.id === expectedId ? retained : undefined
-    // Overview snapshots are indexed by canonical name and validate their stable ID on revalidation.
-    if (cached) {
-      // Reopen on the default branch: branch-specific commits/documents are only reusable there.
+    if (branch === undefined && restoreBranch) {
+      setState({ status: "loading", repository })
+      // A failed lookup falls back for this open; only a confirmed missing branch is forgotten.
+      branch = await restoreBranch(repositoryAbort.signal).catch(() => undefined)
+      if (request !== repositoryGeneration) return
+    }
+    // On fallback, read the current default rather than displaying the cached default.
+    if (cached && (!restoreBranch || branch !== undefined)) {
+      // Branch-specific commits and documents are reusable only on the same branch.
       const target = branch ?? cached.value.repo.defaultBranch
       const onTarget = cached.value.currentBranch === target
       let data = onTarget
@@ -3697,7 +3709,6 @@ export function createRepositorySession(
         if (repo.id !== data.repo.id || (expectedId !== undefined && repo.id !== expectedId)) return invalidateRepository(repository)
         if (canonical.toLowerCase() !== repository.toLowerCase()) return load(canonical, scope, repo.id, branch)
         repositoryIds.set(canonical.toLowerCase(), repo.id)
-        // Reopen on the fresh default branch before starting branch-guarded requests.
         // Keep stale values only on the same branch; unrequested sections remain deferred.
         const current = branch ?? repo.defaultBranch
         const branchResources =
@@ -3753,7 +3764,8 @@ export function createRepositorySession(
       const repo = await loaders.metadata(repository, repositoryReads())
       if (request !== repositoryGeneration) return
       const canonical = canonicalRepository(repo)
-      if (expectedId !== undefined && repo.id !== expectedId) return invalidateRepository(repository)
+      const knownId = expectedId ?? cached?.value.repo.id
+      if (knownId !== undefined && repo.id !== knownId) return invalidateRepository(repository)
       repositoryIds.set(canonical.toLowerCase(), repo.id)
       invalidRepositories.delete(canonical.toLowerCase())
       setState({
@@ -3991,9 +4003,10 @@ export function createRepositorySession(
     )
   }
 
-  const switchBranch = async (branch: string) => {
+  const switchBranch: RepositorySession["switchBranch"] = async (branch, onSelected) => {
     const current = state()
-    if (current.status !== "ready" || current.data.currentBranch === branch || !canSwitchBranch()) return
+    if (current.status !== "ready" || !canSwitchBranch()) return
+    if (current.data.currentBranch === branch) return onSelected?.()
 
     branchReadAbort.abort()
     branchReadAbort = new AbortController()
@@ -4050,6 +4063,7 @@ export function createRepositorySession(
         }
       })
       if (repositoryRequest === repositoryGeneration && request === branchGeneration) {
+        onSelected?.()
         await fetchCommitCount(repository, branch, repositoryRequest)
       }
     } catch (error) {

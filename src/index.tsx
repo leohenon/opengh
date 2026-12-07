@@ -9,7 +9,7 @@ import { githubWrites } from "./github/writes"
 import { stopClipboardProcesses } from "./clipboard"
 import { stopCommandProcesses } from "./command-actions"
 import { suspendToShell } from "./external-actions"
-import { saveRepositoryTabBarHidden, saveRepositoryTabs } from "./repository-tabs"
+import { saveRepositoryBranches, saveRepositoryTabBarHidden, saveRepositoryTabs } from "./repository-tabs"
 import { createResumeWriter, loadResume, saveResume } from "./resume"
 import { defaultConfig, loadConfig, saveConfig } from "./config"
 import { saveShortcutTipShown, shouldOfferShortcutTip } from "./shortcut-tip"
@@ -175,6 +175,7 @@ try {
           saveConfig: (config) => trackSave(saveConfig(config)),
           saveRepositoryTabs: (tabs) => trackSave(saveRepositoryTabs(tabs)),
           saveRepositoryTabBarHidden: (hidden) => trackSave(saveRepositoryTabBarHidden(hidden)),
+          saveRepositoryBranches: (branches) => trackSave(saveRepositoryBranches(branches)),
         }}
       />
     ),

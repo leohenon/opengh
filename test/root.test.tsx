@@ -19,7 +19,12 @@ import { appColors, resolveTheme } from "../src/theme"
 import type { CommitDetailState, DiffState, IssueDetailState, PullDetailState, RepositoryState } from "../src/repository-state"
 import { parseLaunchArguments } from "../src/launch-target"
 import { Root } from "../src/root"
-import { loadRepositoryTabBarHidden, saveRepositoryTabBarHidden } from "../src/repository-tabs"
+import {
+  loadRepositoryBranches,
+  loadRepositoryTabBarHidden,
+  saveRepositoryBranches,
+  saveRepositoryTabBarHidden,
+} from "../src/repository-tabs"
 import type { UpdateNotice } from "../src/update-check"
 import { createRepositorySession } from "../src/repository-session"
 import { createPullReviewSession } from "../src/pull-review-session"
@@ -32,6 +37,7 @@ import {
   issueDetailFixture,
   issuePullReferenceFixture,
   commitDetailFixture,
+  pullContextFixture,
 } from "./fixtures/github-data"
 
 const active: Array<{ renderer: { destroy(): void; isDestroyed: boolean } }> = []
@@ -1394,6 +1400,126 @@ test("always remembers a main tab per repository and restores it on direct open"
     expect(view.renderer.isDestroyed).toBe(true)
   } finally {
     if (!view.renderer.isDestroyed) view.renderer.destroy()
+  }
+})
+
+test("remembers picked branches across repository switches and restart, without saving branch links", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "opengh-branch-history-"))
+  const path = join(directory, "branches.json")
+  const shutdown: Promise<unknown>[] = []
+  const lookedUp: string[] = []
+  const emptyPage = async () => ({ items: [], hasMore: false })
+  let next: "present" | "offline" | "deleted" = "present"
+  const launch = async (url = "cli/cli") => {
+    const view = await testRender(
+      () => (
+        <Root
+          {...parseLaunchArguments([url])}
+          cwd="/work"
+          initialConfig={defaultConfig}
+          onShutdownWork={(work) => shutdown.push(work)}
+          services={{
+            checkForUpdate: async () => undefined,
+            createPullReviewSession: createTestReviewSession,
+            resolveRepository: async (argument) => argument,
+            resolveLocalRepository: async () => undefined,
+            loadRecentRepositories: async () => [],
+            rememberRepository: async () => {},
+            loadRepositoryTabPreferences: async () => ({
+              tabs: { "cli/cli": "commits", "owner/other": "commits" },
+              branches: await loadRepositoryBranches(path),
+            }),
+            saveRepositoryTabs: async () => {},
+            saveRepositoryBranches: (branches) => saveRepositoryBranches(branches, path),
+            loadBranchHead: async (_repository, branch) => {
+              lookedUp.push(branch)
+              if (branch === "next" && next === "offline") throw new Error("Network unavailable")
+              return branch === "next" && next === "deleted" ? undefined : "a".repeat(40)
+            },
+            createRepositorySession: () =>
+              createRepositorySession({
+                metadata: async (nameWithOwner) => ({
+                  ...githubDataFixture.repo,
+                  id: nameWithOwner.toLowerCase() === "cli/cli" ? 1 : 2,
+                  nameWithOwner,
+                  defaultBranch: nameWithOwner === "owner/other" ? "trunk" : next === "deleted" ? "new-main" : "main",
+                }),
+                workCounts: async () => ({ issues: 0, pulls: 0 }),
+                documents: async () => [],
+                document: async () => "",
+                branches: async () => ({ items: ["main", "next"], hasMore: false }),
+                commits: async () => githubDataFixture.commits.value!,
+                commitCount: async () => 4,
+                commit: async () => commitDetailFixture,
+                issue: async () => issueDetailFixture,
+                issueComments: emptyPage,
+                issueReferences: async () => [],
+                issues: emptyPage,
+                pulls: emptyPage,
+                pull: async () => {
+                  throw new Error("Unexpected PR load")
+                },
+                pullCommits: async () => [],
+                pullContext: async () => pullContextFixture,
+                runs: emptyPage,
+              }),
+          }}
+        />
+      ),
+      { width: 120, height: 32 },
+    )
+    active.push(view)
+    return view
+  }
+  const switchTo = async (view: Awaited<ReturnType<typeof testRender>>, repository: string, branch: string) => {
+    view.mockInput.pressKey("S")
+    await view.flush()
+    await view.mockInput.typeText(repository)
+    view.mockInput.pressEnter()
+    await waitForText(view, `${branch} ▾`)
+  }
+  const quit = async (view: Awaited<ReturnType<typeof testRender>>) => {
+    view.mockInput.pressKey("q")
+    for (let attempt = 0; attempt < 50 && !view.renderer.isDestroyed; attempt++) await Bun.sleep(10)
+    expect(view.renderer.isDestroyed).toBe(true)
+    await Promise.all(shutdown.splice(0))
+  }
+
+  try {
+    const first = await launch()
+    await waitForText(first, "main ▾")
+    await clickControl(first, "branch-dropdown")
+    await clickControl(first, "picker-row-1")
+    await waitForText(first, "next ▾")
+    await switchTo(first, "owner/other", "trunk")
+    await switchTo(first, "CLI/CLI", "next")
+    await quit(first)
+    expect(await loadRepositoryBranches(path)).toEqual({ "cli/cli": "next" })
+
+    const linked = await launch("https://github.com/cli/cli/commits/linked")
+    await waitForText(linked, "linked ▾")
+    expect(lookedUp).toEqual(["next", "linked"])
+    await quit(linked)
+    expect(await loadRepositoryBranches(path)).toEqual({ "cli/cli": "next" })
+
+    next = "offline"
+    const offline = await launch()
+    await waitForText(offline, "main ▾")
+    await quit(offline)
+    expect(await loadRepositoryBranches(path)).toEqual({ "cli/cli": "next" })
+
+    next = "present"
+    const reopened = await launch()
+    await waitForText(reopened, "next ▾")
+    next = "deleted"
+    await switchTo(reopened, "owner/other", "trunk")
+    await switchTo(reopened, "cli/cli", "new-main")
+    await quit(reopened)
+    expect(await loadRepositoryBranches(path)).toEqual({ "cli/cli": null })
+  } finally {
+    for (const view of active) if (!view.renderer.isDestroyed) view.renderer.destroy()
+    await Promise.all(shutdown)
+    await rm(directory, { recursive: true, force: true })
   }
 })
 

@@ -72,6 +72,7 @@ async function setup(overrides: Partial<RepositoryLoaders> = {}, launcher = fals
           // Defaults would restore the developer's saved tabs from disk and ask the real gh for the viewer.
           loadRepositoryTabPreferences: async () => ({}),
           saveRepositoryTabs: async () => {},
+          saveRepositoryBranches: async () => {},
           createPullReviewSession: createTestReviewSession,
           copyToHostClipboard: async (value) => {
             copied.push(value)

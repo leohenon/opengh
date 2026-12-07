@@ -86,6 +86,8 @@ test("Root PR conversation comments use the shared editor, retain drafts, confir
           resolveLocalRepository: async () => undefined,
           loadRecentRepositories: async () => [],
           rememberRepository: async () => {},
+          loadRepositoryTabPreferences: async () => ({}),
+          saveRepositoryTabs: async () => {},
           loadConfig: async () => ({
             ...defaultConfig,
             showStatusBarHints: true,

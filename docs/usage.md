@@ -33,7 +33,7 @@ In a PR diff, click a line's `[+]` to comment on it. To review, press `a` → **
 
 ## Commits and Actions
 
-Press `B` to choose a branch on Commits.
+Press `B` to choose a branch on Commits. opengh remembers your pick for each repository, even after you quit. A link to a specific branch takes you to that branch without replacing your pick. If your saved branch is gone, opengh opens the repository’s default branch. This never changes your local Git checkout.
 
 Actions lists workflow runs; open one to see its jobs and steps, which update while the run is in progress. CI links on pull requests open the same view. Job logs aren't shown yet.
 

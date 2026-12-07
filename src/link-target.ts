@@ -55,7 +55,7 @@ function branchName(segments: readonly string[]): string | undefined {
   return name === undefined ? undefined : validRef(name)
 }
 
-function validRef(name: string): string | undefined {
+export function validRef(name: string): string | undefined {
   if (
     !name ||
     /[\x00-\x20\x7f~^:?*[\\]/.test(name) ||
