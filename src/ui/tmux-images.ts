@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process"
 import { randomInt } from "node:crypto"
+import { fstatSync, statSync } from "node:fs"
 import { promisify } from "node:util"
 import { deflateSync } from "node:zlib"
 import { RGBA, TextRenderable, type CliRenderer, type NativeImage, type NativeSession } from "@opentui/core"
@@ -76,6 +77,12 @@ export function supportsTmuxImages(client: string, protocol = "auto") {
   )
 }
 
+// TMUX and TMUX_PANE are inherited by anything started from a pane, including a
+// terminal window that isn't in tmux. Only our own output device proves we are.
+export function isTerminalDevice(path: string, fd = 1) {
+  return statSync(path).rdev === fstatSync(fd).rdev
+}
+
 export function tmuxClientProbe(env = process.env): ClientProbe | undefined {
   const pane = env.TMUX_PANE
   if (!env.TMUX || !pane || !/^%\d+$/.test(pane) || /^(0|false)$/.test(env.OPENTUI_GRAPHICS ?? "")) return
@@ -91,7 +98,7 @@ export function tmuxClientProbe(env = process.env): ClientProbe | undefined {
         "-p",
         "-t",
         pane,
-        "#{allow-passthrough} #{window_id}",
+        "#{allow-passthrough} #{window_id} #{pane_tty}",
         ";",
         "list-clients",
         "-F",
@@ -100,7 +107,8 @@ export function tmuxClientProbe(env = process.env): ClientProbe | undefined {
       { signal, timeout: 800, maxBuffer: 65536 },
     )
     const [header, ...lines] = stdout.trimEnd().split("\n")
-    const [passthrough, win] = header!.split(" ")
+    const [passthrough, win, tty] = header!.split(" ")
+    if (!tty || !isTerminalDevice(tty)) return []
     const visible = lines.map((line) => line.split(" ")).filter(([, id]) => id === win)
     // Passthrough is broadcast, so don't send Kitty commands to a mixed set of clients.
     if (!visible.length) return null

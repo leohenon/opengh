@@ -3,7 +3,8 @@ import { inflateSync } from "node:zlib"
 import { randomBytes } from "node:crypto"
 import { NativeImage } from "@opentui/core"
 import { createTestRenderer } from "@opentui/core/testing"
-import { createTmuxPreview, registerTmuxImages, supportsTmuxImages } from "../src/ui/tmux-images"
+import { closeSync, openSync } from "node:fs"
+import { createTmuxPreview, isTerminalDevice, registerTmuxImages, supportsTmuxImages } from "../src/ui/tmux-images"
 
 test("only use pane-relative Kitty graphics with passthrough and truecolor", () => {
   expect(supportsTmuxImages("on xterm-ghostty 256,RGB,title")).toBe(true)
@@ -14,6 +15,17 @@ test("only use pane-relative Kitty graphics with passthrough and truecolor", () 
   expect(supportsTmuxImages("on xterm-ghostty RGB", "sixel")).toBe(false)
   expect(supportsTmuxImages("on xterm-256color RGB")).toBe(false)
   expect(supportsTmuxImages("on xterm-256color RGB", "kitty")).toBe(true)
+})
+
+test("a tmux pane is only trusted when its terminal device is our own output", () => {
+  // An inherited TMUX_PANE names some pane; it is ours only if that pane's tty is the device we write to.
+  const fd = openSync("/dev/null", "w")
+  try {
+    expect(isTerminalDevice("/dev/null", fd)).toBe(true)
+    expect(isTerminalDevice("/dev/zero", fd)).toBe(false)
+  } finally {
+    closeSync(fd)
+  }
 })
 
 test("tmux uploads bounded packets once, draws real placeholder cells, resizes and frees the matching image", async () => {
