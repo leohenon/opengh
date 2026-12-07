@@ -72,7 +72,6 @@ export async function suspendToShell(terminal: Terminal) {
     run(async () => {
       const continued = Promise.withResolvers<void>()
       process.once("SIGCONT", continued.resolve)
-      // Keep the loop alive and recover if an orphaned job has its SIGTSTP ignored.
       const fallback = setTimeout(continued.resolve, 1_000)
       try {
         process.kill(0, "SIGTSTP")

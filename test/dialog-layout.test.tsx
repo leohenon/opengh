@@ -155,7 +155,7 @@ test("repository load errors show the whole message", async () => {
     />
   ))
   expect(frame.join(" ")).toContain("not resolve to a User)")
-  expect(frame).toContain("Retry")
+  expect(frame).toContain("retry")
 })
 
 test("wrapped reactions do not leave a blank row between rows", async () => {

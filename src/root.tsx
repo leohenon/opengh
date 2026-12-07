@@ -23,8 +23,9 @@ import {
   runCommand,
   type LocalRepository,
 } from "./command-actions"
-import { loadRecentRepositories, rememberRepository, resolveRepository } from "./github/repository"
+import { forgetRepository, loadRecentRepositories, rememberRepository, resolveRepository } from "./github/repository"
 import { openGitHub } from "./github/browser"
+import { GitHubApiError } from "./github/errors"
 import { openUrl } from "./open-url"
 import { loadGitHubBranchHead, loadGitHubIssueKind, loadGitHubRefCommit, loadGitHubTagExists } from "./github/client"
 import { createInlineComments } from "./inline-comments"
@@ -81,6 +82,7 @@ export type RootServices = {
   loadTagExists(repository: string, tag: string): Promise<boolean>
   loadRecentRepositories(): Promise<string[]>
   rememberRepository(repository: string): Promise<void>
+  forgetRepository(repository: string): Promise<void>
   loadRepositoryTabPreferences(): Promise<{ tabs?: RepositoryTabs; tabBarHidden?: RepositoryTabBarHidden }>
   saveRepositoryTabs(tabs: RepositoryTabs): Promise<void>
   saveRepositoryTabBarHidden(hidden: RepositoryTabBarHidden): Promise<void>
@@ -113,6 +115,7 @@ const defaultServices: RootServices = {
   loadTagExists: loadGitHubTagExists,
   loadRecentRepositories,
   rememberRepository,
+  forgetRepository,
   async loadRepositoryTabPreferences() {
     const [tabs, tabBarHidden] = await Promise.all([
       loadRepositoryTabs().catch(() => undefined),
@@ -233,7 +236,7 @@ export function Root(props: {
       })
       .catch(() => {})
   const [pickerError, setPickerError] = createSignal("")
-  const [launchError, setLaunchError] = createSignal<LaunchRequest & { message: string; title?: string }>()
+  const [launchError, setLaunchError] = createSignal<LaunchRequest & { message: string; title?: string; httpStatus?: number }>()
   const [unsupportedLink, setUnsupportedLink] = createSignal<UnsupportedLaunch & { repository: string }>()
   const [config, setConfig] = createSignal(props.initialConfig ?? defaultConfig)
   const repositoryTabs = createSavedRepositoryPreference(services.saveRepositoryTabs)
@@ -261,6 +264,7 @@ export function Root(props: {
   const newIssueDrafts = services.createNewIssueDrafts()
   const newPullDrafts = services.createNewPullDrafts()
   const replyDrafts = services.createReplyDrafts()
+  let recentWrites = Promise.resolve()
   // Also runs when a signal destroys the renderer without quit().
   onCleanup(() => {
     props.onShutdownWork?.(
@@ -272,6 +276,7 @@ export function Root(props: {
         newIssueDrafts.flush(),
         newPullDrafts.flush(),
         replyDrafts.flush(),
+        recentWrites,
       ]),
     )
   })
@@ -406,18 +411,30 @@ export function Root(props: {
   }
 
   let recentRequest = 0
+  const failedRecents = new Set<string>()
+  const availableRecents = (repositories: string[]) => repositories.filter((repository) => !failedRecents.has(repository.toLowerCase()))
   const refreshRecent = async () => {
     const request = ++recentRequest
     try {
       const repositories = await services.loadRecentRepositories()
-      if (!renderer.isDestroyed && request === recentRequest) setRecent(repositories)
+      if (!renderer.isDestroyed && request === recentRequest) setRecent(availableRecents(repositories))
     } catch {
       // Recents are optional; keep the last usable list when persistence is unavailable.
     }
   }
+  const updateRecent = (write: () => Promise<void>) => {
+    recentWrites = recentWrites.then(write).catch(() => {})
+    void recentWrites.then(() => {
+      if (!disposed) return refreshRecent()
+    })
+  }
   const accessibleRepository = createMemo(() => {
     const current = session.state()
     return current.status === "ready" ? current.repository : undefined
+  })
+  const failedRepository = createMemo(() => {
+    const current = session.state()
+    return current.status === "error" ? current.repository : undefined
   })
   const loadingMessage = createMemo(() => {
     if (view() === "resolving") return "Loading repository…"
@@ -427,11 +444,16 @@ export function Root(props: {
   const startupLoading = createMemo<boolean>((startup) => startup && loadingMessage() !== undefined, true)
   createEffect(() => {
     const repository = accessibleRepository()
-    if (repository)
-      void services
-        .rememberRepository(repository)
-        .catch(() => {})
-        .then(refreshRecent)
+    if (!repository) return
+    failedRecents.delete(repository.toLowerCase())
+    updateRecent(() => services.rememberRepository(repository))
+  })
+  createEffect(() => {
+    const repository = failedRepository()
+    if (!repository) return
+    failedRecents.add(repository.toLowerCase())
+    setRecent(availableRecents)
+    updateRecent(() => services.forgetRepository(repository))
   })
   type RepositoryReturn = { repository: string; state: NavigationState; entry?: NavigationState }
   const [repositoryReturns, setRepositoryReturns] = createSignal<RepositoryReturn[]>([])
@@ -514,7 +536,12 @@ export function Root(props: {
       const target = request.detail?.kind === "number" ? `#${request.detail.number}` : ""
       const message = error instanceof Error ? error.message : "Could not resolve the link"
       const title = request.ref ? (request.ref.view === "commit" ? "Commit unavailable" : "Branch unavailable") : "Issue/PR unavailable"
-      setLaunchError({ ...request, title, message: `Could not open ${request.repository}${target}: ${message}` })
+      setLaunchError({
+        ...request,
+        title,
+        message: `Could not open ${request.repository}${target}: ${message}`,
+        httpStatus: error instanceof GitHubApiError ? error.status : undefined,
+      })
       setView("launch-error")
       return
     }
@@ -626,7 +653,7 @@ export function Root(props: {
                         title={current().title ?? "Issue/PR unavailable"}
                         repository={current().repository}
                         message={current().message}
-                        onRetry={() => void resolveLaunch(current())}
+                        onRetry={current().httpStatus === 404 ? undefined : () => void resolveLaunch(current())}
                         onSwitchRepository={showSwitcher}
                         showStatusBarHints={config().showStatusBarHints}
                         onQuit={quit}
@@ -669,7 +696,7 @@ export function Root(props: {
                     <RepositoryLoadError
                       repository={current().repository}
                       message={current().message}
-                      onRetry={() => void session.load(current().repository, loadScope)}
+                      onRetry={current().httpStatus === 404 ? undefined : () => void session.load(current().repository, loadScope)}
                       onSwitchRepository={showSwitcher}
                       showStatusBarHints={config().showStatusBarHints}
                       onQuit={quit}

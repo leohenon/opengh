@@ -38,13 +38,15 @@ describe("repository launcher", () => {
     expect(frame).toContain("Repository unavailable")
     expect(frame).toContain("cli/cli")
     expect(frame).toContain("API unavailable")
-    expect(frame).toContain("Retry")
+    expect(frame).toContain("retry")
+    expect(view.renderer.root.findDescendantById("repository-choose-another")).toBeUndefined()
     expect(frame).not.toContain("q quit")
     expect(view.renderer.root.findDescendantById("repository-quit")).toBeUndefined()
     expect(view.renderer.root.findDescendantById("repository-back")).toBeUndefined()
     expect(frame).not.toContain("╭")
 
     await view.mockMouse.click(1, 1)
+    view.mockInput.pressEnter()
     view.mockInput.pressKey("r")
     view.mockInput.pressKey("q")
     await view.flush()
@@ -55,15 +57,16 @@ describe("repository launcher", () => {
     expect(quits).toBe(1)
   })
 
-  test("load failure has no Back button and keyboard hints only in the opted-in status bar", async () => {
-    let backs = 0
+  test("load failure shows separate picker and retry actions on one line", async () => {
+    let switches = 0
+    let retries = 0
     const view = await testRender(
       () => (
         <RepositoryLoadError
           repository="cli/cli"
           message="Unavailable"
-          onRetry={() => {}}
-          onSwitchRepository={() => backs++}
+          onRetry={() => retries++}
+          onSwitchRepository={() => switches++}
           showStatusBarHints
         />
       ),
@@ -72,12 +75,21 @@ describe("repository launcher", () => {
     active.push(view)
     await view.flush()
     const lines = view.captureCharFrame().trimEnd().split("\n")
-    expect(lines.at(-1)).toContain("r retry · S switch repository · q quit")
-    expect(lines.slice(0, -1).join("\n")).not.toContain("s switch repository")
-    expect(view.renderer.root.findDescendantById("repository-switch")).toBeUndefined()
+    expect(lines.at(-1)).toContain("S switch repository · q quit")
+    const dialog = lines.slice(0, -1).join("\n")
+    expect(dialog).toContain("enter    retry")
+    expect(dialog).not.toContain("Choose another repository")
     expect(view.renderer.root.findDescendantById("repository-back")).toBeUndefined()
+    view.mockInput.pressEnter()
+    expect(switches).toBe(1)
+    expect(retries).toBe(0)
     view.mockInput.pressKey("S")
-    expect(backs).toBe(1)
+    expect(switches).toBe(2)
+    await clickControl(view, "repository-choose-another")
+    expect(switches).toBe(3)
+    await clickControl(view, "repository-retry")
+    expect(switches).toBe(3)
+    expect(retries).toBe(1)
   })
 
   test("startup picker has no action buttons or inline hints and Escape still quits", async () => {

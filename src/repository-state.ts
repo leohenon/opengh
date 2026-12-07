@@ -123,4 +123,4 @@ export type RepositoryResource =
 export type RepositoryState =
   | { status: "loading"; repository: string }
   | { status: "ready"; repository: string; data: RepositoryData; operations: RepositoryOperations }
-  | { status: "error"; repository: string; message: string }
+  | { status: "error"; repository: string; message: string; httpStatus?: number }

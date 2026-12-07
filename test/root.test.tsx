@@ -397,6 +397,8 @@ describe("application root", () => {
     const loads: string[] = []
     const lookups: string[] = []
     const saved: Record<string, string> = {}
+    const allowForget = deferred<void>()
+    let recent = ["CLI/CLI", "owner/other"]
     let attempts = 0
     const session = {
       ...readySession(),
@@ -444,8 +446,14 @@ describe("application root", () => {
               return "pull"
             },
             resolveLocalRepository: async () => undefined,
-            loadRecentRepositories: async () => [],
-            rememberRepository: async () => {},
+            loadRecentRepositories: async () => recent,
+            rememberRepository: async (repository) => {
+              recent = [repository, ...recent.filter((item) => item.toLowerCase() !== repository.toLowerCase())]
+            },
+            forgetRepository: async (repository) => {
+              await allowForget.promise
+              recent = recent.filter((item) => item.toLowerCase() !== repository.toLowerCase())
+            },
             loadRepositoryTabPreferences: async () => ({ tabs: { "cli/cli": "actions" } }),
             saveRepositoryTabs: async (tabs) => {
               Object.assign(saved, tabs)
@@ -464,14 +472,21 @@ describe("application root", () => {
     }
     await settle()
     expect(view.captureCharFrame()).toContain("Metadata unavailable")
-    view.mockInput.pressKey("S")
+    expect(view.captureCharFrame()).toContain("enter    retry")
+    view.mockInput.pressEnter()
+    await waitForText(view, "Switch repository")
     await settle()
+    expect(view.captureCharFrame()).toContain("owner /")
+    expect(view.captureCharFrame()).not.toContain("CLI /")
+    allowForget.resolve()
     view.mockInput.pressEscape()
     await Bun.sleep(30)
     await settle()
+    expect(recent).toEqual(["owner/other"])
     expect(view.captureCharFrame()).toContain("Metadata unavailable")
     view.mockInput.pressKey("r")
     await settle()
+    expect(recent).toEqual(["cli/cli", "owner/other"])
     expect(view.captureCharFrame()).toContain("Direct PR unavailable")
     expect(lookups).toEqual(["cli/cli#9999"])
     expect(loads).toEqual(["cli/cli#9999"])
@@ -495,8 +510,8 @@ describe("application root", () => {
     expect(saved["cli/cli"]).toBe("pulls")
   })
 
-  test.each(["retry", "select"])("keeps failed number launches retryable and clears them on explicit selection (%s)", async (action) => {
-    let loads = 0
+  test.each(["retry", "select"])("retries transient launch failures but sends 404s to the picker (%s)", async (action) => {
+    const loaded: string[] = []
     let lookups = 0
     const pulls: number[] = []
     const view = await testRender(
@@ -509,7 +524,10 @@ describe("application root", () => {
             createPullReviewSession: createTestReviewSession,
             resolveRepository: async () => "cli/cli",
             loadIssueKind: async () => {
-              if (++lookups === 1) throw new GitHubApiError("repos/cli/cli/issues/9999", "Not Found (HTTP 404)")
+              if (++lookups === 1) {
+                const path = "repos/cli/cli/issues/9999"
+                throw action === "retry" ? new GitHubApiError(path, "Service Unavailable", 503) : new GitHubApiError(path, "Not Found", 404)
+              }
               return "pull"
             },
             resolveLocalRepository: async () => undefined,
@@ -520,8 +538,8 @@ describe("application root", () => {
             loadConfig: async () => ({ ...defaultConfig, showStatusBarHints: true, keybindings: { "view.refresh": ["f6"] } }),
             createRepositorySession: () => ({
               ...readySession(),
-              load: async () => {
-                loads++
+              load: async (repository) => {
+                loaded.push(repository)
               },
               loadPull: async (number) => {
                 pulls.push(number)
@@ -539,9 +557,13 @@ describe("application root", () => {
     }
     await settle()
     expect(view.captureCharFrame()).toContain("Could not open cli/cli#9999")
-    expect(view.captureCharFrame()).toContain("Not Found (HTTP 404)")
-    expect(view.captureCharFrame()).toContain("f6 retry")
-    expect(loads).toBe(0)
+    expect(view.captureCharFrame()).toContain(action === "retry" ? "Service Unavailable" : "Not Found")
+    const dialog = view
+      .captureCharFrame()
+      .split("\n")
+      .map((line) => line.trim())
+    expect(dialog).toContain(action === "retry" ? "enter    retry" : "enter")
+    expect(loaded).toEqual([])
 
     view.mockInput.pressKey("S")
     await settle()
@@ -555,17 +577,22 @@ describe("application root", () => {
       expect(view.captureCharFrame()).toContain("Pull request #9999")
       expect(lookups).toBe(2)
       expect(pulls).toEqual([9999])
+      expect(loaded).toEqual(["cli/cli"])
     } else {
-      view.mockInput.pressKey("S")
+      expect(view.renderer.root.findDescendantById("repository-retry")).toBeUndefined()
+      view.mockInput.pressKey("F6")
       await settle()
-      await view.mockInput.typeText("cli/cli")
+      expect(lookups).toBe(1)
+      view.mockInput.pressEnter()
+      await waitForText(view, "Switch repository")
+      await view.mockInput.typeText("owner/other")
       view.mockInput.pressEnter()
       await settle()
-      expect(view.captureCharFrame()).toContain("About")
+      expect(view.captureCharFrame()).not.toContain("Could not open cli/cli#9999")
       expect(lookups).toBe(1)
       expect(pulls).toEqual([])
+      expect(loaded).toEqual(["owner/other"])
     }
-    expect(loads).toBe(1)
   })
 
   describe("GitHub links", () => {

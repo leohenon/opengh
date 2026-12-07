@@ -19,6 +19,7 @@ import type {
 } from "../src/models"
 import type { RepositoryLoaders } from "../src/repository-session"
 import type { AssigneeChanges } from "../src/github/client"
+import { GitHubApiError } from "../src/github/errors"
 import { createRepositorySession } from "../src/repository-session"
 import {
   commitDetailFixture,
@@ -88,6 +89,18 @@ function ready(session: ReturnType<typeof createRepositorySession>) {
 }
 
 describe("repository session", () => {
+  test("preserves the HTTP status of a repository load failure", async () => {
+    const session = createRepositorySession(
+      loaders({
+        metadata: async () => {
+          throw new GitHubApiError("repos/owner/missing", "Not Found", 404)
+        },
+      }),
+    )
+    await session.load("owner/missing")
+    expect(session.state()).toMatchObject({ status: "error", message: "Not Found", httpStatus: 404 })
+  })
+
   test("loads a requested branch directly, both fresh and from the cache", async () => {
     const requested: string[] = []
     const record = (branch: string) => {

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { chmod, lstat, mkdir, readdir, rm, stat, symlink } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { homedir, tmpdir } from "node:os"
-import { loadRecentRepositories, rememberRepository, resolveRepository } from "../src/github/repository"
+import { forgetRepository, loadRecentRepositories, rememberRepository, resolveRepository } from "../src/github/repository"
 import { normalizeRepository } from "../src/repository-name"
 
 describe("repository resolution", () => {
@@ -92,6 +92,8 @@ describe("repository resolution", () => {
     expect((await stat(path)).mode & 0o777).toBe(0o600)
     await rememberRepository("cli/cli", path)
     expect(await loadRecentRepositories(path)).toEqual(["cli/cli", "anomalyco/opentui"])
+    await forgetRepository("CLI/CLI", path)
+    expect(await loadRecentRepositories(path)).toEqual(["anomalyco/opentui"])
 
     const repositories = Array.from({ length: 110 }, (_, index) => `owner/repo-${index}`)
     await Bun.write(path, JSON.stringify([repositories[0], "OWNER/REPO-0", ...repositories.slice(1)]))
@@ -111,6 +113,7 @@ describe("repository resolution", () => {
       await symlink("keep.json", path)
       expect(await loadRecentRepositories(path)).toEqual([])
       await expect(rememberRepository("owner/new", path)).rejects.toBeInstanceOf(Error)
+      await expect(forgetRepository("owner/keep", path)).rejects.toBeInstanceOf(Error)
       expect(await Bun.file(target).text()).toBe('["owner/keep"]')
       expect((await lstat(path)).isSymbolicLink()).toBe(true)
       expect((await readdir(directory)).sort()).toEqual(["keep.json", "recent.json"])

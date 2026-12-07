@@ -3767,7 +3767,12 @@ export function createRepositorySession(
       if (request === repositoryGeneration) retainRepository(state(), true, writeRevision)
     } catch (error) {
       if (request === repositoryGeneration) {
-        setState({ status: "error", repository, message: messageFrom(error) })
+        setState({
+          status: "error",
+          repository,
+          message: messageFrom(error),
+          httpStatus: error instanceof GitHubApiError ? error.status : undefined,
+        })
       }
     }
   }

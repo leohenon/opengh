@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path"
 import { homedir } from "node:os"
 import { stat } from "node:fs/promises"
 import { isRepositoryPath } from "../repository-path"
+import { withFileLock } from "../file-lock"
 
 const MAX_RECENT = 100
 
@@ -80,12 +81,25 @@ export async function loadRecentRepositories(path = recentRepositoriesPath()): P
   }
 }
 
-export async function rememberRepository(repository: string, path = recentRepositoriesPath()) {
+async function updateRecentRepositories(repository: string, path: string, remember: boolean) {
   const normalized = normalizeRepository(repository)
   if (!normalized) return
+  const key = normalized.toLowerCase()
   await ensureTrustedDirectory(dirname(path))
-  await regularOwnedFile(path)
-  const recent = await loadRecentRepositories(path)
-  const next = [normalized, ...recent.filter((item) => item.toLowerCase() !== normalized.toLowerCase())].slice(0, MAX_RECENT)
-  await atomicPrivateWrite(path, JSON.stringify(next, null, 2) + "\n")
+  await withFileLock(path, async () => {
+    if (!(await regularOwnedFile(path)) && !remember) return
+    const recent = await loadRecentRepositories(path)
+    const rest = recent.filter((item) => item.toLowerCase() !== key)
+    if (!remember && rest.length === recent.length) return
+    const next = remember ? [normalized, ...rest].slice(0, MAX_RECENT) : rest
+    await atomicPrivateWrite(path, JSON.stringify(next, null, 2) + "\n")
+  })
+}
+
+export function rememberRepository(repository: string, path = recentRepositoriesPath()) {
+  return updateRecentRepositories(repository, path, true)
+}
+
+export function forgetRepository(repository: string, path = recentRepositoriesPath()) {
+  return updateRecentRepositories(repository, path, false)
 }

@@ -13,7 +13,6 @@ import { saveRepositoryTabBarHidden, saveRepositoryTabs } from "./repository-tab
 import { createResumeWriter, loadResume, saveResume } from "./resume"
 import { defaultConfig, loadConfig, saveConfig } from "./config"
 import { saveShortcutTipShown, shouldOfferShortcutTip } from "./shortcut-tip"
-import { rememberRepository } from "./github/repository"
 import { launchUsage, parseLaunchArguments, updateUsage, type LaunchOptions } from "./launch-target"
 import { version } from "../package.json"
 
@@ -176,7 +175,6 @@ try {
           saveConfig: (config) => trackSave(saveConfig(config)),
           saveRepositoryTabs: (tabs) => trackSave(saveRepositoryTabs(tabs)),
           saveRepositoryTabBarHidden: (hidden) => trackSave(saveRepositoryTabBarHidden(hidden)),
-          rememberRepository: (repository) => trackSave(rememberRepository(repository)),
         }}
       />
     ),

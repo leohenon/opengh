@@ -42,7 +42,7 @@ export function RepositoryLoadError(props: {
   title?: string
   repository: string
   message: string
-  onRetry: () => void
+  onRetry?: () => void
   onSwitchRepository?: () => void
   onQuit?: () => void
   showStatusBarHints?: boolean
@@ -52,13 +52,11 @@ export function RepositoryLoadError(props: {
   const { colors } = useTheme()
   const quit = () => (props.onQuit ? props.onQuit() : renderer.destroy())
 
-  const keys = useKeybindings()
-  useKeyActions({
-    "view.refresh": () => props.onRetry(),
-    "global.switchRepository": () => {
-      if (!props.onSwitchRepository) return false
-      props.onSwitchRepository()
-    },
+  const chooseRepository = () => (props.onSwitchRepository ? props.onSwitchRepository() : false)
+  const keys = useKeyActions({
+    "navigation.activate": chooseRepository,
+    "view.refresh": () => (props.onRetry ? props.onRetry() : false),
+    "global.switchRepository": chooseRepository,
     "global.quit": quit,
   })
 
@@ -82,21 +80,29 @@ export function RepositoryLoadError(props: {
           <text flexGrow={1} minHeight={0} fg={colors.red} wrapMode="word">
             {props.message}
           </text>
-          <box height={1} flexShrink={0} flexDirection="row">
-            <Action id="repository-retry" onActivate={props.onRetry}>
-              Retry
-            </Action>
+          <box flexShrink={0} flexDirection="row" columnGap={4}>
+            <Show when={props.onSwitchRepository}>
+              <Action id="repository-choose-another" onActivate={chooseRepository}>
+                {keys.key("navigation.activate") || "picker"}
+              </Action>
+            </Show>
+            <Show when={props.onRetry}>
+              {(retry) => (
+                <Action id="repository-retry" onActivate={retry()}>
+                  retry
+                </Action>
+              )}
+            </Show>
           </box>
         </box>
       </Popup>
       <Show when={props.showStatusBarHints}>
         <box position="absolute" bottom={0} width="100%" zIndex={101}>
           <StatusBar
-            hint={keys.hints(
-              ["view.refresh", "retry"],
-              ...(props.onSwitchRepository ? [["global.switchRepository", "switch repository"] as const] : []),
-              ["global.quit", "quit"],
-            )}
+            hint={keys.hints(...(props.onSwitchRepository ? [["global.switchRepository", "switch repository"] as const] : []), [
+              "global.quit",
+              "quit",
+            ])}
           />
         </box>
       </Show>
