@@ -636,3 +636,30 @@ test.each(["centered", "wide"] as const)("%s Markdown files match the overview c
     view.renderer.destroy()
   }
 })
+
+test("disabling Markdown in Files shows numbered source but keeps the overview rendered", async () => {
+  const { client } = fixture({ [`/git/trees/${root}`]: tree(root, [item("README.md", readme)]) })
+  const explorer = createCodeExplorer(client)
+  const data = structuredClone(githubDataFixture)
+  data.documents.value![0]!.resource = { status: "ready", value: markdown }
+  const view = await testRender(
+    () => (
+      <App data={data} operations={repositoryOperationsFixture} code={explorer} config={{ ...defaultConfig, renderCodeMarkdown: false }} />
+    ),
+    { width: 140, height: 24 },
+  )
+  try {
+    await view.flush()
+    await Promise.all(codeBlocks(view.renderer.root).map((block) => block.highlightingDone))
+    await view.flush()
+    expect(view.captureCharFrame()).toContain("Explorer docs")
+    expect(view.captureCharFrame()).not.toContain("# Explorer docs")
+    view.mockInput.pressTab()
+    view.mockInput.pressEnter()
+    await view.flush()
+    expect(view.captureCharFrame()).toMatch(/1\s+# Explorer docs/)
+    expect(view.renderer.root.findDescendantById("file-reading-column")).toBeUndefined()
+  } finally {
+    view.renderer.destroy()
+  }
+})

@@ -3349,6 +3349,7 @@ function AppContent(props: AppProps) {
                             {(state) => (
                               <RetainedPane visible={page() === "code"}>
                                 <CodeScreen
+                                  renderMarkdown={config().renderCodeMarkdown}
                                   pageWidth={config().pageWidth}
                                   overview={<RepositoryOverview embedded />}
                                   state={state()}

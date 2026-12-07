@@ -17,6 +17,7 @@ type Setting =
   | "color-mode"
   | "reduced-motion"
   | "markdown-style"
+  | "render-code-markdown"
   | "render-images"
   | "scrollbars"
   | "page-width"
@@ -36,7 +37,16 @@ type Section = (typeof sectionOrder)[number]
 const sectionSettings: Record<Section, readonly Setting[]> = {
   Appearance: ["theme", "color-mode", "markdown-style", "render-images"],
   Layout: ["compact-header", "tab-counts", "page-width", "details-placement"],
-  Usability: ["icon-style", "status-bar-hints", "scrollbars", "reduced-motion", "tab-shortcuts", "copy-on-select", "show-toasts"],
+  Usability: [
+    "render-code-markdown",
+    "icon-style",
+    "status-bar-hints",
+    "scrollbars",
+    "reduced-motion",
+    "tab-shortcuts",
+    "copy-on-select",
+    "show-toasts",
+  ],
   Diffs: ["diff-layout", "diff-wrap", "diff-fullscreen"],
 }
 const settingOrder = sectionOrder.flatMap((section) => sectionSettings[section])
@@ -44,6 +54,7 @@ const settingDefinitions: Record<Setting, { title: string; value: (config: Confi
   theme: { title: "Theme", value: (config) => config.theme },
   "color-mode": { title: "Color mode", value: (config) => config.colorMode },
   "markdown-style": { title: "Markdown style", value: (config) => config.markdownStyle },
+  "render-code-markdown": { title: "Markdown in Files", value: (config) => (config.renderCodeMarkdown ? "on" : "off") },
   "render-images": { title: "Render images", value: (config) => (config.renderImages ? "on" : "off") },
   "compact-header": { title: "Compact header", value: (config) => (config.compactHeader ? "on" : "off") },
   "tab-shortcuts": { title: "Tab shortcuts", value: (config) => (config.showTabShortcuts ? "on" : "off") },
@@ -165,6 +176,7 @@ export function Settings(props: {
 
   const toggleBoolean = async (
     key:
+      | "renderCodeMarkdown"
       | "renderImages"
       | "reducedMotion"
       | "copyOnSelect"
@@ -307,6 +319,9 @@ export function Settings(props: {
         break
       case "show-toasts":
         void toggleBoolean("showToasts")
+        break
+      case "render-code-markdown":
+        void toggleBoolean("renderCodeMarkdown")
         break
       case "render-images":
         void toggleBoolean("renderImages")
@@ -483,6 +498,11 @@ export function Settings(props: {
       return {
         title: "Show toasts",
         description: "Show brief notifications. Errors still appear when toasts are off.",
+      }
+    if (selected() === "render-code-markdown")
+      return {
+        title: "Markdown in Files",
+        description: "Turn off to read Markdown files as source in the code tab",
       }
     if (selected() === "render-images")
       return {

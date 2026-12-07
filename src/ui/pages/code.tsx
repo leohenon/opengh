@@ -105,6 +105,7 @@ function SourcePreview(props: {
 }
 
 export function CodeScreen(props: {
+  renderMarkdown: boolean
   pageWidth: PageWidth
   overview: JSX.Element
   state: CodeExplorerState
@@ -218,7 +219,7 @@ export function CodeScreen(props: {
     { when: () => props.interactive && editingFilter(), modal: true, priority: 50 },
   )
   const path = () => file()?.entry.path ?? ""
-  const renderMarkdown = () => /\.(md|markdown|mdown|mkd)$/i.test(path())
+  const renderMarkdown = () => props.renderMarkdown && /\.(md|markdown|mdown|mkd)$/i.test(path())
   const label = (entry: TreeEntry) => {
     const subtree = expanded().get(entry.path)
     const prefix = entry.kind === "directory" ? (subtree ? "▾ " : "▸ ") : iconPrefix(icons().file)

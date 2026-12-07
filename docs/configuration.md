@@ -33,29 +33,30 @@ Omitted options use defaults. An absolute `XDG_CONFIG_HOME` changes the path to
 
 ## Options
 
-| Key                  | Default                                       | Values / notes                                                                 |
-| -------------------- | --------------------------------------------- | ------------------------------------------------------------------------------ |
-| `theme`              | `"opengh"`                                    | Bundled themes; browse in settings. Or a [custom theme](#custom-themes).       |
-| `colorMode`          | `"system"`                                    | `system`, `dark`, `light`. Detection falls back to dark.                       |
-| `markdownStyle`      | `"rich"`                                      | `rich`, `minimal`.                                                             |
-| `renderImages`       | `true`                                        | Show images in Markdown. Turn off to keep captions without fetching images.    |
-| `compactHeader`      | `false`                                       | Single-row header.                                                             |
-| `showTabShortcuts`   | `true`                                        | Show tab shortcut labels.                                                      |
-| `showTabCounts`      | `true`                                        | Open issue/PR counts.                                                          |
-| `pageWidth`          | `"centered"`                                  | `centered`, `wide`.                                                            |
-| `detailsPlacement`   | `"auto"`                                      | `auto`: sidebar on wide terminals, inline otherwise. `inline`: always inline.  |
-| `diffLayout`         | `"auto"`                                      | `auto`: split on wide terminals, unified below 80 columns. `split`, `unified`. |
-| `diffWrap`           | `false`                                       | Wrap long diff lines instead of panning.                                       |
-| `diffFullscreen`     | `true`                                        | Hide app tabs during diff review.                                              |
-| `iconStyle`          | `"unicode"`                                   | `nerd` requires a Nerd Font; `unicode` does not; `none` hides icons.           |
-| `showStatusBarHints` | `false`                                       | Shortcut hints.                                                                |
-| `showScrollbars`     | `false`                                       | Scrollbars for overflowing content.                                            |
-| `reducedMotion`      | `false`                                       | Static loading indicators.                                                     |
-| `showToasts`         | `true`                                        | Show toast popups. Errors stay visible when off.                               |
-| `copyOnSelect`       | `true`                                        | Copy selected text on mouse release. Turn off to leave the text selected.      |
-| `checkForUpdates`    | `true`                                        | Check daily for a new stable release (skipped when run from source).           |
-| `diffViewerCommand`  | `hunk patch {patch}` when `hunk` is on `PATH` | External diff viewer.                                                          |
-| `keybindings`        | No overrides                                  | [Customize shortcuts](keybindings.md#change-a-shortcut).                       |
+| Key                  | Default                                       | Values / notes                                                                             |
+| -------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `theme`              | `"opengh"`                                    | Bundled themes; browse in settings. Or a [custom theme](#custom-themes).                   |
+| `colorMode`          | `"system"`                                    | `system`, `dark`, `light`. Detection falls back to dark.                                   |
+| `markdownStyle`      | `"rich"`                                      | `rich`, `minimal`.                                                                         |
+| `renderCodeMarkdown` | `true`                                        | Render Markdown files opened from Files. Turn off for source; the overview stays rendered. |
+| `renderImages`       | `true`                                        | Show images in Markdown. Turn off to keep captions without fetching images.                |
+| `compactHeader`      | `false`                                       | Single-row header.                                                                         |
+| `showTabShortcuts`   | `true`                                        | Show tab shortcut labels.                                                                  |
+| `showTabCounts`      | `true`                                        | Open issue/PR counts.                                                                      |
+| `pageWidth`          | `"centered"`                                  | `centered`, `wide`.                                                                        |
+| `detailsPlacement`   | `"auto"`                                      | `auto`: sidebar on wide terminals, inline otherwise. `inline`: always inline.              |
+| `diffLayout`         | `"auto"`                                      | `auto`: split on wide terminals, unified below 80 columns. `split`, `unified`.             |
+| `diffWrap`           | `false`                                       | Wrap long diff lines instead of panning.                                                   |
+| `diffFullscreen`     | `true`                                        | Hide app tabs during diff review.                                                          |
+| `iconStyle`          | `"unicode"`                                   | `nerd` requires a Nerd Font; `unicode` does not; `none` hides icons.                       |
+| `showStatusBarHints` | `false`                                       | Shortcut hints.                                                                            |
+| `showScrollbars`     | `false`                                       | Scrollbars for overflowing content.                                                        |
+| `reducedMotion`      | `false`                                       | Static loading indicators.                                                                 |
+| `showToasts`         | `true`                                        | Show toast popups. Errors stay visible when off.                                           |
+| `copyOnSelect`       | `true`                                        | Copy selected text on mouse release. Turn off to leave the text selected.                  |
+| `checkForUpdates`    | `true`                                        | Check daily for a new stable release (skipped when run from source).                       |
+| `diffViewerCommand`  | `hunk patch {patch}` when `hunk` is on `PATH` | External diff viewer.                                                                      |
+| `keybindings`        | No overrides                                  | [Customize shortcuts](keybindings.md#change-a-shortcut).                                   |
 
 ## Custom themes
 
