@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import { CodeRenderable, type ScrollBoxRenderable, type Renderable } from "@opentui/core"
 import { testRender } from "@opentui/solid"
 import { createSignal } from "solid-js"
@@ -8,6 +8,7 @@ import { CODE_PREVIEW_BYTES, createGitHubCode } from "../src/github/code"
 import { GitHubApiError, type GitHubTransport } from "../src/github/transport"
 import { MarkdownImagePanel } from "../src/ui/components/markdown-image-panel"
 
+import { registerTmuxImages } from "../src/ui/tmux-images"
 import { App } from "../src/ui/app"
 import { githubDataFixture, repositoryOperationsFixture } from "./fixtures/github-data"
 
@@ -60,7 +61,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
       throw new Error("Unexpected text request")
     },
   }
-  return { client: createGitHubCode(transport), requests }
+  return { client: createGitHubCode(transport), requests, responses }
 }
 
 test("opens only requested trees and files, reuses immutable objects, and restores selection on Back", async () => {
@@ -239,6 +240,9 @@ for (const width of [71, 72, 120]) {
       await press("w") // Keep physical line heights stable while the sidebar resizes the preview.
       await press("G")
       expect(view.captureCharFrame()).toContain("// source row 59")
+      await press("r")
+      expect(view.captureCharFrame()).toContain("// source row 59")
+      expect(explorer.state().file?.entry.path).toBe("main.ts")
       await press("escape")
       await press("tab")
       expect(view.captureCharFrame()).toContain("// source row 59")
@@ -690,3 +694,199 @@ test.each([false, true])(
     expect(reads).toBe(cancelFirst ? 2 : 1)
   },
 )
+
+test("source previews recognize shell dotfiles and only style gitignore comments and exception markers", async () => {
+  const patterns = "# generated files\n*.log\n!keep.log\n\\#literal\n\\!literal\n #pattern\n"
+  const { client } = fixture({
+    [`/git/trees/${root}`]: tree(root, [item(".bashrc", source), item(".gitignore", readme), item("unknown", other)]),
+    [`/git/blobs/${readme}`]: blob(readme, patterns),
+    [`/git/blobs/${other}`]: blob(other, patterns),
+  })
+  const explorer = createCodeExplorer(client)
+  const view = await testRender(() => <App data={githubDataFixture} operations={repositoryOperationsFixture} code={explorer} />, {
+    width: 120,
+    height: 24,
+  })
+  const open = async (name: string) => {
+    await explorer.open(explorer.state().directory.value!.entries.find((entry) => entry.name === name)!)
+    await view.flush()
+    return view.renderer.root.findDescendantById("code-preview")!
+  }
+  try {
+    await view.flush()
+    expect(codeBlocks(await open(".bashrc"))[0]?.filetype).toBe("bash")
+    await open(".gitignore")
+    const spans = view.captureSpans().lines.flatMap((row) => row.spans)
+    const color = (text: string) => {
+      const span = spans.find((span) => span.text.includes(text))
+      expect(span).toBeDefined()
+      return span!.fg
+    }
+    expect(color("# generated files")).not.toEqual(color("*.log"))
+    expect(spans.find((span) => span.text.trim() === "!")?.fg).toBeDefined()
+    for (const text of ["keep.log", "\\#literal", "\\!literal", " #pattern"]) expect(color(text)).toEqual(color("*.log"))
+    expect(codeBlocks(await open("unknown"))[0]?.filetype).toBeUndefined()
+  } finally {
+    view.renderer.destroy()
+  }
+})
+
+test("switching between the overview and its pinned README keeps a single image upload", async () => {
+  const path = "README.md"
+  const body = "![screenshot](screen.png)"
+  const { client } = fixture({ [`/git/trees/${root}`]: tree(root, [item(path, readme)]), [`/git/blobs/${readme}`]: blob(readme, body) })
+  const explorer = createCodeExplorer(client)
+  const data = structuredClone(githubDataFixture)
+  const doc = { ...data.documents.value![0]!, path, ref: commit, blobSha: readme, resource: { status: "ready" as const, value: body } }
+  const [ref, setRef] = createSignal(commit)
+  const png = await Bun.file(new URL("../docs/assets/screenshot-dark.png", import.meta.url)).bytes()
+  const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
+    async () => new Response(png, { headers: { "content-type": "image/png" } }),
+  )
+  const view = await testRender(
+    () => (
+      <App
+        data={{ ...data, documents: { status: "ready", value: [{ ...doc, ref: ref() }] } }}
+        operations={repositoryOperationsFixture}
+        code={explorer}
+      />
+    ),
+    { width: 120, height: 40 },
+  )
+  let uploads = 0
+  const settle = async () => {
+    for (let i = 0; i < 2; i++) {
+      await view.renderOnce()
+      await Promise.all(codeBlocks(view.renderer.root).map((block) => block.highlightingDone))
+      await view.flush()
+    }
+  }
+  try {
+    registerTmuxImages(view.renderer, {
+      disposed: false,
+      write(bytes) {
+        if (Buffer.from(bytes).includes("a=t,")) uploads++
+        return true
+      },
+    })
+    await settle()
+    expect(uploads).toBe(1)
+    expect(String(fetchImage.mock.calls[0]?.[0])).toContain(`/${commit}/screen.png`)
+    view.mockInput.pressTab()
+    view.mockInput.pressEnter()
+    await settle()
+    expect(view.captureCharFrame()).toContain("/README.md")
+    expect(view.renderer.root.findDescendantById("overview-inline-about")).toBeUndefined()
+    explorer.root()
+    await settle()
+    expect(view.renderer.root.findDescendantById("overview-inline-about")).toBeDefined()
+    expect(fetchImage).toHaveBeenCalledTimes(1)
+    expect(uploads).toBe(1)
+    setRef(other)
+    await settle()
+    expect(String(fetchImage.mock.calls.at(-1)?.[0])).toContain(`/${other}/screen.png`)
+    expect(uploads).toBe(2)
+    await explorer.open(explorer.state().directory.value!.entries[0]!)
+    await settle()
+    expect(view.renderer.root.findDescendantById("file-reading-column")).toBeDefined()
+  } finally {
+    view.renderer.destroy()
+    fetchImage.mockRestore()
+  }
+})
+
+test("the file header returns to its tree row and clone works from either pane", async () => {
+  const { client } = fixture()
+  const explorer = createCodeExplorer(client)
+  const view = await testRender(
+    () => (
+      <App
+        data={githubDataFixture}
+        operations={repositoryOperationsFixture}
+        code={explorer}
+        cwd="/tmp"
+        onRunCommand={async () => {
+          throw new Error("clone was not confirmed")
+        }}
+      />
+    ),
+    { width: 71, height: 24 },
+  )
+  try {
+    await view.flush()
+    view.mockInput.pressTab()
+    view.mockInput.pressKey("j")
+    view.mockInput.pressEnter()
+    await view.flush()
+    const rows = view.captureCharFrame().split("\n")
+    const y = rows.findIndex((row) => row.includes("/main.ts"))
+    expect(rows[y]).not.toContain("main ▾")
+    expect(rows[y + 1]).toContain("────")
+    view.mockInput.pressKey("x")
+    await view.flush()
+    expect(view.captureCharFrame()).toContain(`Clone ${repo.nameWithOwner}?`)
+    view.mockInput.pressEscape()
+    await Bun.sleep(30)
+    await view.flush()
+    await view.mockMouse.click(rows[y]!.indexOf("main.ts") + 2, y)
+    await view.flush()
+    expect(view.captureCharFrame()).toContain("docs/")
+    expect(explorer.state().selected).toBe("main.ts")
+    view.mockInput.pressKey("x")
+    await view.flush()
+    expect(view.captureCharFrame()).toContain(`Clone ${repo.nameWithOwner}?`)
+  } finally {
+    view.renderer.destroy()
+  }
+})
+
+test("refresh preserves the preview and tree, updates changed blobs, and drops deleted paths", async () => {
+  const { client, requests, responses } = fixture()
+  const explorer = createCodeExplorer(client)
+  const endpoint = `/commits?per_page=1&sha=${repo.defaultBranch}`
+  await explorer.ensure(repo, repo.defaultBranch)
+  const docs = explorer.state().directory.value!.entries[0]!
+  await explorer.open(docs)
+  await explorer.open(explorer.state().expanded.get("docs")!.value!.entries[0]!)
+  const before = explorer.state()
+  const count = requests.length
+  await explorer.refresh()
+  expect(explorer.state()).toBe(before)
+  expect(requests.slice(count)).toEqual([endpoint])
+  responses[endpoint] = new Error("offline")
+  await explorer.refresh()
+  expect(explorer.state().file?.resource).toMatchObject({ status: "error", value: before.file!.resource.value })
+  const nextRoot = "1".repeat(40),
+    nextDocs = "2".repeat(40)
+  responses[endpoint] = head(other, nextRoot)
+  responses[`/git/trees/${nextRoot}`] = tree(nextRoot, [item("docs", nextDocs, "tree", "040000")])
+  responses[`/git/trees/${nextDocs}`] = tree(nextDocs, [item("README.md", source)])
+  await explorer.refresh()
+  expect(explorer.state().selected).toBe("docs/README.md")
+  expect(explorer.state().file?.resource).toEqual({ status: "ready", value: { kind: "text", text: program } })
+  expect(explorer.state().expanded.has("docs")).toBe(true)
+  await explorer.open(explorer.state().directory.value!.entries[0]!)
+  responses[endpoint] = head(commit, root)
+  await explorer.refresh()
+  expect(explorer.state().expanded.size).toBe(0)
+  expect(explorer.state().selected).toBe("docs")
+  expect(explorer.state().file?.resource.value).toEqual({ kind: "text", text: markdown })
+  responses[endpoint] = head(other, nested)
+  await explorer.refresh()
+  expect(explorer.state().file).toBeUndefined()
+})
+
+test("a late refresh doesn't reopen a preview after navigating away", async () => {
+  const { client, responses } = fixture()
+  const explorer = createCodeExplorer(client)
+  await explorer.ensure(repo, repo.defaultBranch)
+  await explorer.open(explorer.state().directory.value!.entries[1]!)
+  const pending = Promise.withResolvers<unknown>()
+  responses[`/commits?per_page=1&sha=${repo.defaultBranch}`] = pending.promise
+  const refresh = explorer.refresh()
+  explorer.root()
+  pending.resolve(head(other, nested))
+  await refresh
+  expect(explorer.state().file).toBeUndefined()
+  expect(explorer.state().snapshot?.commit).toBe(commit)
+})

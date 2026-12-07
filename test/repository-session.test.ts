@@ -3063,10 +3063,11 @@ for (const parent of ["issue", "pull"] as const) {
 test.each(["overview", "files"])("the session reuses README content with %s first, but not across blob revisions", async (first) => {
   const repo = githubDataFixture.repo
   const path = "README.md"
+  let commit = "c".repeat(40)
   let sha = "a".repeat(40)
   const reads: string[] = []
   const explorer = createCodeExplorer({
-    snapshot: async () => ({ commit: "c".repeat(40), tree: "d".repeat(40) }),
+    snapshot: async () => ({ commit, tree: "d".repeat(40) }),
     directory: async () => ({ entries: [{ kind: "file", name: path, sha }], truncated: false }),
     preview: async (target, entry) => {
       expect(typeof target === "object" && target.id).toBe(repo.id)
@@ -3092,8 +3093,14 @@ test.each(["overview", "files"])("the session reuses README content with %s firs
   }
   if (first === "files") await openFile()
   await session.load(repo.nameWithOwner)
-  if (first === "overview") await openFile()
+  await openFile()
   expect(ready(session).data.documents.value![0]!.resource.value).toBe(`# ${sha}`)
+  expect(reads).toEqual([sha])
+  expect(ready(session).data.documents.value![0]!.ref).toBe(commit)
+  commit = "e".repeat(40)
+  await session.refresh()
+  expect(ready(session).data.documents.value![0]!.ref).toBe(commit)
+  expect(explorer.state().snapshot?.commit).toBe(commit)
   expect(reads).toEqual([sha])
   sha = "b".repeat(40)
   await session.switchBranch("next")

@@ -1,7 +1,12 @@
 import {
   CodeRenderable,
   LineNumberRenderable,
+  StyledText,
   TextAttributes,
+  TextRenderable,
+  fg,
+  type TextChunk,
+  type TextBufferRenderable,
   type BoxRenderable,
   type MouseEvent,
   type ScrollBoxRenderable,
@@ -33,6 +38,11 @@ const previewReason = (value: CodePreview) => (value.kind === "unsupported" ? va
 
 const displayName = (name: string) => name.replace(/[\x00-\x1f\x7f-\x9f]/g, "�")
 const languages: ReadonlyMap<string, string> = new Map([
+  [".bashrc", "bash"],
+  [".bash_profile", "bash"],
+  [".bash_logout", "bash"],
+  [".babelrc", "json"],
+  [".gitignore", "gitignore"],
   ["js", "javascript"],
   ["mjs", "javascript"],
   ["cjs", "javascript"],
@@ -50,13 +60,26 @@ const languages: ReadonlyMap<string, string> = new Map([
   ["patch", "diff"],
 ])
 
+function ignorePatterns(content: string, muted: string, accent: string) {
+  const chunks: TextChunk[] = []
+  let start = 0
+  for (const match of content.matchAll(/^#[^\n]*|^!/gm)) {
+    if (start < match.index) chunks.push({ __isChunk: true, text: content.slice(start, match.index) })
+    chunks.push(fg(match[0] === "!" ? accent : muted)(match[0]))
+    start = match.index + match[0].length
+  }
+  if (!chunks.length) return content
+  chunks.push({ __isChunk: true, text: content.slice(start) })
+  return new StyledText(chunks)
+}
+
 function SourcePreview(props: {
   path: string
   content: string
   wrap: boolean
   active: boolean
   onToggleWrap: () => void
-  sourceRef: (value?: CodeRenderable) => void
+  sourceRef: (value?: TextBufferRenderable) => void
 }) {
   const renderer = useRenderer()
   const { colors, theme } = useTheme()
@@ -65,15 +88,14 @@ function SourcePreview(props: {
   createEffect(
     on(host, (parent) => {
       if (!parent) return
-      const code = new CodeRenderable(renderer, {
-        content: props.content,
-        filetype: languages.get(props.path.split(".").at(-1)?.toLowerCase() ?? ""),
-        fg: colors.text,
-        syntaxStyle: style(),
-        drawUnstyledText: true,
-        wrapMode: "char",
-        width: "100%",
-      })
+      const suffix = props.path.lastIndexOf(".")
+      const filetype =
+        suffix === 0 ? languages.get(props.path) : suffix > 0 ? languages.get(props.path.slice(suffix + 1).toLowerCase()) : undefined
+      const options = { fg: colors.text, wrapMode: "char", width: "100%" } as const
+      const code =
+        filetype === "gitignore"
+          ? new TextRenderable(renderer, options)
+          : new CodeRenderable(renderer, { ...options, content: props.content, filetype, syntaxStyle: style(), drawUnstyledText: true })
       const lines = new LineNumberRenderable(renderer, {
         target: code,
         width: "100%",
@@ -90,7 +112,8 @@ function SourcePreview(props: {
         code.wrapMode = props.wrap ? "char" : "none"
       })
       createEffect(() => {
-        code.syntaxStyle = style()
+        if (code instanceof CodeRenderable) code.syntaxStyle = style()
+        else code.content = ignorePatterns(props.content, colors.muted, colors.blue)
         code.fg = colors.text
         lines.fg = colors.muted
         lines.bg = colors.canvas
@@ -107,6 +130,7 @@ function SourcePreview(props: {
 export function CodeScreen(props: {
   renderMarkdown: boolean
   pageWidth: PageWidth
+  sharedReadme: boolean
   overview: JSX.Element
   state: CodeExplorerState
   repo: Repo
@@ -177,7 +201,7 @@ export function CodeScreen(props: {
       setQuery("")
       if (original) props.onSelect(original)
     })
-  const directoryKey = createMemo(() => JSON.stringify([props.repo.id, props.branch, props.state.snapshot?.commit]))
+  const directoryKey = createMemo(() => JSON.stringify([props.repo.id, props.branch]))
   createEffect(on(directoryKey, () => resetFilter(false), { defer: true }))
   const prompt = useStatusPrompt()
   createEffect(() => {
@@ -240,7 +264,7 @@ export function CodeScreen(props: {
   const truncated = () => props.state.directory.value?.truncated === true
   const bindScrollbar = createScrollbarVisibility(() => props.showScrollbar)
   let scroll: ScrollBoxRenderable | undefined
-  let source: CodeRenderable | undefined
+  let source: TextBufferRenderable | undefined
   const previewWheel = (event: MouseEvent) => {
     if (!props.interactive || !event.scroll) return
     props.onFocus("preview")
@@ -283,18 +307,30 @@ export function CodeScreen(props: {
         scroll.scrollTo(Math.max(0, scroll.scrollHeight - scroll.viewport.height))
       },
     },
-    { when: () => props.interactive && !props.filesFocused && !!file() },
+    { when: () => props.interactive && !props.filesFocused && !!file() && !props.sharedReadme },
   )
 
   const PathHeader = () => (
-    <box flexDirection="row" height={1} flexShrink={0} minWidth={0}>
-      <text fg={colors.blue} flexShrink={0} {...mouseClick(props.onBack, () => props.interactive)}>
-        ‹{" "}
-      </text>
-      <ListLine fg={colors.text} attributes={TextAttributes.BOLD}>
-        {(width) => fitMiddle(`/${displayName(path())}`, width)}
-      </ListLine>
-    </box>
+    <>
+      <box flexDirection="row" height={1} flexShrink={0} minWidth={0} paddingX={1}>
+        <box
+          minWidth={0}
+          maxWidth="100%"
+          width={Bun.stringWidth(displayName(path())) + 3}
+          {...mouseClick(props.onBack, () => props.interactive, path)}
+        >
+          <ListLine fg={colors.text} attributes={TextAttributes.BOLD}>
+            {(width) => (
+              <>
+                <span style={{ fg: colors.blue }}>‹ </span>
+                {fitMiddle(`/${displayName(path())}`, Math.max(0, width - 2))}
+              </>
+            )}
+          </ListLine>
+        </box>
+      </box>
+      <box height={1} flexShrink={0} border={["bottom"]} borderColor={colors.border} />
+    </>
   )
   return (
     <box flexDirection="row" paddingX={2} flexGrow={1} minHeight={0} minWidth={0} backgroundColor={colors.canvas}>
@@ -373,7 +409,7 @@ export function CodeScreen(props: {
           )}
         </ResourceStateView>
       </box>
-      <Show when={!file()}>
+      <Show when={!file() || props.sharedReadme}>
         <box
           id="code-overview"
           visible={props.wide || !props.filesFocused}
@@ -387,10 +423,13 @@ export function CodeScreen(props: {
             if (props.interactive) props.onFocus("preview")
           }}
         >
+          <Show when={props.sharedReadme}>
+            <PathHeader />
+          </Show>
           {props.overview}
         </box>
       </Show>
-      <Show when={file()?.entry} keyed>
+      <Show when={!props.sharedReadme && file()?.entry} keyed>
         {(entry) => (
           <box
             id="code-preview"

@@ -945,6 +945,11 @@ export function createRepositorySession(
     return current.data.repo
   }
 
+  const discoverDocuments = (repo: Repo, branch: string, options: RequestOptions) =>
+    code
+      ? code.pinOverview(repo, branch, options).then((ref) => (ref ? loaders.documents(repo, ref, options) : []))
+      : loaders.documents(repo, branch, options)
+
   const readOverviewDocument = async (repo: Repo, source: RepositoryDocument, options: BudgetedRequest) => {
     if (!code || !source.blobSha || source.repository.toLowerCase() !== repo.nameWithOwner.toLowerCase())
       return loaders.document(repo, source, options)
@@ -1043,7 +1048,7 @@ export function createRepositorySession(
     const budget = createRequestBudget(documentsAbort.signal)
     const options = { signal: documentsAbort.signal, budget }
     try {
-      const sources = await loaders.documents(repo, branch, options)
+      const sources = await discoverDocuments(repo, branch, options)
       if (sources.length > MAX_AUTOMATIC_PAGES)
         throw new RequestBudgetLimitError("The repository has too many overview documents to load automatically")
       budget.consumeItems(sources.length)
@@ -4047,7 +4052,7 @@ export function createRepositorySession(
     try {
       const [commits, documents] = await Promise.all([
         loaders.commits(current.data.repo, branch, 1, branchReads()),
-        loaders.documents(current.data.repo, branch, options).then((sources) => {
+        discoverDocuments(current.data.repo, branch, options).then((sources) => {
           if (sources.length > MAX_AUTOMATIC_PAGES)
             throw new RequestBudgetLimitError("The repository has too many overview documents to load automatically")
           budget.consumeItems(sources.length)

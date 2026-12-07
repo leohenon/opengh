@@ -29,7 +29,8 @@ export function visibleTree(entries: TreeEntry[], expanded: CodeExplorerState["e
 
 const loading = <T>(): ResourceState<T> => ({ status: "loading", phase: "load" })
 const ready = <T>(value: T): ResourceState<T> => ({ status: "ready", value })
-const failed = <T>(error: unknown): ResourceState<T> => ({
+const failed = <T>(error: unknown, value?: T): ResourceState<T> => ({
+  ...(value === undefined ? {} : { value }),
   status: "error",
   phase: "load",
   message: error instanceof Error ? error.message : String(error),
@@ -47,6 +48,7 @@ export function codeUrl(repo: Pick<Repo, "url">, state: CodeExplorerState, entry
 export function createCodeExplorer(client: typeof githubCode) {
   const [state, setState] = createSignal(initial())
   const cache = createDetailCache<CodeDirectory | CodePreview>({ maxEntries: 48, maxBytes: 4 * 1024 * 1024, freshMs: Infinity })
+  let pinned: { repoId: number; branch: string; snapshot?: CodeSnapshot } | undefined
   let target: { repo: Repo; branch: string } | undefined
   let session = new AbortController()
   let preview = new AbortController()
@@ -88,12 +90,12 @@ export function createCodeExplorer(client: typeof githubCode) {
       if (pending.get(tree) === result) pending.delete(tree)
     }
   }
-  async function load(repo: Repo, branch: string) {
+  async function load(repo: Repo, branch: string, head?: typeof pinned) {
     reset()
     const { signal } = session
     target = { repo, branch }
     try {
-      const snapshot = await client.snapshot(repo, branch, { signal })
+      const snapshot = head ? head.snapshot : await client.snapshot(repo, branch, { signal })
       if (signal.aborted) return
       const value = snapshot ? await directory(repo, snapshot.tree, signal) : { entries: [], truncated: false }
       if (!signal.aborted) setState({ ...initial(), snapshot, directory: ready(value) })
@@ -178,6 +180,70 @@ export function createCodeExplorer(client: typeof githubCode) {
       if (!signal.aborted) setState((current) => ({ ...current, file: { entry, resource: failed(error) } }))
     }
   }
+  let refreshGeneration = 0
+  async function refresh(head?: typeof pinned) {
+    if (!target) return
+    const { repo, branch } = target
+    const { signal } = session
+    const generation = ++refreshGeneration
+    const before = state()
+    if (!before.snapshot) return load(repo, branch, head)
+    const current = () => !signal.aborted && refreshGeneration === generation && state() === before
+    try {
+      const snapshot = head ? head.snapshot : await client.snapshot(repo, branch, { signal })
+      if (!current()) return
+      if (!snapshot) {
+        setState({ ...initial(), directory: ready({ entries: [], truncated: false }) })
+        return
+      }
+      if (
+        snapshot.tree === before.snapshot.tree &&
+        before.directory.status === "ready" &&
+        (!before.file || before.file.resource.status === "ready") &&
+        [...before.expanded.values()].every((dir) => dir.status === "ready")
+      ) {
+        if (snapshot.commit !== before.snapshot.commit) setState({ ...before, snapshot })
+        return
+      }
+      const root = await directory(repo, snapshot.tree, signal)
+      const folders = new Map([["", root]])
+      const expanded = new Map<string, ResourceState<TreeDirectory>>()
+      const filePath = before.file?.entry.path
+      const paths = new Set(before.expanded.keys())
+      for (let path = parentPath(filePath ?? ""); path; path = parentPath(path)) paths.add(path)
+      const find = (path: string) => {
+        const parent = folders.get(parentPath(path))
+        const entry = parent?.entries.find((entry) => entry.path === path)
+        if (!entry && parent?.truncated) throw new Error("Cannot verify the path in a partial directory.")
+        return entry
+      }
+      for (const path of [...paths].sort()) {
+        if (!current()) return
+        const entry = find(path)
+        if (entry?.kind !== "directory") continue
+        const children = await directory(repo, entry.sha, signal, entry)
+        folders.set(path, children)
+        if (before.expanded.has(path)) expanded.set(path, ready(children))
+      }
+      if (!current()) return
+      const entry = filePath ? find(filePath) : undefined
+      let file: CodeExplorerState["file"]
+      if (entry && entry.kind !== "directory") {
+        const old = before.file!
+        file =
+          old.entry.sha === entry.sha && old.entry.kind === entry.kind && old.resource.status === "ready"
+            ? old
+            : { entry, resource: ready(await readFile(repo, entry, { signal })) }
+      }
+      let selected = before.selected
+      while (selected && !find(selected)) selected = parentPath(selected) || undefined
+      if (current()) setState({ snapshot, directory: ready(root), expanded, selected, file })
+    } catch (error) {
+      if (!current()) return
+      if (before.file) setState({ ...before, file: { ...before.file, resource: failed(error, before.file.resource.value) } })
+      else setState({ ...before, directory: failed(error, before.directory.value) })
+    }
+  }
   function root() {
     preview.abort()
     setState((current) => ({ ...current, file: undefined }))
@@ -185,13 +251,25 @@ export function createCodeExplorer(client: typeof githubCode) {
   return {
     state,
     readFile,
+    async pinOverview(repo: Repo, branch: string, options: RequestOptions) {
+      const snapshot = await client.snapshot(repo, branch, options)
+      options.signal?.throwIfAborted()
+      options.budget?.signal.throwIfAborted()
+      pinned = { repoId: repo.id, branch, snapshot }
+      if (target?.repo.id === repo.id && target.branch === branch && state().snapshot?.commit !== snapshot?.commit) void refresh(pinned)
+      return snapshot?.commit
+    },
     ensure(repo: Repo, branch: string) {
-      if (target?.repo.id !== repo.id || target.branch !== branch) return load(repo, branch)
+      if (target?.repo.id !== repo.id || target.branch !== branch)
+        return load(repo, branch, pinned?.repoId === repo.id && pinned.branch === branch ? pinned : undefined)
     },
     discardIfChanged(repo: Repo, branch: string) {
       if (target && (target.repo.id !== repo.id || target.branch !== branch)) reset()
     },
-    reset,
+    reset() {
+      pinned = undefined
+      reset()
+    },
     root,
     open,
     select,
@@ -201,12 +279,7 @@ export function createCodeExplorer(client: typeof githubCode) {
       else if (selected && parentPath(selected)) collapse(parentPath(selected))
       else if (file) root()
     },
-    refresh() {
-      if (!target) return
-      const { file } = state()
-      if (file?.resource.status === "error") return previewFile(target.repo, file.entry)
-      return load(target.repo, target.branch)
-    },
+    refresh: () => refresh(),
   }
 }
 export type CodeExplorer = ReturnType<typeof createCodeExplorer>

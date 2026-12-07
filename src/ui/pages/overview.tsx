@@ -99,6 +99,7 @@ export function OverviewScreen(props: {
   interactive?: boolean
   showScrollbar: boolean
   embedded?: boolean
+  hideAbout?: boolean
   pageWidth?: PageWidth
   scrollRef: (value: ScrollBoxRenderable | undefined) => void
 }) {
@@ -190,7 +191,9 @@ export function OverviewScreen(props: {
         scrollY
       >
         <ReadingColumn id="overview-reading-column" pageWidth={props.pageWidth}>
-          <InlineAbout repo={repo()} interactive={props.interactive} />
+          <Show when={!props.hideAbout}>
+            <InlineAbout repo={repo()} interactive={props.interactive} />
+          </Show>
           <ResourceStateView resource={viewResource()}>
             {() => (
               <Show

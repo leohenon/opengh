@@ -1781,6 +1781,25 @@ function AppContent(props: AppProps) {
   const currentOverviewDocument = createMemo(
     () => viewableOverviewDocuments().find((document) => document.id === overviewDocument()) ?? overviewDocuments()[0],
   )
+  const sharedReadme = createMemo(() => {
+    const doc = currentOverviewDocument()
+    const state = codeState()
+    const file = state?.file
+    return !!(
+      config().renderCodeMarkdown &&
+      file &&
+      file.entry.kind === "file" &&
+      doc?.blobSha &&
+      doc.resource.status === "ready" &&
+      doc.repository === data().repo.nameWithOwner &&
+      doc.ref === state.snapshot?.commit &&
+      doc.blobSha === file.entry.sha &&
+      doc.path === file.entry.path &&
+      /\.(md|markdown|mdown|mkd)$/i.test(doc.path) &&
+      file.resource.status !== "error" &&
+      file.resource.value?.kind !== "unsupported"
+    )
+  })
   const activeResource = (): ResourceState<unknown> | undefined => {
     if (diffTarget()) return diffResource()
     if (activeRunId()) return runDetail()[runDetailPart()]
@@ -2404,8 +2423,9 @@ function AppContent(props: AppProps) {
   const clearRunFailures = (id = activeRunId()) => {
     if (id) for (const key of [`resource:run:${id}:resource`, `resource:run:${id}:jobs`, `pagination:run:${id}`]) shownFailures.delete(key)
   }
+  const cloneAvailable = () => (page() === "code" || page() === "overview") && !diffTarget() && canClone()
   const cloneRepository = () => {
-    if (!canClone()) return false
+    if (!cloneAvailable()) return false
     const repository = data().repo.nameWithOwner
     openCommand({
       title: `Clone ${repository}`,
@@ -2601,15 +2621,15 @@ function AppContent(props: AppProps) {
         { label: "Open on GitHub", run: () => void openInBrowser(), disabled: !props.onOpenInBrowser },
         { label: "Copy repository URL", run: () => void copyToClipboard(data().repo.url, "URL") },
       )
-      if (canClone())
-        items.push({
-          label: "Clone repository",
-          run: cloneRepository,
-          get disabled() {
-            return !canClone()
-          },
-        })
     }
+    if (cloneAvailable())
+      items.push({
+        label: "Clone repository",
+        run: cloneRepository,
+        get disabled() {
+          return !cloneAvailable()
+        },
+      })
     items.push(
       ...createContextItems(),
       ...findContextItems(),
@@ -2834,6 +2854,7 @@ function AppContent(props: AppProps) {
         ...(canGoBack() ? [back] : []),
         ...retry,
         ...list(codeFilesFocused() && !!codeState()?.directory.value?.entries.length),
+        ...(cloneAvailable() ? [["command.clone", "clone"] as const] : []),
         ["code.filterFiles", "filter"],
         ...(codeHasPreview() ? [["code.toggleFiles", "toggle files"] as const] : []),
         ...(canSwitchCodeFocus() ? [["code.switchFocus", "focus"] as const] : []),
@@ -3009,7 +3030,7 @@ function AppContent(props: AppProps) {
         if (diffTarget() || !(activeIssueNumber() || activePullNumber() || activeCommitSha()) || !activeMenuItems().length) return false
         setOverlay("issue-references")
       },
-      "command.clone": () => (readingOverview() ? cloneRepository() : false),
+      "command.clone": cloneRepository,
       "commits.chooseBranch": openBranchPicker,
       "code.toggleFiles": () => {
         if (page() !== "code" || !codeHasPreview() || diffTarget()) return false
@@ -3047,7 +3068,7 @@ function AppContent(props: AppProps) {
       "navigation.first": () => overviewScroll?.scrollTo(0),
       "navigation.last": () => overviewScroll?.scrollTo(Math.max(0, overviewScroll.scrollHeight - overviewScroll.viewport.height)),
     },
-    { when: () => readingOverview() && overlay() === undefined },
+    { when: () => (readingOverview() || (page() === "code" && sharedReadme() && !codeFilesFocused())) && overlay() === undefined },
   )
 
   const [pendingBranch, setPendingBranch] = createSignal<string>()
@@ -3196,6 +3217,7 @@ function AppContent(props: AppProps) {
       currentDocument={overviewDocument()}
       documentAnchor={documentAnchor()}
       embedded={view.embedded}
+      hideAbout={view.embedded && sharedReadme()}
       interactive={(page() === "overview" || codeOverview()) && !diffTarget() && overlay() === undefined}
       showScrollbar={config().showScrollbars}
       pageWidth={config().pageWidth}
@@ -3352,6 +3374,7 @@ function AppContent(props: AppProps) {
                                   renderMarkdown={config().renderCodeMarkdown}
                                   pageWidth={config().pageWidth}
                                   overview={<RepositoryOverview embedded />}
+                                  sharedReadme={sharedReadme()}
                                   state={state()}
                                   repo={data().repo}
                                   branch={data().currentBranch}
@@ -3374,7 +3397,12 @@ function AppContent(props: AppProps) {
                                     if (entry.path !== codeState()?.file?.entry.path) void props.code?.open(entry)
                                   }}
                                   onSelect={(entry) => props.code?.select(entry.path)}
-                                  onBack={goBack}
+                                  onBack={() => {
+                                    const file = codeState()?.file
+                                    if (file) props.code?.select(file.entry.path)
+                                    setCodeSidebarHidden(false)
+                                    setCodePane("files")
+                                  }}
                                   onOpenGitHub={props.onOpenUrl ? openCodeLink : undefined}
                                   onCopyUrl={copyCodeLink}
                                 />
@@ -3732,7 +3760,7 @@ function AppContent(props: AppProps) {
                           hasReferences={activeMenuItems().length > 0}
                           canComment={canComment()}
                           hasIssueActions={hasIssueActions()}
-                          command={readingOverview() && canClone() ? "clone repository" : undefined}
+                          command={cloneAvailable() ? "clone repository" : undefined}
                         />
                       </Show>
                       <Show when={overlay() === "issue-actions" && (activeIssueNumber() || activePullNumber()) && hasIssueActions()}>
