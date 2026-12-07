@@ -1,11 +1,11 @@
 import { type ScrollBoxRenderable } from "@opentui/core"
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
-import { defaultConfig, type PageWidth } from "../../config"
+import { type PageWidth } from "../../config"
 import type { Repo } from "../../models"
 import type { RepositoryDocumentState, ResourceState } from "../../repository-state"
 import { ResourceStateView } from "../components/resource-state"
 import { count } from "../format"
-import { detailContentWidth } from "../detail-layout"
+import { ReadingColumn } from "../components/reading-column"
 import { GitHubMarkdown } from "../components/github-markdown"
 import { createReactiveMarkdownStyle } from "../markdown-style"
 import { useTheme } from "../theme"
@@ -102,7 +102,6 @@ export function OverviewScreen(props: {
   pageWidth?: PageWidth
   scrollRef: (value: ScrollBoxRenderable | undefined) => void
 }) {
-  const centered = () => (props.pageWidth ?? defaultConfig.pageWidth) === "centered"
   const { colors, theme } = useTheme()
   const bindScrollbar = createScrollbarVisibility(() => props.showScrollbar)
   const repo = () => props.repo
@@ -187,11 +186,10 @@ export function OverviewScreen(props: {
           paddingX: 2,
           paddingTop: props.embedded ? 0 : 1,
           paddingBottom: 1,
-          alignItems: centered() ? "center" : "stretch",
         }}
         scrollY
       >
-        <box width="100%" maxWidth={detailContentWidth(props.pageWidth)} minWidth={0} flexGrow={1} flexShrink={0} flexDirection="column">
+        <ReadingColumn id="overview-reading-column" pageWidth={props.pageWidth}>
           <InlineAbout repo={repo()} interactive={props.interactive} />
           <ResourceStateView resource={viewResource()}>
             {() => (
@@ -219,7 +217,7 @@ export function OverviewScreen(props: {
               </Show>
             )}
           </ResourceStateView>
-        </box>
+        </ReadingColumn>
       </scrollbox>
     </box>
   )

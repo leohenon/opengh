@@ -604,3 +604,35 @@ test("moving the tree cursor keeps an open Markdown file's image panel mounted",
     view.renderer.destroy()
   }
 })
+
+test.each(["centered", "wide"] as const)("%s Markdown files match the overview column with Files open or hidden", async (pageWidth) => {
+  const { client } = fixture({ [`/git/trees/${root}`]: tree(root, [item("README.md", readme)]) })
+  const explorer = createCodeExplorer(client)
+  const view = await testRender(
+    () => (
+      <App data={githubDataFixture} operations={repositoryOperationsFixture} code={explorer} config={{ ...defaultConfig, pageWidth }} />
+    ),
+    { width: 190, height: 24 },
+  )
+  const column = (id: string) => {
+    const node = view.renderer.root.findDescendantById(id)!
+    return [node.x, node.width]
+  }
+  try {
+    await view.flush()
+    const visible = column("overview-reading-column")
+    view.mockInput.pressKey("s")
+    await view.flush()
+    const hidden = column("overview-reading-column")
+    expect(hidden[1]).toBe(pageWidth === "centered" ? 120 : 178)
+    view.mockInput.pressKey("s")
+    view.mockInput.pressEnter()
+    await view.flush()
+    expect(column("file-reading-column")).toEqual(visible)
+    view.mockInput.pressKey("s")
+    await view.flush()
+    expect(column("file-reading-column")).toEqual(hidden)
+  } finally {
+    view.renderer.destroy()
+  }
+})

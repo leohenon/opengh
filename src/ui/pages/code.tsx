@@ -9,6 +9,8 @@ import {
 import { useRenderer } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, Match, on, onCleanup, Show, Switch, type JSX } from "solid-js"
 import { visibleTree, type TreeEntry, type CodeExplorerState } from "../../code-explorer"
+import type { PageWidth } from "../../config"
+import { ReadingColumn } from "../components/reading-column"
 import type { CodePreview } from "../../github/code"
 import type { Repo } from "../../models"
 import { BranchButton } from "../components/branch-button"
@@ -103,6 +105,7 @@ function SourcePreview(props: {
 }
 
 export function CodeScreen(props: {
+  pageWidth: PageWidth
   overview: JSX.Element
   state: CodeExplorerState
   repo: Repo
@@ -215,6 +218,7 @@ export function CodeScreen(props: {
     { when: () => props.interactive && editingFilter(), modal: true, priority: 50 },
   )
   const path = () => file()?.entry.path ?? ""
+  const renderMarkdown = () => /\.(md|markdown|mdown|mkd)$/i.test(path())
   const label = (entry: TreeEntry) => {
     const subtree = expanded().get(entry.path)
     const prefix = entry.kind === "directory" ? (subtree ? "▾ " : "▸ ") : iconPrefix(icons().file)
@@ -429,6 +433,7 @@ export function CodeScreen(props: {
                           scroll = value
                           bindScrollbar(value)
                         }}
+                        marginX={renderMarkdown() ? 2 : 0}
                         viewportOptions={{ onMouseScroll: previewWheel }}
                         focusable={false}
                         onMouseScroll={(event) => {
@@ -439,10 +444,10 @@ export function CodeScreen(props: {
                         minWidth={0}
                         minHeight={0}
                         scrollY
-                        contentOptions={{ paddingX: 1, alignItems: "stretch" }}
+                        contentOptions={{ paddingX: renderMarkdown() ? 2 : 1, alignItems: "stretch" }}
                       >
                         <Show
-                          when={/\.(md|markdown|mdown|mkd)$/i.test(path())}
+                          when={renderMarkdown()}
                           fallback={
                             <SourcePreview
                               path={entry.name}
@@ -454,7 +459,9 @@ export function CodeScreen(props: {
                             />
                           }
                         >
-                          <GitHubMarkdown content={previewText(value())} syntaxStyle={markdownStyle()} context={markdownContext()} />
+                          <ReadingColumn id="file-reading-column" pageWidth={props.pageWidth}>
+                            <GitHubMarkdown content={previewText(value())} syntaxStyle={markdownStyle()} context={markdownContext()} />
+                          </ReadingColumn>
                         </Show>
                       </scrollbox>
                     )}
