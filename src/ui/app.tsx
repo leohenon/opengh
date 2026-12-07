@@ -119,8 +119,7 @@ import type { UpdateNotice } from "../update-check"
 import { copyText } from "./clipboard"
 import { Toast } from "./components/toast"
 import { ActionsScreen } from "./pages/actions"
-import { codeUrl, type CodeExplorer } from "../code-explorer"
-import type { CodeEntry } from "../github/code"
+import { codeUrl, type CodeExplorer, type TreeEntry } from "../code-explorer"
 import { CodeScreen } from "./pages/code"
 import { CommitsScreen } from "./pages/commits"
 import { IssueScreen } from "./pages/issue"
@@ -128,7 +127,7 @@ import { PullScreen } from "./pages/pull"
 import { RunScreen } from "./pages/run"
 import { CommitScreen } from "./pages/commit"
 import { DiffScreen } from "./pages/diff"
-import { aboutSidebarVisible, OverviewScreen, type AboutSidebar } from "./pages/overview"
+import { OverviewScreen } from "./pages/overview"
 import { WorkScreen } from "./pages/work"
 import { SwitchRepositoryScreen } from "./pages/switch-repository"
 import { tabs } from "./tabs"
@@ -455,22 +454,23 @@ function AppContent(props: AppProps) {
   const operations = () => (typeof props.operations === "function" ? props.operations() : props.operations)
   const page = createMemo(() => resolvePage(navigation().page))
   const codeState = () => props.code?.state()
-  const [codePane, setCodePane] = createSignal<"files" | "preview">(
-    initialNavigation?.page === "overview" ||
-      props.initialState?.page === "overview" ||
-      (props.initialState?.page === "code" && props.initialState.document)
-      ? "preview"
-      : "files",
-  )
-  const codeOverview = () => page() === "code" && !codeState()?.file && (codeState()?.folders.length ?? 0) <= 1
+  const [codePane, setCodePane] = createSignal<"files" | "preview">("preview")
+  const codeOverview = () => page() === "code" && !codeState()?.file
   const codeHasPreview = () => codeOverview() || !!codeState()?.file
   const codeFilesFocused = () => !codeHasPreview() || codePane() === "files"
   const [codeSidebarHidden, setCodeSidebarHidden] = createSignal(false)
-  const codeWide = () => dimensions().width >= 100
+  const codeWide = () => dimensions().width >= 72
   const codeSidebarVisible = () => codeFilesFocused() || (codeWide() && !codeSidebarHidden())
   const canSwitchCodeFocus = () => codeHasPreview() && (!codeWide() || codeSidebarVisible())
   const readingOverview = () => page() === "overview" || (codeOverview() && !codeFilesFocused())
-  const codeBack = () => page() === "code" && Boolean(codeState()?.file || (codeState()?.folders.length ?? 0) > 1 || !codeFilesFocused())
+  const codeBack = () =>
+    page() === "code" &&
+    Boolean(
+      codeState()?.file ||
+      codeState()?.selected?.includes("/") ||
+      codeState()?.expanded.has(codeState()?.selected ?? "") ||
+      !codeFilesFocused(),
+    )
   createEffect(() => {
     const { repo, currentBranch } = data()
     if (page() === "code") void props.code?.ensure(repo, currentBranch)
@@ -1777,9 +1777,6 @@ function AppContent(props: AppProps) {
   const visibleTabs = () => navigationTabs().tabs
   const overviewDocuments = () => data().documents.value ?? []
   const viewableOverviewDocuments = () => [...overviewDocuments(), ...(data().linkedDocuments ?? [])]
-  // The About sidebar follows the terminal width until toggled; the choice is not persisted.
-  const [aboutSidebar, setAboutSidebar] = createSignal<AboutSidebar>("auto")
-  const toggleAboutSidebar = () => setAboutSidebar(aboutSidebarVisible(aboutSidebar(), dimensions().width) ? "hide" : "show")
   const currentOverviewDocument = createMemo(
     () => viewableOverviewDocuments().find((document) => document.id === overviewDocument()) ?? overviewDocuments()[0],
   )
@@ -2148,9 +2145,11 @@ function AppContent(props: AppProps) {
   const goBack = () => {
     if (diffTarget()) closeDiff()
     else if (codeBack()) {
+      const file = codeState()?.file
+      if (codeFilesFocused()) void props.code?.back()
+      else if (file) props.code?.select(file.entry.path)
       setCodeSidebarHidden(false)
       setCodePane("files")
-      void props.code?.back()
     } else if (atEntry()) props.onReturnToRepository?.()
     else if (navigation().details?.[page()]) closeDetail()
     else restoreNavigation(back(navigation()))
@@ -2325,15 +2324,15 @@ function AppContent(props: AppProps) {
     if (branches.status === "error" && branches.phase === "load") props.onRetryResource?.({ kind: "branches" })
     if (branches.value) setOverlay("branch-picker")
   }
-  const codeLink = (entry?: CodeEntry) => {
+  const codeLink = (entry?: TreeEntry) => {
     const state = codeState()
     return state && codeUrl(data().repo, state, entry)
   }
-  const openCodeLink = (entry?: CodeEntry) => {
+  const openCodeLink = (entry?: TreeEntry) => {
     const url = codeLink(entry)
     if (url) void openInBrowser(undefined, undefined, undefined, url)
   }
-  const copyCodeLink = (entry?: CodeEntry) => {
+  const copyCodeLink = (entry?: TreeEntry) => {
     const url = codeLink(entry)
     if (url) void copyToClipboard(url, "URL")
   }
@@ -2835,7 +2834,7 @@ function AppContent(props: AppProps) {
         ...retry,
         ...list(codeFilesFocused() && !!codeState()?.directory.value?.entries.length),
         ["code.filterFiles", "filter"],
-        ...(codeHasPreview() ? [["code.toggleFiles", codeSidebarVisible() ? "hide files" : "show files"] as const] : []),
+        ...(codeHasPreview() ? [["code.toggleFiles", "toggle files"] as const] : []),
         ...(canSwitchCodeFocus() ? [["code.switchFocus", "focus"] as const] : []),
         ["commits.chooseBranch", "branch"],
         ...refresh,
@@ -2856,15 +2855,7 @@ function AppContent(props: AppProps) {
       )
     }
     if (page() === "overview")
-      return hint(
-        ...retry,
-        ["overview.toggleSidebar", "sidebar"],
-        ...(canClone() ? [["command.clone", "clone"] as const] : []),
-        ...refresh,
-        ...common,
-        github,
-        copy,
-      )
+      return hint(...retry, ...(canClone() ? [["command.clone", "clone"] as const] : []), ...refresh, ...common, github, copy)
     return hint(...common)
   }
 
@@ -3035,10 +3026,6 @@ function AppContent(props: AppProps) {
         else if (page() === "pulls") setPullState((value) => (value === "open" ? "closed" : "open"))
         else return false
       },
-      "overview.toggleSidebar": () => {
-        if (page() !== "overview") return false
-        toggleAboutSidebar()
-      },
     },
     { when: () => overlay() === undefined, priority: -10 },
   )
@@ -3050,9 +3037,6 @@ function AppContent(props: AppProps) {
 
   useKeyActions(
     {
-      // As in a rendered Markdown file, horizontal pan keys do not cycle tabs from the root preview.
-      "code.panLeft": () => codeOverview(),
-      "code.panRight": () => codeOverview(),
       "navigation.up": () => overviewScroll?.scrollBy(-1),
       "navigation.down": () => overviewScroll?.scrollBy(1),
       "navigation.halfPageUp": () => overviewScroll?.scrollBy(-Math.max(1, Math.floor((overviewScroll.viewport.height ?? 1) / 2))),
@@ -3211,12 +3195,9 @@ function AppContent(props: AppProps) {
       currentDocument={overviewDocument()}
       documentAnchor={documentAnchor()}
       embedded={view.embedded}
-      inlineAbout={view.embedded}
       interactive={(page() === "overview" || codeOverview()) && !diffTarget() && overlay() === undefined}
       showScrollbar={config().showScrollbars}
-      aboutSidebar={view.embedded ? "show" : aboutSidebar()}
       pageWidth={config().pageWidth}
-      detailsPlacement={config().detailsPlacement}
       scrollRef={(value) => (overviewScroll = value)}
     />
   )
@@ -3301,8 +3282,8 @@ function AppContent(props: AppProps) {
                         page() === "code"
                           ? [
                               data().currentBranch,
-                              codeState()?.folders.at(-1)?.sha,
-                              codeState()?.file?.entry.name,
+                              codeState()?.snapshot?.commit,
+                              codeState()?.file?.entry.path,
                               codePane(),
                               codeOverview() ? overviewDocument() : undefined,
                             ]
@@ -3337,6 +3318,7 @@ function AppContent(props: AppProps) {
                               onSelect={selectHeaderPage}
                               onOpenRepository={props.onSwitchRepository ? openRepositoryPicker : undefined}
                             />
+                            <box height={1} flexShrink={0} backgroundColor={colors.canvas} />
                           </Show>
                         }
                       >
@@ -3386,9 +3368,9 @@ function AppContent(props: AppProps) {
                                   }}
                                   onOpen={(entry) => {
                                     setCodePane(entry.kind === "directory" ? "files" : "preview")
-                                    if (entry !== codeState()?.file?.entry) void props.code?.open(entry)
+                                    if (entry.path !== codeState()?.file?.entry.path) void props.code?.open(entry)
                                   }}
-                                  onSelect={(entry) => props.code?.select(entry.name)}
+                                  onSelect={(entry) => props.code?.select(entry.path)}
                                   onBack={goBack}
                                   onOpenGitHub={props.onOpenUrl ? openCodeLink : undefined}
                                   onCopyUrl={copyCodeLink}

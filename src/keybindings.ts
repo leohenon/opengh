@@ -34,14 +34,13 @@ export const keybindingDefinitions = {
   "item.copy": binding(["y"], "Copy URL / SHA"),
   "item.diff": binding(["D"], "View diff"),
   "view.refresh": binding(["r"], "Refresh / retry"),
-  "overview.toggleSidebar": binding(["s"], "Show / hide About sidebar"),
   "commits.chooseBranch": binding(["B"], "Choose branch"),
   "code.toggleWrap": binding(["w"], "Toggle source line wrapping"),
-  "code.panLeft": binding(["h"], "Pan source left"),
-  "code.panRight": binding(["l"], "Pan source right"),
-  "code.filterFiles": binding(["F"], "Filter current directory"),
+  "code.panLeft": binding(["left", "h"], "Pan source left"),
+  "code.panRight": binding(["right", "l"], "Pan source right"),
+  "code.filterFiles": binding(["F"], "Filter visible tree paths"),
   "code.toggleFiles": binding(["s"], "Show / hide file sidebar"),
-  "code.switchFocus": binding(["f", "tab", "shift+tab"], "Switch focus between files and preview"),
+  "code.switchFocus": binding(["tab", "shift+tab"], "Switch focus between files and preview"),
   "work.toggleState": binding(["tab", "shift+tab"], "Toggle open / closed"),
   "work.find": binding(["F"], "Find issues / pull requests on GitHub"),
   "work.create": binding(["c"], "New issue / pull request"),
@@ -295,7 +294,7 @@ const picker: KeyAction[] = [...dialogs, "picker.up", "picker.down", "picker.acc
 const multilineActions: KeyAction[] = ["editor.newline", "editor.indent", "editor.outdent"]
 const editor = keyActions.filter((action) => action.startsWith("editor.") && !multilineActions.includes(action))
 export const keybindingContexts: Record<string, KeyAction[]> = {
-  overview: [...browse.filter((action) => action !== "navigation.activate"), "overview.toggleSidebar", "command.clone"],
+  overview: [...browse.filter((action) => action !== "navigation.activate"), "command.clone"],
   commits: [...browse, "item.diff", "commits.chooseBranch"],
   code: [
     ...browse,
@@ -448,12 +447,10 @@ export function validateKeybindingConflicts(bindings: ResolvedKeybindings) {
       for (const key of bindings[action]) {
         const canonical = canonicalKey(key)
         const previous = seen.get(canonical)
-        // Code focus takes precedence over the f paging alias; preview pan shadows h/l tab navigation.
         if (
           context === "code" &&
-          ((canonical === "f" && previous === "navigation.pageDown" && action === "code.switchFocus") ||
-            (canonical === "h" && previous === "navigation.previousTab" && action === "code.panLeft") ||
-            (canonical === "l" && previous === "navigation.nextTab" && action === "code.panRight"))
+          ((["left", "h"].includes(canonical) && previous === "navigation.previousTab" && action === "code.panLeft") ||
+            (["right", "l"].includes(canonical) && previous === "navigation.nextTab" && action === "code.panRight"))
         )
           continue
         if (previous && previous !== action)

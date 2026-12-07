@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test"
-import { CodeRenderable, type Renderable } from "@opentui/core"
+import { CodeRenderable, type ScrollBoxRenderable, type Renderable } from "@opentui/core"
 import { testRender } from "@opentui/solid"
 import { createSignal } from "solid-js"
-import { codeUrl, createCodeExplorer } from "../src/code-explorer"
+import { codeUrl, createCodeExplorer, visibleTree } from "../src/code-explorer"
 import { defaultConfig } from "../src/config"
 import { CODE_PREVIEW_BYTES, createGitHubCode } from "../src/github/code"
 import { GitHubApiError, type GitHubTransport } from "../src/github/transport"
+import { MarkdownImagePanel } from "../src/ui/components/markdown-image-panel"
+
 import { App } from "../src/ui/app"
 import { githubDataFixture, repositoryOperationsFixture } from "./fixtures/github-data"
 
@@ -68,17 +70,58 @@ test("opens only requested trees and files, reuses immutable objects, and restor
   expect(requests).toEqual([`/commits?per_page=1&sha=${repo.defaultBranch}`, `/git/trees/${root}`])
   await explorer.open(explorer.state().directory.value!.entries[0]!)
   expect(requests.at(-1)).toBe(`/git/trees/${nested}`)
-  await explorer.open(explorer.state().directory.value!.entries[0]!)
+  await explorer.open(explorer.state().expanded.get("docs")!.value!.entries[0]!)
   expect(explorer.state().file?.resource.value).toEqual({ kind: "text", text: markdown })
   expect(codeUrl(repo, explorer.state())).toBe(`${repo.url}/blob/${commit}/docs/README.md`)
+  expect(explorer.state().selected).toBe("docs/README.md")
   await explorer.back()
-  expect(explorer.state().folders.at(-1)?.selected).toBe("README.md")
-  await explorer.back()
-  expect(explorer.state().folders.at(-1)?.selected).toBe("docs")
+  expect(explorer.state().selected).toBe("docs")
   expect(requests).toHaveLength(4)
   await explorer.ensure(repo, "feat/docs")
   expect(codeUrl(repo, explorer.state())).toBe(`${repo.url}/tree/${other}`)
   expect(requests).toHaveLength(5)
+})
+
+test("collapsing a folder keeps its siblings expanded and its file preview pinned", async () => {
+  const { client, requests } = fixture({
+    [`/git/trees/${root}`]: tree(root, [
+      item("docs", nested, "tree", "040000"),
+      item("notes", nested, "tree", "040000"),
+      item("main.ts", source),
+    ]),
+  })
+  const explorer = createCodeExplorer(client)
+  await explorer.ensure(repo, repo.defaultBranch)
+  const rows = () => visibleTree(explorer.state().directory.value!.entries, explorer.state().expanded)
+  const paths = () => rows().map((row) => row.path)
+  const open = (path: string) => explorer.open(rows().find((row) => row.path === path)!)
+  await open("docs")
+  await open("notes")
+  await open("docs/README.md")
+  const file = explorer.state().file
+  expect(paths()).toEqual(["docs", "docs/README.md", "notes", "notes/README.md", "main.ts"])
+  await open("docs")
+  expect(paths()).toEqual(["docs", "notes", "notes/README.md", "main.ts"])
+  expect(explorer.state().file).toBe(file)
+  expect(codeUrl(repo, explorer.state())).toEndWith(`/blob/${commit}/docs/README.md`)
+  await open("docs")
+  expect(rows().find((row) => row.path === "docs/README.md")?.depth).toBe(1)
+  expect(requests.filter((path) => path === `/git/trees/${nested}`)).toHaveLength(1)
+})
+
+test("a pending folder read neither reopens a collapsed folder nor interrupts a file read", async () => {
+  const pending = Promise.withResolvers<unknown>()
+  const { client } = fixture({ [`/git/trees/${nested}`]: pending.promise })
+  const explorer = createCodeExplorer(client)
+  await explorer.ensure(repo, repo.defaultBranch)
+  const [docs, main] = explorer.state().directory.value!.entries
+  const opening = explorer.open(docs!)
+  await explorer.open(docs!)
+  await explorer.open(main!)
+  pending.resolve(tree(nested, [item("README.md", readme)]))
+  await opening
+  expect(explorer.state().expanded.has("docs")).toBe(false)
+  expect(explorer.state().file?.resource.value).toEqual({ kind: "text", text: program })
 })
 
 test("a late response cannot replace the next branch or survive clearing the repository", async () => {
@@ -121,7 +164,7 @@ const codeBlocks = (node: Renderable): CodeRenderable[] => [
   ...node.getChildren().flatMap(codeBlocks),
 ]
 
-for (const width of [72, 120]) {
+for (const width of [71, 72, 120]) {
   test(`the Code tab renders Markdown and numbered source with keyboard navigation at ${width} columns`, async () => {
     const { client } = fixture()
     const explorer = createCodeExplorer(client)
@@ -157,16 +200,12 @@ for (const width of [72, 120]) {
     }
     try {
       await view.flush()
-      const branchRow = () =>
-        view
-          .captureCharFrame()
-          .split("\n")
-          .find((row) => row.includes("main ▾"))
-          ?.trimEnd()
+      await press("tab")
       expect(view.captureCharFrame()).toContain("docs/")
-      expect(branchRow()).toEndWith("main ▾")
       await press("enter")
-      expect(branchRow()).toEndWith("/docs")
+      expect(view.captureCharFrame()).toContain("▾ docs/")
+      expect(view.captureCharFrame()).toContain("main.ts")
+      await press("j")
       await press("enter")
       expect(view.captureCharFrame()).toContain("Explorer docs")
       expect(view.captureCharFrame()).not.toContain("# Explorer docs")
@@ -187,28 +226,33 @@ for (const width of [72, 120]) {
       expect(urls).toEqual([`${repo.url}/blob/${commit}/docs/README.md`])
       expect(
         view.captureCharFrame().includes("README.md", view.captureCharFrame().indexOf("/docs/README.md") + "/docs/README.md".length),
-      ).toBe(width >= 100)
+      ).toBe(width >= 72)
       await press("escape")
-      expect(explorer.state().folders.at(-1)?.selected).toBe("README.md")
+      expect(view.captureCharFrame().includes("Explorer docs")).toBe(width >= 72)
+      expect(explorer.state().file?.entry.name).toBe("README.md")
+      expect(explorer.state().selected).toBe("docs/README.md")
       await press("escape")
-      expect(explorer.state().folders.at(-1)?.selected).toBe("docs")
+      expect(explorer.state().selected).toBe("docs")
       await press("j")
       await press("enter")
       expect(view.captureCharFrame()).toMatch(/1\s+const explorerValue = 42/)
       await press("w") // Keep physical line heights stable while the sidebar resizes the preview.
       await press("G")
       expect(view.captureCharFrame()).toContain("// source row 59")
+      await press("escape")
       await press("tab")
+      expect(view.captureCharFrame()).toContain("// source row 59")
+      await press("escape")
       expect(view.captureCharFrame()).not.toContain("Switch branch")
-      expect(view.captureCharFrame().includes("// source row 59")).toBe(width >= 100)
+      expect(view.captureCharFrame().includes("// source row 59")).toBe(width >= 72)
       await press("s") // Hide the file list and focus the previously scrolled preview.
       expect(view.captureCharFrame()).toContain("// source row 59")
       expect(view.captureCharFrame()).not.toContain("docs/")
-      expect(explorer.state().folders.at(-1)?.selected).toBe("main.ts")
+      expect(explorer.state().selected).toBe("main.ts")
       await press("s")
       expect(view.captureCharFrame()).toContain("docs/")
       await press("k")
-      expect(explorer.state().folders.at(-1)?.selected).toBe("docs")
+      expect(explorer.state().selected).toBe("docs")
       expect(explorer.state().file?.entry.name).toBe("main.ts")
       await press("shift+tab")
       expect(view.captureCharFrame()).toContain("// source row 59")
@@ -239,25 +283,35 @@ for (const width of [72, 120]) {
       expect(code.scrollX).toBeGreaterThan(0)
       await press("h")
       expect(code.scrollX).toBe(0)
-      for (let i = 0; i < 16; i++) view.mockInput.pressKey("l")
+      view.mockInput.pressArrow("left")
+      for (let i = 0; i < 16; i++) view.mockInput.pressArrow("right")
       await view.flush()
       expect(view.captureCharFrame()).toContain("wrapEnd")
       await press("w")
       expect(view.captureCharFrame()).toMatch(/1\s+const explorerValue = 42/)
       expect(view.captureCharFrame()).toContain("wrapEnd")
-      expect(explorer.state().folders.at(-1)?.selected).toBe("docs")
-      await press("l") // Even a wrapped preview owns h/l.
-      expect(view.captureCharFrame()).toContain("wrapEnd")
-      view.mockInput.pressArrow("right")
-      await view.flush()
-      expect(view.captureCharFrame()).not.toContain("wrapEnd")
+      expect(explorer.state().selected).toBe("docs")
+      await press("l")
+      expect(view.captureCharFrame()).toContain("4 of 4 commits")
       view.mockInput.pressArrow("left")
       await view.flush()
       expect(view.captureCharFrame()).toContain("wrapEnd")
+      view.resize(200, 24)
+      await press("w")
+      expect(code.maxScrollX).toBe(0)
+      view.mockInput.pressArrow("right")
+      await view.flush()
+      expect(view.captureCharFrame()).toContain("4 of 4 commits")
+      await press("h")
+      expect(view.captureCharFrame()).toContain("wrapEnd")
+      view.resize(width, 24)
+      await view.flush()
       await press("tab")
       await press("l") // The file list retains the normal tab-navigation aliases.
       expect(view.captureCharFrame()).not.toContain("/main.ts")
       await press("h")
+      expect(view.captureCharFrame()).toContain("docs/")
+      if (width < 72) await press("tab")
       expect(view.captureCharFrame()).toContain("/main.ts")
     } finally {
       view.renderer.destroy()
@@ -290,10 +344,34 @@ test("the shared branch picker opens a new pinned tree from the Code tab", async
   )
   try {
     await view.flush()
+    view.mockInput.pressTab()
     view.mockInput.pressEnter()
     await view.flush()
-    expect(explorer.state().folders).toHaveLength(2)
-    view.mockInput.pressKey("B")
+    expect(explorer.state().expanded.has("docs")).toBe(true)
+    view.mockInput.pressArrow("up")
+    await view.flush()
+    expect(
+      view
+        .captureCharFrame()
+        .split("\n")
+        .find((row) => row.includes("main ▾")),
+    ).toContain("▌")
+    const fileRow = (label: string) =>
+      view
+        .captureSpans()
+        .lines.flatMap((line) => line.spans)
+        .find((span) => span.text.includes(label))!
+    expect(fileRow("docs/").bg).toEqual(fileRow("main.ts").bg)
+    view.mockInput.pressArrow("down")
+    await view.flush()
+    expect(
+      view
+        .captureCharFrame()
+        .split("\n")
+        .find((row) => row.includes("docs/")),
+    ).toContain("▌")
+    view.mockInput.pressKey("k")
+    view.mockInput.pressEnter()
     await view.flush()
     expect(view.captureCharFrame()).toContain("feat/docs")
     view.mockInput.pressArrow("down")
@@ -301,20 +379,20 @@ test("the shared branch picker opens a new pinned tree from the Code tab", async
     await view.flush()
     expect(branch()).toBe("feat/docs")
     expect(explorer.state().snapshot?.commit).toBe(other)
-    expect(explorer.state().folders).toHaveLength(1)
+    expect(explorer.state().expanded.size).toBe(0)
     expect(requests.filter((path) => path === `/git/trees/${nested}`)).toHaveLength(1)
   } finally {
     view.renderer.destroy()
   }
 })
 
-for (const width of [72, 120]) {
+for (const width of [71, 72, 120]) {
   test(`Code is the repository home with an inline root preview at ${width} columns`, async () => {
     const { client, requests } = fixture()
     const explorer = createCodeExplorer(client)
     const data = structuredClone(githubDataFixture)
     data.repo.description = "The repository description"
-    data.documents.value![0]!.resource = { status: "ready", value: "# Repository guide\n\nStart here." }
+    data.documents.value![0]!.resource = { status: "ready", value: "# Repository guide\n\n" + "Start here.\n\n".repeat(40) }
     const view = await testRender(
       () => (
         <App data={data} operations={repositoryOperationsFixture} code={explorer} config={{ ...defaultConfig, showStatusBarHints: true }} />
@@ -330,34 +408,50 @@ for (const width of [72, 120]) {
       await settle()
       expect(view.captureCharFrame()).toContain("1 Code")
       expect(view.captureCharFrame()).not.toContain("Overview")
-      expect(view.captureCharFrame()).toContain("main.ts")
-      expect(view.captureCharFrame().includes("The repository description")).toBe(width >= 100)
-      const rows = () => view.captureCharFrame().split("\n")
-      const branchRow = rows().findIndex((row) => row.includes("main ▾"))
-      expect(branchRow).toBeGreaterThanOrEqual(0)
-      const divider = branchRow + 1
-      expect(rows()[divider]).toContain("──────")
-      expect(rows()[divider + 1]).toContain("docs/")
-      if (width >= 100) expect(rows()[divider + 2]).toContain("The repository description")
-      expect(view.renderer.root.findDescendantById("overview-about-sidebar")).toBeUndefined()
-      view.mockInput.pressKey("s")
-      await settle()
-      expect(view.captureCharFrame()).not.toContain("main.ts")
-      expect(rows()[divider + 1]!.trim()).toBe("")
-      expect(rows()[divider + 2]).toContain("The repository description")
-      expect(view.captureCharFrame()).toContain("Repository guide")
-      view.mockInput.pressKey("s")
-      await settle()
-      expect(view.captureCharFrame()).toContain("main.ts")
-      expect(view.captureCharFrame().trimEnd().split("\n").at(-1)).toContain("f focus")
+      const frame = () => view.captureCharFrame()
+      expect(frame().includes("main.ts")).toBe(width >= 72)
+      expect(frame().includes("main ▾")).toBe(width >= 72)
+      expect(frame()).toContain("The repository description")
+      expect(frame().trimEnd().split("\n").at(-1)).toContain("s toggle files")
+      for (const [key, heading] of [
+        ["l", "4 of 4 commits"],
+        ["h", "The repository description"],
+        ["h", "4 workflow runs"],
+        ["l", "The repository description"],
+      ] as const) {
+        view.mockInput.pressKey(key)
+        await settle()
+        expect(frame()).toContain(heading)
+      }
+      const scroll = view.renderer.root.findDescendantById("overview-document-scroll") as ScrollBoxRenderable
       view.mockInput.pressKey("f")
+      await settle()
+      expect(scroll.scrollTop).toBeGreaterThan(1)
+      view.mockInput.pressKey("g")
+      if (width >= 72) {
+        view.mockInput.pressKey("s")
+        await settle()
+        expect(frame()).not.toContain("main ▾")
+        expect(frame()).not.toContain("main.ts")
+      }
+      view.mockInput.pressKey("B")
+      await settle()
+      expect(frame()).toContain("Switch branch")
+      view.mockInput.pressEscape()
+      await Bun.sleep(30)
+      await settle()
+      view.mockInput.pressKey("s")
+      await settle()
+      expect(view.captureCharFrame()).toContain("main.ts")
+      expect(view.captureCharFrame().trimEnd().split("\n").at(-1)).toContain("tab focus")
+      view.mockInput.pressTab()
       await settle()
       expect(view.captureCharFrame()).toContain("The repository description")
       expect(view.captureCharFrame()).toContain("Repository guide")
-      expect(view.captureCharFrame().includes("main.ts")).toBe(width >= 100)
+      expect(view.captureCharFrame().includes("main.ts")).toBe(width >= 72)
       expect(view.captureCharFrame()).not.toContain("Code of conduct")
-      expect(view.captureCharFrame().trimEnd().split("\n").at(-1)).toContain("f focus")
-      view.mockInput.pressKey("f")
+      expect(view.captureCharFrame().trimEnd().split("\n").at(-1)).toContain("tab focus")
+      view.mockInput.pressTab()
       await settle()
       view.mockInput.pressKey("j")
       view.mockInput.pressEnter()
@@ -367,8 +461,12 @@ for (const width of [72, 120]) {
       view.mockInput.pressEscape()
       await Bun.sleep(30)
       await settle()
-      expect(explorer.state().folders[0]?.selected).toBe("main.ts")
-      if (width < 100) {
+      expect(explorer.state().selected).toBe("main.ts")
+      expect(explorer.state().file?.entry.name).toBe("main.ts")
+      view.mockInput.pressEscape()
+      await Bun.sleep(30)
+      await settle()
+      if (width < 72) {
         view.mockInput.pressTab()
         await settle()
       }
@@ -394,14 +492,23 @@ test("legacy Overview intent opens About without an empty document panel", async
     expect(frame).toContain("stars")
     expect(frame).not.toContain("Documentation")
     expect(frame).not.toContain("No repository documentation")
-    expect(frame).not.toContain("main.ts")
+    expect(frame).toContain("main.ts")
+    const sidebar = view.renderer.root.findDescendantById("code-directory")!
+    expect(sidebar.width).toBeLessThan(32)
+    view.resize(71, 20)
+    await view.flush()
+    expect(view.captureCharFrame()).not.toContain("main.ts")
+    view.resize(120, 20)
+    await view.flush()
+    expect(view.captureCharFrame()).toContain("main.ts")
+    expect(sidebar.width).toBe(32)
   } finally {
     view.renderer.destroy()
   }
 })
 
-for (const width of [72, 120]) {
-  test(`F filters the current directory without refetching or closing the preview at ${width} columns`, async () => {
+for (const width of [71, 72, 120]) {
+  test(`F filters visible tree paths without refetching or closing the preview at ${width} columns`, async () => {
     const { client, requests } = fixture()
     const explorer = createCodeExplorer(client)
     const view = await testRender(() => <App data={githubDataFixture} operations={repositoryOperationsFixture} code={explorer} />, {
@@ -412,6 +519,7 @@ for (const width of [72, 120]) {
     const prompt = () => view.renderer.root.findDescendantById("code-file-filter")
     const press = async (key: string) => {
       if (key === "enter") view.mockInput.pressEnter()
+      else if (key === "tab") view.mockInput.pressTab()
       else if (key === "esc") {
         view.mockInput.pressEscape()
         await Bun.sleep(30)
@@ -420,11 +528,12 @@ for (const width of [72, 120]) {
     }
     try {
       await view.flush()
+      await press("tab")
       await press("j")
       await press("enter")
       const opened = explorer.state().file
       expect(opened?.entry.name).toBe("main.ts")
-      if (width >= 100) await press("s")
+      if (width >= 72) await press("s")
       expect(frame()).not.toContain("docs/")
       const before = [...requests]
       await press("F")
@@ -437,7 +546,7 @@ for (const width of [72, 120]) {
       await press("enter")
       expect(prompt()).toBeUndefined()
       await press("esc")
-      expect(explorer.state().folders.at(-1)?.selected).toBe("main.ts")
+      expect(explorer.state().selected).toBe("main.ts")
       expect(explorer.state().file).toBe(opened)
       await press("F")
       await view.mockInput.typeText("no-such-file")
@@ -453,9 +562,45 @@ for (const width of [72, 120]) {
       await press("enter")
       expect(frame()).toContain("README.md")
       expect(frame()).not.toContain("filter:")
-      expect(explorer.state().folders.at(-1)?.name).toBe("docs")
+      expect(explorer.state().expanded.has("docs")).toBe(true)
     } finally {
       view.renderer.destroy()
     }
   })
 }
+
+test("moving the tree cursor keeps an open Markdown file's image panel mounted", async () => {
+  const { client } = fixture({
+    [`/git/trees/${root}`]: tree(root, [item("guide.md", readme), item("main.ts", source)]),
+    [`/git/blobs/${readme}`]: blob(readme, `# Guide\n\n${"Paragraph.\n\n".repeat(45)}![Logo](logo.png)`),
+  })
+  const explorer = createCodeExplorer(client)
+  const view = await testRender(() => <App data={githubDataFixture} operations={repositoryOperationsFixture} code={explorer} />, {
+    width: 120,
+    height: 24,
+  })
+  const findPanel = (node: Renderable): MarkdownImagePanel | undefined => {
+    if (node instanceof MarkdownImagePanel) return node
+    for (const child of node.getChildren()) {
+      const found = findPanel(child)
+      if (found) return found
+    }
+  }
+  try {
+    await view.flush()
+    view.mockInput.pressTab()
+    view.mockInput.pressEnter()
+    await view.flush()
+    view.mockInput.pressTab()
+    await view.flush()
+    const panel = findPanel(view.renderer.root.findDescendantById("code-preview")!)
+    expect(panel).toBeDefined()
+    view.mockInput.pressKey("j")
+    await view.flush()
+    expect(explorer.state().selected).toBe("main.ts")
+    expect(panel!.isDestroyed).toBe(false)
+    expect(findPanel(view.renderer.root.findDescendantById("code-preview")!)).toBe(panel)
+  } finally {
+    view.renderer.destroy()
+  }
+})

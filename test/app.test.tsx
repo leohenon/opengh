@@ -132,28 +132,10 @@ describe("opengh TUI", () => {
     expect(hasSidebar()).toBe(true)
     view.mockInput.pressKey("1")
     await view.flush()
-    const aboutColumn = () =>
-      view
-        .captureCharFrame()
-        .split("\n")
-        .find((line) => line.includes("About"))
-        ?.indexOf("About")
-    const column = aboutColumn()
-    expect(column).toBeGreaterThan(60)
+    expect(view.renderer.root.findDescendantById("overview-inline-about")).toBeDefined()
     setConfig({ ...config(), detailsPlacement: "inline" })
     await view.flush()
-    expect(aboutColumn()).toBeUndefined()
-    expect(view.renderer.root.findDescendantById("overview-inline-about")!.x).toBeLessThan(column!)
-    expect(view.renderer.root.findDescendantById("overview-about-sidebar")).toBeUndefined()
-    view.mockInput.pressKey("s")
-    await view.flush()
-    expect(aboutColumn()).toBeUndefined()
-    setConfig({ ...config(), detailsPlacement: "auto" })
-    await view.flush()
-    expect(aboutColumn()).toBeUndefined() // Placement does not override an explicit hide.
-    view.mockInput.pressKey("s")
-    await view.flush()
-    expect(aboutColumn()).toBe(column)
+    expect(view.renderer.root.findDescendantById("overview-inline-about")).toBeDefined()
   })
 
   test("focus hides global navigation and expands without losing the requested detail", async () => {
@@ -884,7 +866,7 @@ describe("opengh TUI", () => {
     expect(statusLine()).toBe("")
     setConfig({ ...defaultConfig, showStatusBarHints: true, compactHeader: false, iconStyle: "unicode" })
     await view.flush()
-    expect(statusLine()).toBe("s sidebar · r refresh · / search · ? help · o GitHub · y copy URL")
+    expect(statusLine()).toBe("r refresh · / search · ? help · o GitHub · y copy URL")
 
     setOperations((value) => ({ ...value, refresh: { status: "loading" } }))
     await view.flush()
@@ -898,7 +880,7 @@ describe("opengh TUI", () => {
     expect(config().showStatusBarHints).toBe(true)
     setOperations(repositoryOperationsFixture)
     await view.flush()
-    expect(statusLine()).toBe("s sidebar · r refresh · / search · ? help · o GitHub · y copy URL")
+    expect(statusLine()).toBe("r refresh · / search · ? help · o GitHub · y copy URL")
 
     view.mockInput.pressKey("?")
     await view.flush()
@@ -939,7 +921,7 @@ describe("opengh TUI", () => {
     expect(statusLine()).toBe("esc back · D diff · r refresh · / search · ? help · o GitHub · y copy SHA")
   })
 
-  test("About sidebar links open the parent repository internally and description URLs externally", async () => {
+  test("Inline About links open the parent repository internally and description URLs externally", async () => {
     const parentRepository = "upstream/terminal"
     const parentUrl = new URL(`/${parentRepository}`, githubDataFixture.repo.url).href
     const externalUrl = "https://example.com/docs/"
@@ -1005,7 +987,7 @@ describe("opengh TUI", () => {
     await view.flush()
     const initialFrame = view.captureCharFrame()
     expect(initialFrame).toContain("anomalyco/opentui")
-    expect(initialFrame).toContain("About")
+    expect(initialFrame).toContain("stars")
     expect(initialFrame).not.toContain("Loading")
 
     await Bun.sleep(210)
@@ -2420,7 +2402,6 @@ describe("opengh TUI", () => {
     expect(help).toContain("u / d")
     expect(help).toContain("half-page up / down")
     expect(help).toContain("tab")
-    expect(help).toContain("show / hide About sidebar")
     expect(help).toContain("settings")
     expect(help).not.toContain("Navigation")
     expect(help).not.toContain("Current view")
@@ -2481,47 +2462,12 @@ describe("opengh TUI", () => {
     const frame = view.captureCharFrame()
     expect(frame).toContain("cloud.example.com/path")
     expect(frame).not.toContain("https://cloud.example.com")
-    expect(frame).toContain("Language")
+    expect(frame).toContain("Rust")
     expect(frame).not.toContain("REPOSITORY")
     expect(frame).toContain(`${repositoryIcons.star} 35k stars`)
     expect(frame).toContain(`${repositoryIcons.fork} 2.7k forks`)
     expect(frame).toContain(`${repositoryIcons.watching} 166 watching`)
-    expect(frame).toContain("License")
     expect(frame).toContain("Apache-2.0")
-  })
-
-  test("s shows About inline on narrow terminals and preserves visibility while resizing", async () => {
-    const view = await testRender(() => <App data={githubDataFixture} operations={repositoryOperationsFixture} />, {
-      width: 50,
-      height: 24,
-    })
-    active.push(view)
-    await view.flush()
-    const scroll = view.renderer.root.findDescendantById("overview-document-scroll") as ScrollBoxRenderable
-    const width = scroll.viewport.width
-    expect(view.captureCharFrame()).not.toContain("About")
-    view.mockInput.pressKey("s")
-    await view.flush()
-    expect(view.captureCharFrame()).not.toContain("About")
-    expect(scroll.viewport.width).toBe(width)
-    expect(scroll.findDescendantById("overview-inline-about")).toBeDefined()
-    expect(view.renderer.root.findDescendantById("overview-about-sidebar")).toBeUndefined()
-
-    view.resize(120, 24)
-    await view.flush()
-    expect(view.renderer.root.findDescendantById("overview-inline-about")).toBeUndefined()
-    expect(view.renderer.root.findDescendantById("overview-about-sidebar")).toBeDefined()
-    view.resize(50, 24)
-    await view.flush()
-    expect(scroll.findDescendantById("overview-inline-about")).toBeDefined()
-    expect(scroll.viewport.width).toBe(width)
-
-    view.mockInput.pressKey("s")
-    await view.flush()
-    expect(scroll.findDescendantById("overview-inline-about")).toBeUndefined()
-    view.resize(120, 24)
-    await view.flush()
-    expect(view.captureCharFrame()).not.toContain("About")
   })
 })
 
@@ -2548,7 +2494,7 @@ test("compact header uses one row with tabs left and repository right", async ()
   expect(rows[0]).toContain("1 Overview")
   expect(rows[0].trimEnd().endsWith(repositoryName)).toBe(true)
   expect(rows[1]).toContain("Page content")
-  expect(view.captureCharFrame()).not.toContain("─")
+  expect(view.captureCharFrame()).not.toContain("▁")
 })
 
 test.each(["available", "empty", "error", "user-navigated", "user-clicked-overview"] as const)(
@@ -2570,14 +2516,14 @@ test.each(["available", "empty", "error", "user-navigated", "user-clicked-overvi
     active.push(view)
     await view.flush()
     const frame = () => view.captureCharFrame()
-    expect(frame()).not.toContain("About")
+    expect(frame()).not.toContain("stars")
     expect(frame()).not.toContain("README")
     expect(pages).toEqual([])
     if (outcome === "available") {
       await Bun.sleep(230)
       await view.flush()
       expect(frame()).toContain("Loading Actions")
-      expect(frame()).not.toContain("About")
+      expect(frame()).not.toContain("stars")
     }
     if (outcome === "user-navigated") {
       view.mockInput.pressKey("3")
@@ -2588,7 +2534,7 @@ test.each(["available", "empty", "error", "user-navigated", "user-clicked-overvi
       const y = rows.findIndex((row) => row.includes("1 Overview"))
       await view.mockMouse.click(rows[y]!.indexOf("1 Overview"), y)
       await view.flush()
-      expect(frame()).toContain("About")
+      expect(frame()).toContain("stars")
     }
     setData((current) => ({
       ...current,
@@ -2605,7 +2551,7 @@ test.each(["available", "empty", "error", "user-navigated", "user-clicked-overvi
       expect(frame()).toContain(outcome === "available" ? "Publish v0.4.5" : "Could not load workflow runs")
       expect(pages).toEqual(["actions"])
     } else if (outcome === "empty" || outcome === "user-clicked-overview") {
-      expect(frame()).toContain("About")
+      expect(frame()).toContain("stars")
       expect(pages).toEqual(["overview"])
     } else {
       expect(frame()).toContain("ScrollBox loses focus")

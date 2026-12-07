@@ -18,6 +18,7 @@ export function SelectableList<T>(props: {
   itemKey: (item: T) => ItemKey
   selectedItemKey?: ItemKey
   active: boolean
+  hideSelection?: boolean
   dimSelection?: boolean
   searchRetain?: () => boolean
   mouseActive?: boolean
@@ -331,7 +332,7 @@ export function SelectableList<T>(props: {
         >
           <Index each={props.items}>
             {(item, index) => {
-              const active = () => (props.selectedItemKey ?? selectedKey()) === props.itemKey(item())
+              const active = () => !props.hideSelection && (props.selectedItemKey ?? selectedKey()) === props.itemKey(item())
               const hover = mouseHover(mouseActive, () => props.itemKey(item()))
               onCleanup(() => {
                 searchRows.get(index)?.dispose()

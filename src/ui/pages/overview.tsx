@@ -1,7 +1,6 @@
-import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core"
-import { useTerminalDimensions } from "@opentui/solid"
+import { type ScrollBoxRenderable } from "@opentui/core"
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
-import { defaultConfig, type PageWidth, type DetailsPlacement } from "../../config"
+import { defaultConfig, type PageWidth } from "../../config"
 import type { Repo } from "../../models"
 import type { RepositoryDocumentState, ResourceState } from "../../repository-state"
 import { ResourceStateView } from "../components/resource-state"
@@ -32,12 +31,6 @@ function extractAboutContent(value: string) {
 function displayUrl(value: string) {
   return value.replace(/^https?:\/\//, "").replace(/\/$/, "")
 }
-
-// Auto shows About only when the terminal leaves room beside the document.
-const ABOUT_SIDEBAR_MIN_WIDTH = 100
-export type AboutSidebar = "auto" | "show" | "hide"
-export const aboutSidebarVisible = (mode: AboutSidebar, width: number) =>
-  mode === "show" || (mode === "auto" && width >= ABOUT_SIDEBAR_MIN_WIDTH)
 
 function InlineAbout(props: { repo: Repo; interactive?: boolean }) {
   const { colors } = useTheme()
@@ -105,20 +98,14 @@ export function OverviewScreen(props: {
   documentAnchor?: MarkdownAnchorRequest
   interactive?: boolean
   showScrollbar: boolean
-  aboutSidebar: AboutSidebar
   embedded?: boolean
-  inlineAbout?: boolean
   pageWidth?: PageWidth
-  detailsPlacement?: DetailsPlacement
   scrollRef: (value: ScrollBoxRenderable | undefined) => void
 }) {
-  const dimensions = useTerminalDimensions()
   const centered = () => (props.pageWidth ?? defaultConfig.pageWidth) === "centered"
   const { colors, theme } = useTheme()
-  const icons = useIcons()
   const bindScrollbar = createScrollbarVisibility(() => props.showScrollbar)
   const repo = () => props.repo
-  const about = createMemo(() => extractAboutContent(repo().description))
   const documents = () => props.documents.value ?? []
   const document = () =>
     documents().find((item) => item.id === props.currentDocument) ??
@@ -154,9 +141,6 @@ export function OverviewScreen(props: {
   const viewResource = createMemo<ResourceState<unknown>>(() =>
     props.documents.value === undefined ? props.documents : document() ? documentResource() : { status: "ready", value: null },
   )
-  const showAbout = () => (props.inlineAbout ? props.aboutSidebar !== "hide" : aboutSidebarVisible(props.aboutSidebar, dimensions().width))
-  const inlineAbout = () => props.inlineAbout || props.detailsPlacement === "inline" || dimensions().width < ABOUT_SIDEBAR_MIN_WIDTH
-  const showAboutSidebar = () => showAbout() && !inlineAbout()
   const markdownStyle = createReactiveMarkdownStyle(colors, theme)
 
   let scroll: ScrollBoxRenderable | undefined
@@ -185,16 +169,7 @@ export function OverviewScreen(props: {
   )
 
   return (
-    <box
-      flexGrow={1}
-      minHeight={0}
-      flexDirection="row"
-      gap={2}
-      paddingBottom={1}
-      paddingLeft={2}
-      paddingRight={2}
-      backgroundColor={colors.canvas}
-    >
+    <box flexGrow={1} minHeight={0} flexDirection="row" paddingBottom={1} paddingLeft={2} paddingRight={2} backgroundColor={colors.canvas}>
       <scrollbox
         id="overview-document-scroll"
         focusable={false}
@@ -210,16 +185,14 @@ export function OverviewScreen(props: {
         backgroundColor={colors.canvas}
         contentOptions={{
           paddingX: 2,
-          paddingTop: 1,
+          paddingTop: props.embedded ? 0 : 1,
           paddingBottom: 1,
           alignItems: centered() ? "center" : "stretch",
         }}
         scrollY
       >
         <box width="100%" maxWidth={detailContentWidth(props.pageWidth)} minWidth={0} flexGrow={1} flexShrink={0} flexDirection="column">
-          <Show when={showAbout() && inlineAbout()}>
-            <InlineAbout repo={repo()} interactive={props.interactive} />
-          </Show>
+          <InlineAbout repo={repo()} interactive={props.interactive} />
           <ResourceStateView resource={viewResource()}>
             {() => (
               <Show
@@ -248,78 +221,6 @@ export function OverviewScreen(props: {
           </ResourceStateView>
         </box>
       </scrollbox>
-
-      <Show when={showAboutSidebar()}>
-        <box id="overview-about-sidebar" width={32} flexShrink={0} minHeight={0} flexDirection="column">
-          <box height={1} flexShrink={0} flexDirection="row" alignItems="center" paddingLeft={2} paddingRight={2}>
-            <text fg={colors.text} attributes={TextAttributes.BOLD}>
-              About
-            </text>
-          </box>
-          <box height={1} flexShrink={0} border={["bottom"]} borderColor={colors.border} />
-          <box flexGrow={1} minHeight={0} flexDirection="column" paddingTop={1} paddingBottom={1} paddingLeft={2} paddingRight={2}>
-            <Show when={repo().parentRepository}>
-              <text height={1} flexShrink={0} fg={colors.muted}>
-                Forked from
-              </text>
-              <text flexShrink={0} fg={theme.markdownLink} wrapMode="word">
-                <Show when={props.interactive !== false} fallback={repo().parentRepository}>
-                  <a href={new URL(`/${repo().parentRepository}`, repo().url).href}>{repo().parentRepository}</a>
-                </Show>
-              </text>
-              <box height={1} flexShrink={0} />
-            </Show>
-            <text flexShrink={0} fg={colors.text} wrapMode="word">
-              {about().description}
-            </text>
-            <Show when={about().urls.length > 0}>
-              <box height={1} flexShrink={0} />
-              <For each={about().urls}>
-                {(url) => (
-                  <text height={1} flexShrink={0} wrapMode="none" truncate fg={theme.markdownLink}>
-                    <Show when={props.interactive !== false} fallback={displayUrl(url)}>
-                      <a href={url}>{displayUrl(url)}</a>
-                    </Show>
-                  </text>
-                )}
-              </For>
-            </Show>
-            <box height={1} flexShrink={0} />
-            <text height={1} flexShrink={0} fg={colors.muted}>
-              Language
-            </text>
-            <text height={1} flexShrink={0} fg={colors.blue}>
-              {repo().language}
-            </text>
-            <box height={1} flexShrink={0} />
-            <box height={1} flexShrink={0} flexDirection="row">
-              <text width={icons().repository.star ? 2 : 0} fg={colors.muted}>
-                {icons().repository.star}
-              </text>
-              <text fg={colors.text}>{count(repo().stars)} stars</text>
-            </box>
-            <box height={1} flexShrink={0} flexDirection="row">
-              <text width={icons().repository.fork ? 2 : 0} fg={colors.muted}>
-                {icons().repository.fork}
-              </text>
-              <text fg={colors.text}>{count(repo().forks)} forks</text>
-            </box>
-            <box height={1} flexShrink={0} flexDirection="row">
-              <text width={icons().repository.watching ? 2 : 0} fg={colors.muted}>
-                {icons().repository.watching}
-              </text>
-              <text fg={colors.text}>{count(repo().watchers)} watching</text>
-            </box>
-            <box height={1} flexShrink={0} />
-            <text height={1} flexShrink={0} fg={colors.muted}>
-              License
-            </text>
-            <text height={1} flexShrink={0} fg={colors.text}>
-              {repo().license}
-            </text>
-          </box>
-        </box>
-      </Show>
     </box>
   )
 }

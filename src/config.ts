@@ -83,6 +83,7 @@ export function configPath() {
 function savedKeybindings(value: unknown) {
   if (value && typeof value === "object" && !Array.isArray(value)) {
     const {
+      "overview.toggleSidebar": _sidebar,
       "overview.nextDocument": _next,
       "overview.previousDocument": _prev,
       "code.nextDocument": _codeNext,

@@ -527,8 +527,7 @@ export function Settings(props: {
     if (selected() === "details-placement")
       return {
         title: "Details placement",
-        description:
-          "Auto uses a sidebar when space allows. Inline keeps issue and PR details below the title and About above the document.",
+        description: "Auto uses a sidebar when space allows. Inline keeps issue and PR details below the title.",
       }
     if (selected() === "diff-layout")
       return {

@@ -5,7 +5,7 @@ import { defaultConfig } from "../src/config"
 import { App } from "../src/ui/app"
 import { githubDataFixture, repositoryOperationsFixture } from "./fixtures/github-data"
 
-test.each([false, true])("page content starts directly below the tabs with compactHeader=%s", async (compactHeader) => {
+test.each([false, true])("repository tabs leave one blank row before every list with compactHeader=%s", async (compactHeader) => {
   const view = await testRender(
     () => <App data={githubDataFixture} operations={repositoryOperationsFixture} config={{ ...defaultConfig, compactHeader }} />,
     { width: 105, height: 24 },
@@ -13,7 +13,6 @@ test.each([false, true])("page content starts directly below the tabs with compa
   try {
     await view.flush()
     for (const [key, heading] of [
-      ["1", "About"],
       ["2", "4 of 4 commits"],
       ["3", "Open (61)"],
       ["4", "Open (24)"],
@@ -24,9 +23,11 @@ test.each([false, true])("page content starts directly below the tabs with compa
       const rows = view.captureCharFrame().split("\n")
       const tabs = rows.findIndex((row) => row.includes("1 Overview"))
       expect(tabs).toBeGreaterThanOrEqual(0)
-      const headingRow = tabs + (compactHeader ? 1 : 2)
+      const firstPageRow = tabs + (compactHeader ? 1 : 2)
+      const headingRow = firstPageRow + 1
+      expect(rows[firstPageRow]?.trim()).toBe("")
       expect(rows[headingRow]).toContain(heading)
-      if (key !== "1") expect(rows[headingRow + 1]?.trim()).toMatch(/^─+$/)
+      expect(rows[headingRow + 1]?.trim()).toMatch(/^─+$/)
     }
   } finally {
     view.renderer.destroy()

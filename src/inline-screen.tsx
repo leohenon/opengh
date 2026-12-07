@@ -217,13 +217,11 @@ export function InlineScreen(props: { data: InlineScreenData; config: Config }) 
       <Match when={props.data.kind === "overview" && props.data}>
         {(data) => (
           <OverviewScreen
-            inlineAbout
             repo={data().repo}
             documents={ready(data().documents)}
             scrollRef={() => {}}
             interactive={false}
             showScrollbar={false}
-            aboutSidebar="auto"
             pageWidth={props.config.pageWidth}
           />
         )}

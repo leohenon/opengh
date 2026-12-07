@@ -274,7 +274,7 @@ export function Header(props: {
                     </text>
                     <Show when={!props.compact}>
                       <text selectable={false} fg={colors.salmon}>
-                        {active() ? "─".repeat(Bun.stringWidth(tab.label)) : " ".repeat(Bun.stringWidth(tab.label))}
+                        {active() ? "▁".repeat(Bun.stringWidth(tab.label)) : " ".repeat(Bun.stringWidth(tab.label))}
                       </text>
                     </Show>
                   </box>

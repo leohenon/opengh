@@ -267,7 +267,7 @@ test("header prioritizes tabs over repository identity and counts, then reveals 
           // Every displayed shortcut belongs to a full tab, never a clipped label.
           const withoutTabs = narrow.reduce((text, label) => text.replace(label, ""), row())
           expect(withoutTabs.replace(/[‹›\s]/g, "")).toBe("")
-          if (!mode) expect(view.captureCharFrame().split("\n")[4]).toContain("─".repeat(Bun.stringWidth(narrow[index]!)))
+          if (!mode) expect(view.captureCharFrame().split("\n")[4]).toContain("▁".repeat(Bun.stringWidth(narrow[index]!)))
         }
       }
     }

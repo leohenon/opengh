@@ -4,12 +4,26 @@ import type { CodeDirectory, CodeEntry, CodePreview, CodeSnapshot, githubCode } 
 import type { Repo } from "./models"
 import type { ResourceState } from "./repository-state"
 
-type Folder = { name: string; sha: string; selected?: string }
+export type TreeEntry = CodeEntry & { path: string; depth: number }
+type TreeDirectory = { entries: TreeEntry[]; truncated: boolean }
 export type CodeExplorerState = {
   snapshot?: CodeSnapshot
-  folders: Folder[]
-  directory: ResourceState<CodeDirectory>
-  file?: { entry: CodeEntry; resource: ResourceState<CodePreview> }
+  selected?: string
+  expanded: ReadonlyMap<string, ResourceState<TreeDirectory>>
+  directory: ResourceState<TreeDirectory>
+  file?: { entry: TreeEntry; resource: ResourceState<CodePreview> }
+}
+
+export function visibleTree(entries: TreeEntry[], expanded: CodeExplorerState["expanded"]): TreeEntry[] {
+  const rows: TreeEntry[] = []
+  const pending = entries.slice().reverse()
+  while (pending.length) {
+    const row = pending.pop()!
+    rows.push(row)
+    const children = expanded.get(row.path)?.value?.entries
+    if (children) for (let index = children.length - 1; index >= 0; index--) pending.push(children[index]!)
+  }
+  return rows
 }
 
 const loading = <T>(): ResourceState<T> => ({ status: "loading", phase: "load" })
@@ -19,25 +33,30 @@ const failed = <T>(error: unknown): ResourceState<T> => ({
   phase: "load",
   message: error instanceof Error ? error.message : String(error),
 })
+const initial = (): CodeExplorerState => ({ expanded: new Map(), directory: loading() })
+const parentPath = (path: string) => path.split("/").slice(0, -1).join("/")
 
 export function codeUrl(repo: Pick<Repo, "url">, state: CodeExplorerState, entry = state.file?.entry) {
   const commit = state.snapshot?.commit
   if (!commit) return undefined
-  const path = state.folders.slice(1).map((folder) => folder.name)
-  if (entry) path.push(entry.name)
   const type = !entry || entry.kind === "directory" || entry.kind === "submodule" ? "tree" : "blob"
-  return `${repo.url.replace(/\/+$/, "")}/${type}/${commit}${path.length ? "/" + path.map(encodeURIComponent).join("/") : ""}`
+  return `${repo.url.replace(/\/+$/, "")}/${type}/${commit}${entry ? "/" + entry.path.split("/").map(encodeURIComponent).join("/") : ""}`
 }
 
 export function createCodeExplorer(client: typeof githubCode) {
-  const [state, setState] = createSignal<CodeExplorerState>({ folders: [], directory: loading() })
+  const [state, setState] = createSignal(initial())
   const cache = createDetailCache<CodeDirectory | CodePreview>({ maxEntries: 48, maxBytes: 4 * 1024 * 1024, freshMs: Infinity })
   let target: { repo: Repo; branch: string } | undefined
-  let request = new AbortController()
-  function next() {
-    request.abort()
-    request = new AbortController()
-    return request.signal
+  let session = new AbortController()
+  let preview = new AbortController()
+  const pending = new Map<string, Promise<CodeDirectory>>()
+  function reset() {
+    session.abort()
+    preview.abort()
+    session = new AbortController()
+    pending.clear()
+    target = undefined
+    setState(initial())
   }
   async function read<T extends CodeDirectory | CodePreview>(repo: Repo, key: string, signal: AbortSignal, fetch: () => Promise<T>) {
     const id = `${repo.id}:${key}`
@@ -47,48 +66,82 @@ export function createCodeExplorer(client: typeof githubCode) {
     if (!signal.aborted) cache.set(id, value)
     return value
   }
-  const readDirectory = (repo: Repo, tree: string, signal: AbortSignal) =>
-    read(repo, `tree:${tree}`, signal, () => client.directory(repo, tree, { signal }))
+  async function directory(repo: Repo, tree: string, signal: AbortSignal, parent?: TreeEntry): Promise<TreeDirectory> {
+    let result = pending.get(tree)
+    if (!result) {
+      result = read(repo, `tree:${tree}`, signal, () => client.directory(repo, tree, { signal }))
+      pending.set(tree, result)
+    }
+    try {
+      const { entries, truncated } = await result
+      return {
+        truncated,
+        entries: entries.map((entry) => ({
+          ...entry,
+          path: parent ? `${parent.path}/${entry.name}` : entry.name,
+          depth: parent ? parent.depth + 1 : 0,
+        })),
+      }
+    } finally {
+      if (pending.get(tree) === result) pending.delete(tree)
+    }
+  }
   async function load(repo: Repo, branch: string) {
-    const signal = next()
+    reset()
+    const { signal } = session
     target = { repo, branch }
-    setState({ folders: [], directory: loading() })
     try {
       const snapshot = await client.snapshot(repo, branch, { signal })
       if (signal.aborted) return
-      if (!snapshot) {
-        setState({ folders: [], directory: ready({ entries: [], truncated: false }) })
-        return
-      }
-      await enter(repo, snapshot, [{ name: "", sha: snapshot.tree }], signal)
+      const value = snapshot ? await directory(repo, snapshot.tree, signal) : { entries: [], truncated: false }
+      if (!signal.aborted) setState({ ...initial(), snapshot, directory: ready(value) })
     } catch (error) {
-      if (!signal.aborted) setState({ folders: [], directory: failed(error) })
+      if (!signal.aborted) setState({ ...initial(), directory: failed(error) })
     }
   }
-  async function enter(repo: Repo, snapshot: CodeSnapshot, folders: Folder[], signal: AbortSignal) {
-    setState({ snapshot, folders, directory: loading() })
-    try {
-      const value = await readDirectory(repo, folders.at(-1)!.sha, signal)
-      if (!signal.aborted) setState((current) => ({ ...current, directory: ready(value) }))
-    } catch (error) {
-      if (!signal.aborted) setState((current) => ({ ...current, directory: failed(error) }))
+  function select(path: string) {
+    let parent = parentPath(path)
+    while (parent) {
+      if (!state().expanded.has(parent)) path = parent
+      parent = parentPath(parent)
     }
+    setState((current) => (current.selected === path ? current : { ...current, selected: path }))
   }
-  function select(name: string) {
+  function collapse(path: string) {
     setState((current) => {
-      const folder = current.folders.at(-1)
-      if (!folder || folder.selected === name) return current
-      return { ...current, folders: [...current.folders.slice(0, -1), { ...folder, selected: name }] }
+      const expanded = new Map(current.expanded)
+      for (const key of expanded.keys()) if (key === path || key.startsWith(`${path}/`)) expanded.delete(key)
+      return { ...current, expanded, selected: path }
     })
   }
-  async function open(entry: CodeEntry) {
-    const { snapshot, directory } = state()
-    if (!target || !snapshot || !directory.value?.entries.includes(entry)) return
-    select(entry.name)
+  async function toggle(repo: Repo, entry: TreeEntry) {
+    const previous = state().expanded.get(entry.path)
+    if (previous && previous.status !== "error") return collapse(entry.path)
+    const request = loading<TreeDirectory>()
+    const { signal } = session
+    setState((current) => ({ ...current, expanded: new Map(current.expanded).set(entry.path, request) }))
+    let resource: ResourceState<TreeDirectory>
+    try {
+      resource = ready(await directory(repo, entry.sha, signal, entry))
+    } catch (error) {
+      resource = failed(error)
+    }
+    if (!signal.aborted && state().expanded.get(entry.path) === request)
+      setState((current) => ({ ...current, expanded: new Map(current.expanded).set(entry.path, resource) }))
+  }
+  async function open(entry: TreeEntry) {
+    const { snapshot, expanded, directory } = state()
+    const parent = parentPath(entry.path)
+    if (!target || !snapshot || !(parent ? expanded.get(parent) : directory)?.value?.entries.includes(entry)) return
+    select(entry.path)
     const repo = target.repo
-    const folders = state().folders
-    const signal = next()
-    if (entry.kind === "directory") return enter(repo, snapshot, [...folders, { name: entry.name, sha: entry.sha }], signal)
+    if (entry.kind === "directory") return toggle(repo, entry)
+    return previewFile(repo, entry)
+  }
+  async function previewFile(repo: Repo, entry: TreeEntry) {
+    preview.abort()
+    preview = new AbortController()
+    const { signal } = preview
     setState((current) => ({ ...current, file: { entry, resource: loading() } }))
     try {
       const value = await read(repo, `${entry.kind}:${entry.sha}`, signal, () => client.preview(repo, entry, { signal }))
@@ -97,10 +150,9 @@ export function createCodeExplorer(client: typeof githubCode) {
       if (!signal.aborted) setState((current) => ({ ...current, file: { entry, resource: failed(error) } }))
     }
   }
-  function reset() {
-    next()
-    target = undefined
-    setState({ folders: [], directory: loading() })
+  function root() {
+    preview.abort()
+    setState((current) => ({ ...current, file: undefined }))
   }
   return {
     state,
@@ -111,31 +163,21 @@ export function createCodeExplorer(client: typeof githubCode) {
       if (target && (target.repo.id !== repo.id || target.branch !== branch)) reset()
     },
     reset,
-    root() {
-      const { snapshot, folders, file } = state()
-      if (snapshot && target && folders.length > 1) return enter(target.repo, snapshot, folders.slice(0, 1), next())
-      if (file) {
-        next()
-        setState((current) => ({ ...current, file: undefined }))
-      }
-    },
+    root,
     open,
     select,
     back() {
-      const { file, folders, snapshot } = state()
-      if (file) {
-        next()
-        setState((current) => ({ ...current, file: undefined }))
-      } else if (target && snapshot && folders.length > 1) return enter(target.repo, snapshot, folders.slice(0, -1), next())
+      const { expanded, selected, file } = state()
+      if (selected && expanded.has(selected)) collapse(selected)
+      else if (selected && parentPath(selected)) collapse(parentPath(selected))
+      else if (file) root()
     },
     refresh() {
       if (!target) return
-      const { file, folders, snapshot, directory } = state()
-      if (file?.resource.status === "error") return open(file.entry)
-      if (directory.status === "error" && snapshot) return enter(target.repo, snapshot, folders, next())
+      const { file } = state()
+      if (file?.resource.status === "error") return previewFile(target.repo, file.entry)
       return load(target.repo, target.branch)
     },
   }
 }
-
 export type CodeExplorer = ReturnType<typeof createCodeExplorer>

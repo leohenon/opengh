@@ -8,13 +8,12 @@ import {
 } from "@opentui/core"
 import { useRenderer } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, Match, on, onCleanup, Show, Switch, type JSX } from "solid-js"
-import type { CodeExplorerState } from "../../code-explorer"
-import type { CodeEntry, CodePreview } from "../../github/code"
+import { visibleTree, type TreeEntry, type CodeExplorerState } from "../../code-explorer"
+import type { CodePreview } from "../../github/code"
 import type { Repo } from "../../models"
 import { BranchButton } from "../components/branch-button"
 import { GitHubMarkdown } from "../components/github-markdown"
 import { ListLine } from "../components/list-line"
-import { PageShell } from "../components/page-shell"
 import { ResourceStateView } from "../components/resource-state"
 import { SelectableList } from "../components/selectable-list"
 import { fitMiddle, fitText } from "../format"
@@ -116,37 +115,65 @@ export function CodeScreen(props: {
   canOpenBranches: boolean
   showScrollbar: boolean
   onOpenBranches: () => void
-  onOpen: (entry: CodeEntry) => void
-  onSelect: (entry: CodeEntry) => void
+  onOpen: (entry: TreeEntry) => void
+  onSelect: (entry: TreeEntry) => void
   onBack: () => void
-  onOpenGitHub?: (entry?: CodeEntry) => void
-  onCopyUrl?: (entry?: CodeEntry) => void
+  onOpenGitHub?: (entry?: TreeEntry) => void
+  onCopyUrl?: (entry?: TreeEntry) => void
 }) {
   const { colors, theme } = useTheme()
   const icons = useIcons()
   const markdownStyle = createReactiveMarkdownStyle(colors, theme)
   const [wrap, setWrap] = createSignal(true)
-  const entries = createMemo(() => props.state.directory.value?.entries ?? [])
-  const file = () => props.state.file
-  const folder = () => props.state.folders.at(-1)
+  const directory = createMemo(() => props.state.directory.value)
+  const expanded = createMemo(() => props.state.expanded)
+  const entries = createMemo(() => visibleTree(directory()?.entries ?? [], expanded()))
+  const file = createMemo(() => props.state.file)
+  const ref = createMemo(() => props.state.snapshot?.commit)
   const [query, setQuery] = createSignal("")
   const [editingFilter, setEditingFilter] = createSignal(false)
   const needle = createMemo(() => query().trim().toLowerCase())
-  const matches = createMemo(() => (needle() ? entries().filter((entry) => entry.name.toLowerCase().includes(needle())) : entries()))
+  const matches = createMemo(() => (needle() ? entries().filter((entry) => entry.path.toLowerCase().includes(needle())) : entries()))
   const selectedName = () => {
-    const name = folder()?.selected
-    return !needle() || matches().some((entry) => entry.name === name) ? name : matches()[0]?.name
+    const name = props.state.selected
+    return !needle() || matches().some((entry) => entry.path === name) ? name : matches()[0]?.path
   }
+  const [branchSelected, setBranchSelected] = createSignal(false)
+  const branchActive = () => props.filesFocused && props.canOpenBranches && branchSelected()
+  createEffect(() => {
+    if (!props.filesFocused || !props.canOpenBranches) setBranchSelected(false)
+  })
+  useKeyActions(
+    {
+      "navigation.up": () => {
+        if (!branchActive() && selectedName() !== matches()[0]?.path && matches().length) return false
+        setBranchSelected(true)
+      },
+      "navigation.down": () => {
+        if (!branchActive()) return false
+        const first = matches()[0]
+        if (first) {
+          props.onSelect(first)
+          setBranchSelected(false)
+        }
+      },
+      "navigation.activate": () => {
+        if (!branchActive()) return false
+        props.onOpenBranches()
+      },
+    },
+    { when: () => props.interactive && props.filesFocused && props.canOpenBranches && !editingFilter(), priority: 2 },
+  )
   let originalSelection: string | undefined
   const resetFilter = (restore: boolean) =>
     batch(() => {
-      const original = restore && entries().find((entry) => entry.name === originalSelection)
+      const original = restore && entries().find((entry) => entry.path === originalSelection)
       originalSelection = undefined
       setEditingFilter(false)
       setQuery("")
       if (original) props.onSelect(original)
     })
-  const directoryKey = createMemo(() => JSON.stringify([props.repo.id, props.branch, props.state.folders.map((item) => item.name)]))
+  const directoryKey = createMemo(() => JSON.stringify([props.repo.id, props.branch, props.state.snapshot?.commit]))
   createEffect(on(directoryKey, () => resetFilter(false), { defer: true }))
   const prompt = useStatusPrompt()
   createEffect(() => {
@@ -155,7 +182,7 @@ export function CodeScreen(props: {
         prompt.open({
           id: "code-file-filter",
           prefix: "filter:",
-          placeholder: "type to filter this directory",
+          placeholder: "type to filter the file tree",
           value: query,
           onInput: setQuery,
           detail: () => (needle() ? `${matches().length}/${entries().length}` : ""),
@@ -166,8 +193,9 @@ export function CodeScreen(props: {
   useKeyActions(
     {
       "code.filterFiles": () => {
-        if (!needle()) originalSelection = folder()?.selected ?? entries()[0]?.name
+        if (!needle()) originalSelection = props.state.selected ?? entries()[0]?.path
         props.onFocus("files")
+        setBranchSelected(false)
         setEditingFilter(true)
       },
       "navigation.back": () => {
@@ -186,11 +214,24 @@ export function CodeScreen(props: {
     },
     { when: () => props.interactive && editingFilter(), modal: true, priority: 50 },
   )
-  const path = createMemo(() =>
-    [...props.state.folders.slice(1).map((segment) => segment.name), ...(file() ? [file()!.entry.name] : [])].join("/"),
-  )
-  const markdownContext = createMemo(() => ({ repositoryUrl: props.repo.url, ref: props.state.snapshot?.commit, path: path() }))
-  const rootOverview = () => !file() && props.state.folders.length <= 1
+  const path = () => file()?.entry.path ?? ""
+  const label = (entry: TreeEntry) => {
+    const subtree = expanded().get(entry.path)
+    const prefix = entry.kind === "directory" ? (subtree ? "▾ " : "▸ ") : iconPrefix(icons().file)
+    const suffix =
+      subtree?.status === "loading"
+        ? " (…)"
+        : subtree?.status === "error"
+          ? ` (${displayName(subtree.message)}; Enter to retry)`
+          : subtree?.value?.truncated
+            ? " (partial)"
+            : subtree && !subtree.value?.entries.length
+              ? " (empty)"
+              : ""
+    const name = displayName(needle() ? entry.path : entry.name)
+    return `${needle() ? "" : "  ".repeat(entry.depth)}${prefix}${name}${entry.kind === "directory" ? "/" : ""}${suffix}`
+  }
+  const markdownContext = createMemo(() => ({ repositoryUrl: props.repo.url, ref: ref(), path: path() }))
   const truncated = () => props.state.directory.value?.truncated === true
   const bindScrollbar = createScrollbarVisibility(() => props.showScrollbar)
   let scroll: ScrollBoxRenderable | undefined
@@ -214,15 +255,14 @@ export function CodeScreen(props: {
     if (!scroll || scroll.isDestroyed) return false
     scroll.scrollBy(direction * (fraction ? Math.max(1, Math.floor(scroll.viewport.height * fraction)) : 1))
   }
+  const pan = (delta: number) => {
+    if (!source || wrap() || source.maxScrollX <= 0) return false
+    source.scrollX = Math.max(0, Math.min(source.maxScrollX, source.scrollX + delta))
+  }
   useKeyActions(
     {
-      // Claim pan keys even when there is no overflow so they never fall through to tab navigation.
-      "code.panLeft": () => {
-        if (source && !wrap()) source.scrollX = Math.max(0, source.scrollX - 4)
-      },
-      "code.panRight": () => {
-        if (source && !wrap()) source.scrollX = Math.min(source.maxScrollX, source.scrollX + 4)
-      },
+      "code.panLeft": () => pan(-4),
+      "code.panRight": () => pan(4),
       "navigation.up": () => move(-1),
       "navigation.down": () => move(1),
       "navigation.halfPageUp": () => move(-1, 0.5),
@@ -241,10 +281,32 @@ export function CodeScreen(props: {
     { when: () => props.interactive && !props.filesFocused && !!file() },
   )
 
+  const PathHeader = () => (
+    <box flexDirection="row" height={1} flexShrink={0} minWidth={0}>
+      <text fg={colors.blue} flexShrink={0} {...mouseClick(props.onBack, () => props.interactive)}>
+        ‹{" "}
+      </text>
+      <ListLine fg={colors.text} attributes={TextAttributes.BOLD}>
+        {(width) => fitMiddle(`/${displayName(path())}`, width)}
+      </ListLine>
+    </box>
+  )
   return (
-    <PageShell
-      header={
-        <box flexDirection="row" alignItems="center" flexGrow={1} minWidth={0} gap={2}>
+    <box flexDirection="row" paddingX={2} flexGrow={1} minHeight={0} minWidth={0} backgroundColor={colors.canvas}>
+      <box
+        visible={props.showFiles}
+        id="code-directory"
+        width={props.wide ? "30%" : "100%"}
+        maxWidth={props.wide ? 32 : undefined}
+        minWidth={0}
+        minHeight={0}
+        flexShrink={0}
+        flexDirection="column"
+      >
+        <box height={1} flexShrink={0} flexDirection="row" backgroundColor={branchActive() ? colors.panelHover : colors.canvas}>
+          <text width={2} fg={colors.blue}>
+            {branchActive() ? "▌" : " "}
+          </text>
           <BranchButton
             id="code-branch-dropdown"
             branch={props.branch}
@@ -254,174 +316,155 @@ export function CodeScreen(props: {
           />
           <Show when={needle()}>
             <text fg={colors.muted} flexShrink={0}>
+              {" "}
               filter: {matches().length}/{entries().length}
             </text>
           </Show>
-          <Show when={path()}>
-            <box flexDirection="row" flexGrow={2} flexBasis={0} minWidth={0}>
-              <text fg={colors.blue} flexShrink={0} {...mouseClick(props.onBack, () => props.interactive)}>
-                ‹{" "}
-              </text>
-              <ListLine fg={colors.text} attributes={TextAttributes.BOLD}>
-                {(width) => fitMiddle(`/${displayName(path())}`, width)}
-              </ListLine>
-            </box>
-          </Show>
         </box>
-      }
-    >
-      <box flexDirection="row" flexGrow={1} minHeight={0} minWidth={0}>
+        <ResourceStateView resource={props.state.directory} loadingLabel="Loading files…">
+          {() => (
+            <>
+              <SelectableList
+                items={matches()}
+                itemKey={(entry) => entry.path}
+                selectedItemKey={selectedName()}
+                resetKey={directoryKey()}
+                rowHeight={1}
+                active={props.interactive && props.filesFocused && !branchActive()}
+                hideSelection={branchActive()}
+                dimSelection={!props.filesFocused}
+                onMouseFocus={() => {
+                  setBranchSelected(false)
+                  props.onFocus("files")
+                }}
+                mouseActive={props.interactive}
+                showScrollbar={props.showScrollbar}
+                empty={needle() ? "No matching files." : truncated() ? "No files returned" : "No files"}
+                onSelect={props.onSelect}
+                onActivate={(entry) => {
+                  if (entry.kind === "directory") resetFilter(false)
+                  props.onOpen(entry)
+                }}
+                onOpenInBrowser={props.onOpenGitHub}
+                onCopy={props.onCopyUrl}
+              >
+                {(entry, active) => (
+                  <box flexGrow={1} flexBasis={0} minWidth={0}>
+                    <ListLine
+                      fg={entry().kind === "directory" ? colors.blue : colors.text}
+                      attributes={active() ? TextAttributes.BOLD : TextAttributes.NONE}
+                    >
+                      {(width) => fitText(label(entry()), width)}
+                    </ListLine>
+                  </box>
+                )}
+              </SelectableList>
+              <Show when={truncated()}>
+                <text height={1} flexShrink={0} fg={colors.muted}>
+                  Showing a partial file list.
+                </text>
+              </Show>
+            </>
+          )}
+        </ResourceStateView>
+      </box>
+      <Show when={!file()}>
         <box
-          visible={props.showFiles}
-          id="code-directory"
-          width={props.wide && (file() || rootOverview()) ? 32 : "100%"}
+          id="code-overview"
+          visible={props.wide || !props.filesFocused}
+          flexGrow={1}
           minWidth={0}
           minHeight={0}
-          flexShrink={0}
           flexDirection="column"
+          border={props.wide && props.showFiles ? ["left"] : []}
+          borderColor={colors.border}
+          onMouseDown={() => {
+            if (props.interactive) props.onFocus("preview")
+          }}
         >
-          <ResourceStateView resource={props.state.directory} loadingLabel="Loading files…">
-            {() => (
-              <>
-                <SelectableList
-                  items={matches()}
-                  itemKey={(entry) => entry.name}
-                  selectedItemKey={selectedName()}
-                  resetKey={folder()?.sha}
-                  rowHeight={1}
-                  active={props.interactive && props.filesFocused}
-                  dimSelection={!props.filesFocused}
-                  onMouseFocus={() => props.onFocus("files")}
-                  mouseActive={props.interactive}
-                  showScrollbar={props.showScrollbar}
-                  empty={needle() ? "No matching files." : truncated() ? "No files returned" : "No files"}
-                  onSelect={props.onSelect}
-                  onActivate={props.onOpen}
-                  onOpenInBrowser={props.onOpenGitHub}
-                  onCopy={props.onCopyUrl}
-                >
-                  {(entry, active) => (
-                    <box flexGrow={1} flexBasis={0} minWidth={0}>
-                      <ListLine
-                        fg={entry().kind === "directory" ? colors.blue : colors.text}
-                        attributes={active() ? TextAttributes.BOLD : TextAttributes.NONE}
-                      >
-                        {(width) =>
-                          fitText(
-                            `${iconPrefix(entry().kind === "directory" ? icons().navigation.code : icons().file)}${displayName(entry().name)}${entry().kind === "directory" ? "/" : ""}`,
-                            width,
-                          )
-                        }
-                      </ListLine>
-                    </box>
-                  )}
-                </SelectableList>
-                <Show when={truncated()}>
-                  <text height={1} flexShrink={0} fg={colors.muted}>
-                    Showing a partial file list.
-                  </text>
-                </Show>
-              </>
-            )}
-          </ResourceStateView>
+          {props.overview}
         </box>
-        <Show when={rootOverview()}>
+      </Show>
+      <Show when={file()?.entry} keyed>
+        {(entry) => (
           <box
-            id="code-overview"
+            id="code-preview"
             visible={props.wide || !props.filesFocused}
-            flexGrow={1}
-            minWidth={0}
-            minHeight={0}
-            flexDirection="column"
-            border={props.wide && props.showFiles ? ["left"] : []}
-            borderColor={colors.border}
             onMouseDown={() => {
               if (props.interactive) props.onFocus("preview")
             }}
+            flexGrow={1}
+            minHeight={0}
+            minWidth={0}
+            flexDirection="column"
+            border={props.wide && props.showFiles ? ["left"] : []}
+            borderColor={colors.border}
           >
-            {props.overview}
-          </box>
-        </Show>
-        <Show when={file()?.entry} keyed>
-          {(entry) => (
-            <box
-              id="code-preview"
-              visible={props.wide || !props.filesFocused}
-              onMouseDown={() => {
-                if (props.interactive) props.onFocus("preview")
-              }}
-              flexGrow={1}
-              minHeight={0}
-              minWidth={0}
-              flexDirection="column"
-              border={props.wide && props.showFiles ? ["left"] : []}
-              borderColor={colors.border}
-            >
-              <ResourceStateView resource={file()!.resource} loadingLabel="Loading file…">
-                {(preview) => (
-                  <Switch>
-                    <Match when={preview().kind === "unsupported" && preview()}>
-                      {(value) => (
-                        <box flexGrow={1} justifyContent="center" alignItems="center" flexDirection="column">
-                          <text fg={colors.muted}>{previewReason(value())}</text>
-                          <Show when={props.onOpenGitHub}>
-                            <text
-                              fg={colors.blue}
-                              {...mouseClick(
-                                () => props.onOpenGitHub?.(),
-                                () => props.interactive,
-                              )}
-                            >
-                              Open on GitHub
-                            </text>
-                          </Show>
-                        </box>
-                      )}
-                    </Match>
-                    <Match when={preview().kind === "text" && preview()}>
-                      {(value) => (
-                        <scrollbox
-                          ref={(value) => {
-                            scroll = value
-                            bindScrollbar(value)
-                          }}
-                          viewportOptions={{ onMouseScroll: previewWheel }}
-                          focusable={false}
-                          onMouseScroll={(event) => {
-                            if (props.interactive) props.onFocus("preview")
-                            event.stopPropagation()
-                          }}
-                          flexGrow={1}
-                          minWidth={0}
-                          minHeight={0}
-                          scrollY
-                          contentOptions={{ paddingX: 1, alignItems: "stretch" }}
-                        >
-                          <Show
-                            when={/\.(md|markdown|mdown|mkd)$/i.test(path())}
-                            fallback={
-                              <SourcePreview
-                                path={entry.name}
-                                content={previewText(value())}
-                                sourceRef={(value) => (source = value)}
-                                wrap={wrap()}
-                                active={props.interactive && !props.filesFocused}
-                                onToggleWrap={() => setWrap((enabled) => !enabled)}
-                              />
-                            }
+            <PathHeader />
+            <ResourceStateView resource={file()!.resource} loadingLabel="Loading file…">
+              {(preview) => (
+                <Switch>
+                  <Match when={preview().kind === "unsupported" && preview()}>
+                    {(value) => (
+                      <box flexGrow={1} justifyContent="center" alignItems="center" flexDirection="column">
+                        <text fg={colors.muted}>{previewReason(value())}</text>
+                        <Show when={props.onOpenGitHub}>
+                          <text
+                            fg={colors.blue}
+                            {...mouseClick(
+                              () => props.onOpenGitHub?.(),
+                              () => props.interactive,
+                            )}
                           >
-                            <GitHubMarkdown content={previewText(value())} syntaxStyle={markdownStyle()} context={markdownContext()} />
-                          </Show>
-                        </scrollbox>
-                      )}
-                    </Match>
-                  </Switch>
-                )}
-              </ResourceStateView>
-            </box>
-          )}
-        </Show>
-      </box>
-    </PageShell>
+                            Open on GitHub
+                          </text>
+                        </Show>
+                      </box>
+                    )}
+                  </Match>
+                  <Match when={preview().kind === "text" && preview()}>
+                    {(value) => (
+                      <scrollbox
+                        ref={(value) => {
+                          scroll = value
+                          bindScrollbar(value)
+                        }}
+                        viewportOptions={{ onMouseScroll: previewWheel }}
+                        focusable={false}
+                        onMouseScroll={(event) => {
+                          if (props.interactive) props.onFocus("preview")
+                          event.stopPropagation()
+                        }}
+                        flexGrow={1}
+                        minWidth={0}
+                        minHeight={0}
+                        scrollY
+                        contentOptions={{ paddingX: 1, alignItems: "stretch" }}
+                      >
+                        <Show
+                          when={/\.(md|markdown|mdown|mkd)$/i.test(path())}
+                          fallback={
+                            <SourcePreview
+                              path={entry.name}
+                              content={previewText(value())}
+                              sourceRef={(value) => (source = value)}
+                              wrap={wrap()}
+                              active={props.interactive && !props.filesFocused}
+                              onToggleWrap={() => setWrap((enabled) => !enabled)}
+                            />
+                          }
+                        >
+                          <GitHubMarkdown content={previewText(value())} syntaxStyle={markdownStyle()} context={markdownContext()} />
+                        </Show>
+                      </scrollbox>
+                    )}
+                  </Match>
+                </Switch>
+              )}
+            </ResourceStateView>
+          </box>
+        )}
+      </Show>
+    </box>
   )
 }

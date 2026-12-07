@@ -20,10 +20,10 @@ import { ImageCache } from "../src/ui/image-cache"
 import { registerTmuxImages } from "../src/ui/tmux-images"
 import { testRender } from "@opentui/solid"
 import { createSignal } from "solid-js"
-import type { PageWidth, DetailsPlacement, MarkdownStyle } from "../src/config"
+import type { PageWidth, MarkdownStyle } from "../src/config"
 import type { RepositoryDocumentState, ResourceState } from "../src/repository-state"
 import { githubDataFixture, repositoryDocumentsFixture } from "./fixtures/github-data"
-import { OverviewScreen, type AboutSidebar } from "../src/ui/pages/overview"
+import { OverviewScreen } from "../src/ui/pages/overview"
 import { GitHubMarkdown } from "../src/ui/components/github-markdown"
 import { githubTransport } from "../src/github/transport"
 import { createReactiveMarkdownStyle } from "../src/ui/markdown-style"
@@ -461,7 +461,6 @@ test("overview refresh preserves unchanged Markdown blocks and scroll position",
         <OverviewScreen
           repo={repo()}
           documents={documents()}
-          aboutSidebar="hide"
           showScrollbar={false}
           scrollRef={(value) => {
             scroll = value
@@ -574,7 +573,6 @@ test("overview still updates relative links and plain-text mode when the documen
         <OverviewScreen
           repo={githubDataFixture.repo}
           documents={{ status: "ready", value: [document()] }}
-          aboutSidebar="hide"
           showScrollbar={false}
           scrollRef={() => {}}
         />
@@ -612,9 +610,8 @@ test("overview still updates relative links and plain-text mode when the documen
   }
 })
 
-test("overview documents share the reading column in both layouts, with or without About", async () => {
+test("overview documents share the reading column in both layouts", async () => {
   const [layout, setLayout] = createSignal<PageWidth>("centered")
-  const [sidebar, setSidebar] = createSignal<AboutSidebar>("hide")
   const [documents] = createSignal<RepositoryDocumentState[]>([
     {
       ...repositoryDocumentsFixture[0]!,
@@ -632,7 +629,6 @@ test("overview documents share the reading column in both layouts, with or witho
           repo={githubDataFixture.repo}
           documents={{ status: "ready", value: documents() }}
           pageWidth={layout()}
-          aboutSidebar={sidebar()}
           showScrollbar={false}
           scrollRef={() => {}}
         />
@@ -641,24 +637,19 @@ test("overview documents share the reading column in both layouts, with or witho
     { width: 200, height: 30 },
   )
   try {
-    for (const about of ["hide", "show"] as const) {
-      setSidebar(about)
-      setLayout("centered")
-      await settle(view)
-      const prose = () => codeBlocks(view.renderer.root).find((block) => block.content.includes("Overview prose"))!
-      const panel = () => codeBlocks(view.renderer.root).find((block) => block.filetype === "text")!.parent!
-      expect(prose().width).toBe(120)
-      expect(panel().width).toBe(120)
-      const centeredX = prose().screenX
-      setLayout("wide")
-      await settle(view)
-      expect(prose().width).toBeGreaterThan(120)
-      expect(panel().width).toBe(prose().width)
-      expect(prose().screenX).toBeLessThan(centeredX)
-      expect(view.captureCharFrame().includes("About")).toBe(about === "show")
-    }
+    setLayout("centered")
+    await settle(view)
+    const prose = () => codeBlocks(view.renderer.root).find((block) => block.content.includes("Overview prose"))!
+    const panel = () => codeBlocks(view.renderer.root).find((block) => block.filetype === "text")!.parent!
+    expect(prose().width).toBe(120)
+    expect(panel().width).toBe(120)
+    const centeredX = prose().screenX
+    setLayout("wide")
+    await settle(view)
+    expect(prose().width).toBeGreaterThan(120)
+    expect(panel().width).toBe(prose().width)
+    expect(prose().screenX).toBeLessThan(centeredX)
     view.resize(76, 30)
-    setSidebar("hide")
     for (const mode of ["centered", "wide"] as const) {
       setLayout(mode)
       await settle(view)
@@ -674,7 +665,6 @@ test("overview documents share the reading column in both layouts, with or witho
 test.each(["centered", "wide"] as const)(
   "inline About shares the %s reading column and scrolls away in short terminals",
   async (layout) => {
-    const [placement, setPlacement] = createSignal<DetailsPlacement>("auto")
     const [interactive, setInteractive] = createSignal(true)
     let scroll: ScrollBoxRenderable | undefined
     const view = await testRender(
@@ -688,8 +678,6 @@ test.each(["centered", "wide"] as const)(
               value: [{ ...repositoryDocumentsFixture[0]!, resource: { status: "ready", value: "Overview body.\n\n".repeat(20) } }],
             }}
             pageWidth={layout}
-            detailsPlacement={placement()}
-            aboutSidebar="show"
             showScrollbar={false}
             scrollRef={(value) => {
               scroll = value
@@ -709,15 +697,9 @@ test.each(["centered", "wide"] as const)(
       return urls
     }
     const inline = () => scroll!.findDescendantById("overview-inline-about")
-    const sidebar = () => view.renderer.root.findDescendantById("overview-about-sidebar")
     const prose = () => codeBlocks(view.renderer.root).find((block) => block.content.includes("Overview body."))!
     try {
       await settle(view)
-      expect(sidebar()).toBeDefined()
-      expect(inline()).toBeUndefined()
-      setPlacement("inline")
-      await settle(view)
-      expect(sidebar()).toBeUndefined()
       expect(inline()!.x).toBe(prose().x)
       expect(inline()!.width).toBe(prose().width)
       expect(prose().width).toBe(layout === "centered" ? 120 : 152)
@@ -734,9 +716,7 @@ test.each(["centered", "wide"] as const)(
       setInteractive(true)
 
       view.resize(50, 8)
-      setPlacement("auto")
       await settle(view)
-      expect(sidebar()).toBeUndefined()
       expect(scroll!.viewport.width).toBe(46)
       expect(scroll!.viewport.height).toBe(7) // The reading pane reserves one bottom row.
       expect(inline()!.width).toBe(prose().width)
