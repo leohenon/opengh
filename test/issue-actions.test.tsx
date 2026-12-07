@@ -971,7 +971,7 @@ test("comment editor preserves its cursor indicator and draft across expansion a
     replaceEditorText(writer, "# Edited externally")
     await view.flush()
     expect(state().body).toBe("# Edited externally")
-    view.mockInput.pressKey("z", { ctrl: true })
+    view.mockInput.pressKey("-", { ctrl: true })
     await view.flush()
     expect(state().body).toBe(beforeExternalEdit)
 
@@ -1073,7 +1073,7 @@ test("closing issues selects a reason before editing and preserves it through cl
     await view.flush()
     expect(state().body).toBe("")
     expect(state().reason).toBe("not_planned")
-    view.mockInput.pressKey("z", { ctrl: true })
+    view.mockInput.pressKey("-", { ctrl: true })
     await view.flush()
     expect(state().body).toBe("Closing explanation")
     expect(state().reason).toBe("not_planned")

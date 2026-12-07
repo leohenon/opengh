@@ -120,7 +120,7 @@ test("Markdown source is colored by the real parser without changing text, curso
     // back to the plain text color while its replacement highlights are pending.
     await view.renderOnce()
     assertColored("Heading", "markup.heading")
-    view.mockInput.pressKey("z", { ctrl: true })
+    view.mockInput.pressKey("-", { ctrl: true })
     expect(editor.plainText).toBe(source)
     await waitForHighlights(1, "Heading", "markup.heading")
     editor.gotoBufferEnd()
@@ -130,7 +130,7 @@ test("Markdown source is colored by the real parser without changing text, curso
     assertColored("typed", "markup.strong")
     expect(editor.plainText).toBe(source + " **typed**")
     expect(editor.cursorOffset).toBe(typedCursor)
-    view.mockInput.pressKey("z", { ctrl: true })
+    view.mockInput.pressKey("-", { ctrl: true })
     expect(editor.plainText).toBe(source)
     await waitForHighlights(0)
     assertColored("bold", "markup.strong")

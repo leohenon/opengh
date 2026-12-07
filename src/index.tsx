@@ -8,6 +8,7 @@ import { stopGitHubProcesses } from "./github/process"
 import { githubWrites } from "./github/writes"
 import { stopClipboardProcesses } from "./clipboard"
 import { stopCommandProcesses } from "./command-actions"
+import { suspendToShell } from "./external-actions"
 import { saveRepositoryTabBarHidden, saveRepositoryTabs } from "./repository-tabs"
 import { createResumeWriter, loadResume, saveResume } from "./resume"
 import { defaultConfig, loadConfig, saveConfig } from "./config"
@@ -17,7 +18,11 @@ import { launchUsage, parseLaunchArguments, updateUsage, type LaunchOptions } fr
 import { version } from "../package.json"
 
 if (process.argv[2] === "--internal-render-svg") {
-  try { await (await import("./ui/svg-worker")).runSvgWorker(process.argv[3] ?? "") } catch { process.exit(1) }
+  try {
+    await (await import("./ui/svg-worker")).runSvgWorker(process.argv[3] ?? "")
+  } catch {
+    process.exit(1)
+  }
   process.exit(0)
 }
 
@@ -105,8 +110,8 @@ try {
 // OPENGH_DEBUG=1 opens OpenTUI's console instead of the notice.
 const debug = process.env.OPENGH_DEBUG === "1"
 const [unexpectedError, setUnexpectedError] = createSignal<string>()
+const report = (error: unknown) => setUnexpectedError(error instanceof Error ? error.message : String(error))
 if (!debug) {
-  const report = (error: unknown) => setUnexpectedError(error instanceof Error ? error.message : String(error))
   process.on("uncaughtException", report)
   process.on("unhandledRejection", report)
 }
@@ -161,6 +166,11 @@ try {
         initialConfigError={initialConfigError}
         unexpectedError={unexpectedError}
         onDismissUnexpectedError={() => setUnexpectedError(undefined)}
+        onSuspend={
+          process.platform !== "win32" && process.stdin.isTTY && process.stdout.isTTY
+            ? () => void suspendToShell(renderer).catch(report)
+            : undefined
+        }
         onShutdownWork={(work) => void trackSave(work.then(() => {}))}
         services={{
           saveConfig: (config) => trackSave(saveConfig(config)),

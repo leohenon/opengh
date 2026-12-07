@@ -128,6 +128,43 @@ function readySession() {
 }
 
 describe("application root", () => {
+  test("suspend stays global while a repository picker and its input are active", async () => {
+    let suspended = 0
+    const view = await testRender(
+      () => (
+        <Root
+          repositoryArgument="cli/cli"
+          cwd="/work"
+          onSuspend={() => suspended++}
+          initialConfig={{ ...defaultConfig, keybindings: { "global.suspend": ["ctrl+z"] } }}
+          services={{
+            checkForUpdate: async () => undefined,
+            createPullReviewSession: createTestReviewSession,
+            createRepositorySession: readySession,
+            resolveRepository: async () => "cli/cli",
+            resolveLocalRepository: async () => undefined,
+            loadRecentRepositories: async () => ["cli/cli"],
+            rememberRepository: async () => {},
+            loadRepositoryTabPreferences: async () => ({}),
+          }}
+        />
+      ),
+      { width: 100, height: 32 },
+    )
+    active.push(view)
+    await waitForText(view, githubDataFixture.repo.nameWithOwner)
+    view.mockInput.pressKey("S")
+    await view.flush()
+    const input = view.renderer.currentFocusedRenderable as TextareaRenderable
+    await view.mockInput.typeText("draft")
+    view.mockInput.pressKey("z", { ctrl: true })
+    expect(suspended).toBe(1)
+    expect(input.plainText).toBe("draft")
+    expect(view.renderer.isDestroyed).toBe(false)
+    view.mockInput.pressKey("-", { ctrl: true })
+    expect(input.plainText).toBe("")
+  })
+
   test("checks for updates without blocking startup; without room in the status bar, the update shows only in help", async () => {
     const update = deferred<UpdateNotice | undefined>()
     let checks = 0
@@ -1885,7 +1922,7 @@ test.each(["c", "x"])("Ctrl+%s clears and dismisses picker/search inputs, then q
   expect(input.plainText).toBe("")
   expect(view.captureCharFrame()).toContain("cli")
   expect(view.captureCharFrame()).not.toContain("No matching repositories")
-  view.mockInput.pressKey("z", { ctrl: true })
+  view.mockInput.pressKey("-", { ctrl: true })
   await view.flush()
   expect(input.plainText).toBe("query q")
   expect(view.captureCharFrame()).toContain("No matching repositories")
@@ -1963,7 +2000,7 @@ test("Ctrl+C clears a comment draft undoably, dismisses only the active dialog, 
   expect(view.renderer.isDestroyed).toBe(false)
   expect(editor.plainText).toBe("")
   expect(body()).toBe("")
-  view.mockInput.pressKey("z", { ctrl: true })
+  view.mockInput.pressKey("-", { ctrl: true })
   await view.flush()
   expect(editor.plainText).toBe(text)
   expect(body()).toBe(text)

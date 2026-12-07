@@ -81,7 +81,7 @@ test("mention picking is caret-aware, undoable, mouse/keyboard accessible and no
     expect(menu()).toBeUndefined()
     expect(setup.closes()).toBe(0)
     expect(setup.submissions()).toBe(0)
-    view.mockInput.pressKey("z", { ctrl: true })
+    view.mockInput.pressKey("-", { ctrl: true })
     await settle()
     expect(editor.plainText).toBe("@al")
     expect(editor.logicalCursor.col).toBe(3)

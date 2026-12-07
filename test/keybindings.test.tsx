@@ -202,7 +202,7 @@ test("multiline editing remaps movement, newline, deletion and submit without br
 })
 
 for (const Editor of [KeyInput, KeyTextarea]) {
-  test(`${Editor.name} supports Ctrl/Cmd+Z undo and shifted redo`, async () => {
+  test(`${Editor.name} supports Ctrl+- or Cmd+Z undo and shifted redo`, async () => {
     let editor!: TextareaRenderable
     const view = await testRender(
       () => (
@@ -222,14 +222,17 @@ for (const Editor of [KeyInput, KeyTextarea]) {
     active.push(view)
     await view.flush()
     await view.mockInput.pasteBracketedText("draft text")
-    for (const modifier of [{ ctrl: true }, { super: true }]) {
+    for (const [undo, modifier] of [
+      ["-", { ctrl: true }],
+      ["z", { super: true }],
+    ] as const) {
       view.mockInput.pressKey("u", { ctrl: true })
       expect(editor.plainText).toBe("")
-      view.mockInput.pressKey("z", modifier)
+      view.mockInput.pressKey(undo, modifier)
       expect(editor.plainText).toBe("draft text")
       view.mockInput.pressKey("z", { ...modifier, shift: true })
       expect(editor.plainText).toBe("")
-      view.mockInput.pressKey("z", modifier)
+      view.mockInput.pressKey(undo, modifier)
       expect(editor.plainText).toBe("draft text")
     }
   })
@@ -260,7 +263,7 @@ for (const Editor of [KeyInput, KeyTextarea]) {
     active.push(view)
     await view.flush()
     const clock = spyOn(Date, "now").mockReturnValue(1000)
-    const undo = () => view.mockInput.pressKey("z", { ctrl: true })
+    const undo = () => view.mockInput.pressKey("-", { ctrl: true })
     const redo = () => view.mockInput.pressKey("z", { ctrl: true, shift: true })
     try {
       await view.mockInput.typeText("abc")
@@ -336,7 +339,7 @@ for (const Editor of [KeyInput, KeyTextarea]) {
     active.push(view)
     await view.flush()
     const clock = spyOn(Date, "now").mockReturnValue(1000)
-    const undo = () => view.mockInput.pressKey("z", { ctrl: true })
+    const undo = () => view.mockInput.pressKey("-", { ctrl: true })
     const redo = () => view.mockInput.pressKey("z", { ctrl: true, shift: true })
     try {
       await view.mockInput.typeText("abcdef")
@@ -488,7 +491,7 @@ test("issue draft controls and confirmation hints follow remaps without leaking 
   view.mockInput.pressKey("F5")
   expect(view.renderer.root.findDescendantById("issue-comment-preview-scroll")).toBeUndefined()
   await view.flush()
-  view.mockInput.pressKey("z", { ctrl: true })
+  view.mockInput.pressKey("-", { ctrl: true })
   await view.flush()
   expect(state().body).toBe("")
   view.mockInput.pressKey(".", { ctrl: true })
@@ -508,7 +511,7 @@ test("issue draft controls and confirmation hints follow remaps without leaking 
   await view.flush()
   expect(discarded).toBe(1)
   expect(state().body).toBe("")
-  view.mockInput.pressKey("z", { ctrl: true })
+  view.mockInput.pressKey("-", { ctrl: true })
   await view.flush()
   expect(state().body).toBe("qrs?,")
   view.mockInput.pressKey(".", { ctrl: true })
@@ -605,7 +608,7 @@ test("multiline indentation preserves selected Unicode lines and is one undoable
   view.mockInput.pressTab()
   expect(editor.plainText).toBe("  one\n  \t界\nlast")
   expect(editor.getSelectedText()).toContain("界")
-  view.mockInput.pressKey("z", { ctrl: true })
+  view.mockInput.pressKey("-", { ctrl: true })
   expect(editor.plainText).toBe(initial)
   expect(editor.getSelection()).toEqual({ start: 0, end })
   view.mockInput.pressKey(".", { ctrl: true })
@@ -614,7 +617,7 @@ test("multiline indentation preserves selected Unicode lines and is one undoable
   expect(editor.plainText).toBe(initial)
   view.mockInput.pressTab({ shift: true })
   expect(editor.plainText).toBe("one\n界\nlast")
-  view.mockInput.pressKey("z", { ctrl: true })
+  view.mockInput.pressKey("-", { ctrl: true })
   expect(editor.plainText).toBe(initial)
 })
 
@@ -673,13 +676,13 @@ test("single and multiline clears preserve undo, cursor and selection but fresh 
     expect(editor.plainText).toBe("")
     // Repeating Clear on an empty field must not erase the previous clear or typing.
     replaceEditorText(editor, "")
-    view.mockInput.pressKey("z", { ctrl: true })
+    view.mockInput.pressKey("-", { ctrl: true })
     await view.flush()
     expect(editor.plainText).toBe(text)
     expect(value()).toBe(text)
     expect(editor.cursorOffset).toBe(cursor)
     expect(editor.getSelection()).toEqual(selection)
-    view.mockInput.pressKey("z", { ctrl: true })
+    view.mockInput.pressKey("-", { ctrl: true })
     await view.flush()
     expect(editor.plainText).toBe(seed)
     view.mockInput.pressKey(".", { ctrl: true })
@@ -691,7 +694,7 @@ test("single and multiline clears preserve undo, cursor and selection but fresh 
     // A fresh draft resets the stack even when it starts with the same empty text.
     setSession((current) => current + 1)
     await view.flush()
-    view.mockInput.pressKey("z", { ctrl: true })
+    view.mockInput.pressKey("-", { ctrl: true })
     await view.flush()
     expect(editor.plainText).toBe("")
     expect(value()).toBe("")

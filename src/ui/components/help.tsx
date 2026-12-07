@@ -31,6 +31,7 @@ const applicationShortcuts: ShortcutEntry[] = [
   entry("global.switchRepository", "switch repository"),
   entry("global.settings", "settings"),
   entry("global.reloadConfig", "reload configuration"),
+  entry("global.suspend", "suspend to shell (fg to resume)"),
   entry(["global.quit", "global.interrupt"], "quit"),
 ]
 

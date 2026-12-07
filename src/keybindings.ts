@@ -3,6 +3,7 @@ const binding = (keys: string[], description: string) => ({ keys, description })
 
 export const keybindingDefinitions = {
   "global.quit": binding(["q"], "Quit"),
+  "global.suspend": binding(process.platform === "win32" ? [] : ["ctrl+z"], "Suspend to shell"),
   "global.interrupt": binding(["ctrl+c"], "Clear input / close dialog / quit / cancel running command"),
   "global.reloadConfig": binding(["ctrl+r"], "Reload configuration"),
   "global.help": binding(["?"], "Help"),
@@ -112,7 +113,7 @@ export const keybindingDefinitions = {
   "editor.indent": binding(["tab"], "Indent text / selected lines"),
   "editor.outdent": binding(["shift+tab"], "Outdent current / selected lines"),
   "editor.newline": binding(["enter"], "Insert newline (multiline)"),
-  "editor.undo": binding(["ctrl+z", "super+z", "ctrl+-", "ctrl+_"], "Undo"),
+  "editor.undo": binding([...(process.platform === "win32" ? ["ctrl+z"] : []), "super+z", "ctrl+-", "ctrl+_"], "Undo"),
   "editor.redo": binding(["ctrl+shift+z", "super+shift+z", "ctrl+.", "ctrl+^"], "Redo"),
   "editor.word-forward": binding(["alt+f", "alt+right", "ctrl+right"], "Next word"),
   "editor.word-backward": binding(["alt+b", "alt+left", "ctrl+left"], "Previous word"),
@@ -258,10 +259,10 @@ export function resolveKeybindings(overrides?: KeybindingOverrides): ResolvedKey
 
 // Contexts describe simultaneously active application shortcuts. Dialog shortcuts deliberately
 // shadow editor keys (e.g. Ctrl+D discards a draft instead of deleting a character).
+const rootActions: KeyAction[] = ["global.interrupt", "global.reloadConfig", "global.suspend"]
 const globalActions: KeyAction[] = [
   "global.quit",
-  "global.interrupt",
-  "global.reloadConfig",
+  ...rootActions,
   "global.help",
   "global.settings",
   "global.switchRepository",
@@ -289,7 +290,7 @@ const tabs: KeyAction[] = [
 const items: KeyAction[] = ["navigation.activate", "item.open", "item.copy", "view.refresh"]
 const searchActions: KeyAction[] = ["search.start", "search.next", "search.previous"]
 const browse: KeyAction[] = [...globalActions, ...navigationActions, ...tabs, ...items, ...searchActions, "navigation.back"]
-const dialogs: KeyAction[] = ["global.interrupt", "global.reloadConfig", "dialog.close"]
+const dialogs: KeyAction[] = [...rootActions, "dialog.close"]
 const picker: KeyAction[] = [...dialogs, "picker.up", "picker.down", "picker.accept"]
 const multilineActions: KeyAction[] = ["editor.newline", "editor.indent", "editor.outdent"]
 const editor = keyActions.filter((action) => action.startsWith("editor.") && !multilineActions.includes(action))
@@ -436,8 +437,8 @@ export const keybindingContexts: Record<string, KeyAction[]> = {
   commandPreview: [...dialogs, "dialog.confirm", "command.editPath"],
   commandOutput: [...dialogs, ...navigationActions, "command.copyOutput"],
   searchInput: [...dialogs, ...editor, "input.submit"],
-  singleLineEditor: ["global.interrupt", "global.reloadConfig", ...editor, "input.submit"],
-  multilineEditor: ["global.interrupt", "global.reloadConfig", ...editor, ...multilineActions],
+  singleLineEditor: [...rootActions, ...editor, "input.submit"],
+  multilineEditor: [...rootActions, ...editor, ...multilineActions],
 }
 
 export function validateKeybindingConflicts(bindings: ResolvedKeybindings) {

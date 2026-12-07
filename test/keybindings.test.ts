@@ -82,6 +82,8 @@ describe("keybindings", () => {
     }
     expect(() => normalizeKeybindings({ "navigation.down": ["k"] })).toThrow("navigation.up")
     expect(() => normalizeKeybindings({ "global.help": ["j"] })).toThrow("navigation.down")
+    expect(() => normalizeKeybindings({ "global.suspend": ["ctrl+-"] })).toThrow("editor.undo")
+    expect(() => normalizeKeybindings({ "global.suspend": [], "editor.undo": ["ctrl+z"] })).not.toThrow()
     expect(() => normalizeKeybindings({ "diff.panLeft": ["r"] })).toThrow("view.refresh")
     expect(() => normalizeKeybindings({ "diff.toggleComments": ["w"] })).toThrow("diff.toggleWrap")
     expect(() => normalizeKeybindings({ "diff.toggleComments": ["h"] })).toThrow("diff.panLeft")

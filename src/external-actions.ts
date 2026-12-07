@@ -38,21 +38,17 @@ export function resolveDiffViewerCommand(command?: string[], findExecutable = Bu
 export type Terminal = { suspend(): void | Promise<void>; resume(): void | Promise<void>; isDestroyed: boolean }
 const busy = new WeakSet<Terminal>()
 // Acquire before any async preparation, so repeated keys cannot race terminal suspension.
-export async function terminalHandoff<T>(
-  terminal: Terminal,
-  work: (launch: (args: string[], cwd: string) => Promise<void>) => Promise<T>,
-  runner = runExternal,
-) {
+async function handoff<T>(terminal: Terminal, work: (run: (action: () => Promise<void>) => Promise<void>) => Promise<T>) {
   if (busy.has(terminal)) throw new Error("An external tool is already running")
   busy.add(terminal)
   let suspended = false
   try {
-    return await work(async (args, cwd) => {
+    return await work(async (action) => {
       if (terminal.isDestroyed) throw new Error("Terminal closed before external tool launch")
       suspended = true
       await terminal.suspend()
       if (terminal.isDestroyed) throw new Error("Terminal closed before external tool launch")
-      await runner(args, cwd)
+      await action()
     })
   } finally {
     try {
@@ -62,6 +58,33 @@ export async function terminalHandoff<T>(
     }
   }
 }
+export function terminalHandoff<T>(
+  terminal: Terminal,
+  work: (launch: (args: string[], cwd: string) => Promise<void>) => Promise<T>,
+  runner = runExternal,
+) {
+  return handoff(terminal, (run) => work((args, cwd) => run(() => runner(args, cwd))))
+}
+
+export async function suspendToShell(terminal: Terminal) {
+  if (busy.has(terminal) || terminal.isDestroyed) return
+  await handoff(terminal, (run) =>
+    run(async () => {
+      const continued = Promise.withResolvers<void>()
+      process.once("SIGCONT", continued.resolve)
+      // Keep the loop alive and recover if an orphaned job has its SIGTSTP ignored.
+      const fallback = setTimeout(continued.resolve, 1_000)
+      try {
+        process.kill(0, "SIGTSTP")
+        await continued.promise
+      } finally {
+        clearTimeout(fallback)
+        process.off("SIGCONT", continued.resolve)
+      }
+    }),
+  )
+}
+
 export async function runExternal(args: string[], cwd: string) {
   await new Promise<void>((done, reject) => {
     const child = spawn(args[0]!, args.slice(1), { cwd, env: commandEnvironment(), stdio: "inherit" })

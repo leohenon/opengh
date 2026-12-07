@@ -202,6 +202,7 @@ export function Root(props: {
   resumeLocation?: ResumeLocation
   onNavigationChange?: (location: ResumeLocation) => void
   onShortcutTipShown?: () => void
+  onSuspend?: () => void
   cwd: string
   initialConfig?: Config
   initialConfigError?: string
@@ -596,6 +597,7 @@ export function Root(props: {
     <KeybindingsProvider overrides={config().keybindings}>
       <RootShortcuts
         onInterrupt={interrupt}
+        onSuspend={props.onSuspend}
         onQuit={quit}
         onReload={() => void reloadConfig()}
         onBack={() => (view() === "repository" && session.state().status !== "ready" ? returnToRepository() : false)}
@@ -952,13 +954,20 @@ export function Root(props: {
   )
 }
 
-function RootShortcuts(props: { onInterrupt(): false | void; onQuit(): void; onReload(): void; onBack(): boolean }) {
+function RootShortcuts(props: {
+  onInterrupt(): false | void
+  onSuspend?: () => void
+  onQuit(): void
+  onReload(): void
+  onBack(): boolean
+}) {
   const keys = useKeyActions(
     {
       "global.interrupt": (event) => {
         if (props.onInterrupt() === false && !keys.dispatch(event, "dialog.close")) props.onQuit()
       },
       "global.reloadConfig": () => props.onReload(),
+      "global.suspend": () => (props.onSuspend ? props.onSuspend() : false),
     },
     { priority: 1000 },
   )

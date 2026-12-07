@@ -39,6 +39,7 @@ Source: [`src/keybindings.ts`](../src/keybindings.ts).
 | Action                    | Keys     |
 | ------------------------- | -------- |
 | `global.quit`             | `q`      |
+| `global.suspend`          | `ctrl+z` |
 | `global.interrupt`        | `ctrl+c` |
 | `global.reloadConfig`     | `ctrl+r` |
 | `global.help`             | `?`      |
@@ -46,6 +47,8 @@ Source: [`src/keybindings.ts`](../src/keybindings.ts).
 | `global.settings`         | `,`      |
 | `global.switchRepository` | `S`      |
 | `global.toggleTabBar`     | `M`      |
+
+In a Unix shell with job control, `ctrl+z` suspends opengh and returns to the shell without printing the TUI. Run `fg` in the same shell to resume. Use `ctrl+-` to undo edits; to keep `ctrl+z` for undo, set `"global.suspend": []` and include `"ctrl+z"` in `"editor.undo"`.
 
 ### Navigation and search
 
@@ -156,6 +159,6 @@ Type `@` in a comment editor.
 | ---------------- | --------------------------------------------------- |
 | `editor.indent`  | `tab`                                               |
 | `editor.outdent` | `shift+tab`                                         |
-| `editor.undo`    | `ctrl+z`, `super+z`, `ctrl+-`, `ctrl+_`             |
+| `editor.undo`    | `super+z`, `ctrl+-`, `ctrl+_`                       |
 | `editor.redo`    | `ctrl+shift+z`, `super+shift+z`, `ctrl+.`, `ctrl+^` |
 | `editor.submit`  | `alt+enter`                                         |

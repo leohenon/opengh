@@ -236,7 +236,7 @@ for (const parent of ["issue", "pull"] as const) {
       await settle()
       expect(view.renderer.root.findDescendantById("issue-comment-writer")).toBe(expanded)
       expect(view.renderer.root.findDescendantById("mention-completions")).toBeUndefined()
-      view.mockInput.pressKey("z", { ctrl: true })
+      view.mockInput.pressKey("-", { ctrl: true })
       await settle()
       expect(action().body).toBe("Saved **draft** q?hc")
       await view.mockInput.typeText(" expanded")
