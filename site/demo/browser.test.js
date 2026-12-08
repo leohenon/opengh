@@ -136,6 +136,10 @@ test("diff rows and syntax use the native renderer's alignment and palette", asy
   // simply pairing the original patch's -/+ blocks puts them two rows off.
   const render = rows.find((row) => row.left?.text.trim() === "_render(")
   expect(render).toMatchObject({ left: { number: 10 }, right: { number: 16 } })
+  expect(file.syntax.right[16].some((run) => run.changed)).toBe(false)
+  expect(file.syntax.right[23][0]).toMatchObject({ text: "      " })
+  expect(file.syntax.right[23][0].changed).toBeUndefined()
+  expect(file.syntax.right[23][1]).toMatchObject({ text: "()", changed: true })
   const exportLine = file.syntax.right[8]
   expect(exportLine.map((run) => run.text).join("")).toContain("export async function render")
   const keyword = exportLine.find((run) => run.text.includes("export"))

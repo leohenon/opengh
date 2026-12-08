@@ -203,21 +203,26 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .browser-demo .bd-code-line {
+  --bd-line-fill: var(--bd-canvas);
   display: flex;
   min-width: 0;
   overflow: hidden;
   height: 18px;
   white-space: pre;
-  background: var(--bd-canvas);
+  background: var(--bd-line-fill);
+}
+/* Adjacent rows overlap in paint so fractional scaling can't expose the canvas between them. */
+.browser-demo .bd-code-row:has(+ .bd-code-row) > .bd-code-line {
+  box-shadow: 0 1px var(--bd-line-fill);
 }
 .browser-demo .bd-code-line.removed {
-  background: var(--bd-diffRemovedBg);
+  --bd-line-fill: var(--bd-diffRemovedBg);
 }
 .browser-demo .bd-code-line.added {
-  background: var(--bd-diffAddedBg);
+  --bd-line-fill: var(--bd-diffAddedBg);
 }
 .browser-demo .bd-code-line.empty {
-  background: var(--bd-diffEmptyBg);
+  --bd-line-fill: var(--bd-diffEmptyBg);
 }
 .browser-demo .bd-code-line code {
   font: inherit;
@@ -254,6 +259,10 @@
 }
 .browser-demo.is-light .bd-tok {
   color: var(--tk-light);
+}
+.browser-demo .bd-word-change {
+  display: inline-block;
+  vertical-align: top;
 }
 .browser-demo .removed .bd-word-change {
   background: var(--bd-diffWordRemoved);

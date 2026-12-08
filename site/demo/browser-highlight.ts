@@ -139,16 +139,18 @@ function merge(dark: Record<number, Run[]>, light: Record<number, Run[]>) {
       return { run: undefined, end: text.length }
     }
     const runs: CodeRun[] = []
+    const indent = text.length - text.trimStart().length
     for (let offset = 0; offset < text.length;) {
       const a = at(darkRuns, offset)
       const b = at(lightRuns, offset)
-      const end = Math.min(a.end, b.end)
       const changed = a.run?.changed || b.run?.changed
+      const inIndent = offset < indent
+      const end = Math.min(a.end, b.end, changed && inIndent ? indent : text.length)
       runs.push({
         text: text.slice(offset, end),
         ...(a.run?.color ? { dark: a.run.color } : {}),
         ...(b.run?.color ? { light: b.run.color } : {}),
-        ...(changed ? { changed: true } : {}),
+        ...(changed && !inIndent ? { changed: true } : {}),
       })
       offset = end
     }

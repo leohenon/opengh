@@ -1,7 +1,7 @@
 import { createTestReviewSession } from "./fixtures/reviews"
 import { expect, test } from "bun:test"
 import { testRender } from "@opentui/solid"
-import type { ScrollBoxRenderable } from "@opentui/core"
+import { CodeRenderable, type Renderable, type ScrollBoxRenderable } from "@opentui/core"
 import { defaultConfig } from "../src/config"
 import { GitHubApiError } from "../src/github/transport"
 import type { IssueComment, PullRequestDetail } from "../src/models"
@@ -15,6 +15,10 @@ import {
   issueDetailFixture,
   pullContextFixture,
 } from "./fixtures/github-data"
+
+function codeBlocks(node: Renderable): CodeRenderable[] {
+  return [...(node instanceof CodeRenderable ? [node] : []), ...node.getChildren().flatMap(codeBlocks)]
+}
 
 test("Root PR conversation comments use the shared editor, retain drafts, confirm, retry, and reveal the posted comment", async () => {
   const summary = githubDataFixture.pulls.open.value!.items[0]!
@@ -195,6 +199,8 @@ test("Root PR conversation comments use the shared editor, retain drafts, confir
     expect(session.issueAction(number, "pull").body).toBe("")
     expect(session.pullDetail()?.comments.value?.items.filter((item) => item.id === posted.id)).toEqual([posted])
     const scroll = view.renderer.root.findDescendantById("pull-detail-scroll") as ScrollBoxRenderable
+    await Promise.all(codeBlocks(scroll).map((block) => block.highlightingDone))
+    await view.flush()
     expect(scroll.scrollTop).toBeGreaterThan(0)
     expect(view.captureCharFrame()).toContain(body)
     allowed = false
