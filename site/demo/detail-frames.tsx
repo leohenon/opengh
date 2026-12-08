@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core"
+import { CodeRenderable, TextAttributes, type Renderable, type ScrollBoxRenderable } from "@opentui/core"
 import { testRender } from "@opentui/solid"
 import { defaultConfig, type Config } from "../../src/config"
 import { createGitHubClient } from "../../src/github/client"
@@ -197,17 +197,19 @@ const flagBits: Array<[number, number]> = [
   [TextAttributes.STRIKETHROUGH, 16],
 ]
 
+function codeBlocks(node: Renderable): CodeRenderable[] {
+  return [...(node instanceof CodeRenderable ? [node] : []), ...node.getChildren().flatMap(codeBlocks)]
+}
+
 async function settle(view: Awaited<ReturnType<typeof testRender>>) {
-  let previous = ""
-  let stable = 0
-  for (let i = 0; i < 80 && stable < 3; i++) {
+  await view.renderOnce()
+  // Highlighting can trigger Markdown decoration that creates new code blocks.
+  for (let pass = 0; pass < 10; pass++) {
+    await Promise.all(codeBlocks(view.renderer.root).map((block) => block.highlightingDone))
     await view.flush()
-    await Bun.sleep(40) // Markdown and code highlighting finish asynchronously.
-    await view.flush()
-    const frame = view.captureCharFrame()
-    stable = frame === previous ? stable + 1 : 0
-    previous = frame
+    if (codeBlocks(view.renderer.root).every((block) => !block.isHighlighting)) return
   }
+  throw new Error("Demo detail page did not finish highlighting")
 }
 
 async function capture(navigation: InitialNavigation, width: number, mode: Mode) {
