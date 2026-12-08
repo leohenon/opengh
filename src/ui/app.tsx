@@ -207,6 +207,7 @@ export type AppProps = {
   onCommandCaptureCancel?: (cancel: (() => void) | undefined) => void
   focus?: boolean
   onOpenFullApp?: () => void
+  onVisibleScope?: (scope: RepositoryScope) => void
   onEnsureResources?: (scope: RepositoryScope) => void
   initialPage?: Page
   initialNavigation?: InitialNavigation
@@ -487,12 +488,16 @@ function AppContent(props: AppProps) {
     const layout = config().diffLayout
     return layout === "auto" ? undefined : layout
   }
-  const resourceScope = createMemo<RepositoryScope>(() => {
+  const visibleScope = createMemo<RepositoryScope>(() => {
+    if (initialPagePending()) return initialPage
     const current = navigation()
-    return !focus() ? "full" : current.details?.[current.page] || current.diffs?.[current.page] ? "detail" : resolvePage(current.page)
+    return current.details?.[current.page] || current.diffs?.[current.page] ? "detail" : resolvePage(current.page)
   })
   createEffect(() => {
-    const scope = resourceScope()
+    props.onVisibleScope?.(visibleScope())
+  })
+  createEffect(() => {
+    const scope = focus() ? visibleScope() : "full"
     // Retry an ensure deferred during metadata revalidation.
     if (operations().refresh.status !== "loading") props.onEnsureResources?.(scope)
   })

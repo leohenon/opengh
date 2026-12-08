@@ -1,13 +1,16 @@
 import { TextareaRenderable } from "@opentui/core"
 import { useRenderer } from "@opentui/solid"
-import { createEffect, createMemo, createSignal, ErrorBoundary, Match, onCleanup, onMount, Show, Switch } from "solid-js"
+import { createEffect, createMemo, createSignal, ErrorBoundary, Match, onCleanup, onMount, Show, Switch, untrack } from "solid-js"
 import type { DetailTarget, InitialNavigation, NavigationState, Page } from "./navigation"
 import type { LaunchDetail, LaunchLocation, LaunchRef, UnsupportedLaunch } from "./launch-target"
 import { TAGS_NOT_SUPPORTED } from "./link-target"
 import { resumeLocation, type ResumeLocation } from "./resume"
 import {
+  loadRepositoryBranch,
   loadRepositoryBranches,
+  loadRepositoryTab,
   loadRepositoryTabBarHidden,
+  loadRepositoryTabBarHiddenFor,
   loadRepositoryTabs,
   saveRepositoryBranches,
   saveRepositoryTabBarHidden,
@@ -26,11 +29,11 @@ import {
   runCommand,
   type LocalRepository,
 } from "./command-actions"
-import { forgetRepository, loadRecentRepositories, rememberRepository, resolveRepository } from "./github/repository"
+import { forgetRepository, loadRecentRepositories, rememberRepository, resolveStartupRepository } from "./github/repository"
 import { openGitHub } from "./github/browser"
 import { GitHubApiError } from "./github/errors"
 import { openUrl } from "./open-url"
-import { loadGitHubBranchHead, loadGitHubIssueKind, loadGitHubRefCommit, loadGitHubTagExists } from "./github/client"
+import { loadGitHubMetadata, loadGitHubBranchHead, loadGitHubIssueKind, loadGitHubRefCommit, loadGitHubTagExists } from "./github/client"
 import { createInlineComments } from "./inline-comments"
 import { createInlineDrafts, type InlineDrafts } from "./inline-drafts"
 import { createComposeDrafts, createComposeDraftStorage, type ComposeDrafts } from "./compose-drafts"
@@ -41,6 +44,7 @@ import { githubWrites, type GitHubWrites } from "./github/writes"
 import { createPullReviewSession } from "./pull-review-session"
 import type { PullReviewSession } from "./review-types"
 import { createRepositorySession, type RepositoryScope, type RepositorySession } from "./repository-session"
+import type { Repo } from "./models"
 import type { RepositoryState } from "./repository-state"
 import { checkForUpdate, type UpdateNotice } from "./update-check"
 import { App } from "./ui/app"
@@ -57,6 +61,7 @@ import { destinationLabel, LoadingScreen, RepositoryLoadError, RepositoryPicker,
 type View = "resolving" | "picker" | "repository" | "switch" | "launch-error" | "unsupported"
 type LaunchRequest = Omit<InitialNavigation, "detail"> & {
   repository: string
+  verify?: () => Promise<Repo>
   detail?: LaunchDetail
   ref?: LaunchRef
   unsupported?: UnsupportedLaunch
@@ -79,7 +84,7 @@ type ErrorState = Extract<RepositoryState, { status: "error" }>
 
 export type RootServices = {
   checkForUpdate(): Promise<UpdateNotice | undefined>
-  resolveRepository(argument: string | undefined, cwd: string): Promise<string | undefined>
+  resolveRepository(argument: string | undefined, cwd: string): ReturnType<typeof resolveStartupRepository>
   loadIssueKind(repository: string, number: number): Promise<"issue" | "pull">
   loadBranchHead(repository: string, branch: string, options?: { signal: AbortSignal }): Promise<string | undefined>
   loadRefCommit(repository: string, ref: string): Promise<string | undefined>
@@ -87,7 +92,11 @@ export type RootServices = {
   loadRecentRepositories(): Promise<string[]>
   rememberRepository(repository: string): Promise<void>
   forgetRepository(repository: string): Promise<void>
-  loadRepositoryTabPreferences(): Promise<{ tabs?: RepositoryTabs; tabBarHidden?: RepositoryTabBarHidden; branches?: RepositoryBranches }>
+  // Everything saved or, given `only`, just that repository's values: reading everything is slow with
+  // thousands of repositories. `incomplete` says some could not be read, so each repository reads its own.
+  loadRepositoryTabPreferences(only?: {
+    repository: string
+  }): Promise<{ tabs?: RepositoryTabs; tabBarHidden?: RepositoryTabBarHidden; branches?: RepositoryBranches; incomplete?: boolean }>
   saveRepositoryTabs(tabs: RepositoryTabs): Promise<void>
   saveRepositoryTabBarHidden(hidden: RepositoryTabBarHidden): Promise<void>
   saveRepositoryBranches(branches: RepositoryBranches): Promise<void>
@@ -113,7 +122,7 @@ export type RootServices = {
 
 const defaultServices: RootServices = {
   checkForUpdate,
-  resolveRepository,
+  resolveRepository: (argument, cwd) => resolveStartupRepository(argument, cwd, loadGitHubMetadata),
   loadIssueKind: loadGitHubIssueKind,
   loadBranchHead: loadGitHubBranchHead,
   loadRefCommit: loadGitHubRefCommit,
@@ -121,13 +130,14 @@ const defaultServices: RootServices = {
   loadRecentRepositories,
   rememberRepository,
   forgetRepository,
-  async loadRepositoryTabPreferences() {
+  async loadRepositoryTabPreferences(only) {
+    const name = only?.repository
     const [tabs, tabBarHidden, branches] = await Promise.all([
-      loadRepositoryTabs().catch(() => undefined),
-      loadRepositoryTabBarHidden().catch(() => undefined),
-      loadRepositoryBranches().catch(() => undefined),
+      (name ? loadRepositoryTab(name) : loadRepositoryTabs()).catch(() => undefined),
+      (name ? loadRepositoryTabBarHiddenFor(name) : loadRepositoryTabBarHidden()).catch(() => undefined),
+      (name ? loadRepositoryBranch(name) : loadRepositoryBranches()).catch(() => undefined),
     ])
-    return { tabs, tabBarHidden, branches }
+    return { tabs, tabBarHidden, branches, incomplete: !tabs || !tabBarHidden || !branches }
   },
   saveRepositoryTabs,
   saveRepositoryTabBarHidden,
@@ -152,8 +162,28 @@ const defaultServices: RootServices = {
   runCommand,
 }
 
+// Preferences are optional. A stalled filesystem must not hold the repository or picker open forever.
+async function waitForPreference<T>(read: Promise<T>) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      read,
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), 1000)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 function createSavedRepositoryPreference<T>(save: (updates: Record<string, T>) => Promise<void>) {
-  const [values, setValues] = createSignal<Record<string, T>>({})
+  // What is on disk, and what this session chose: loading, however late, never replaces a choice.
+  const [saved, setSaved] = createSignal<Record<string, T>>({})
+  const [chosen, setChosen] = createSignal<Record<string, T>>({})
+  let complete = false
+  const read = (repository: string) =>
+    Object.hasOwn(chosen(), repository.toLowerCase()) ? chosen()[repository.toLowerCase()] : saved()[repository.toLowerCase()]
   let timer: ReturnType<typeof setTimeout> | undefined
   const dirty: Record<string, { value: T }> = {}
   let pendingSave: Promise<void> | undefined
@@ -183,12 +213,20 @@ function createSavedRepositoryPreference<T>(save: (updates: Record<string, T>) =
   }
 
   return {
-    initialize: setValues,
-    read: (repository: string) => values()[repository.toLowerCase()],
+    // A value already read for a repository on its own stays: it is what that repository is showing.
+    load: (values: Record<string, T>) => {
+      complete = true
+      setSaved((current) => ({ ...values, ...current }))
+    },
+    // One repository's value, read before everything has loaded.
+    loadOne: (repository: string, value: T | undefined) => {
+      if (!complete && value !== undefined) setSaved((current) => ({ ...current, [repository.toLowerCase()]: value }))
+    },
+    read,
     remember: (repository: string, value: T) => {
       const key = repository.toLowerCase()
-      if (values()[key] === value) return
-      setValues((current) => ({ ...current, [key]: value }))
+      if (read(key) === value) return
+      setChosen((current) => ({ ...current, [key]: value }))
       dirty[key] = { value }
       clearTimeout(timer)
       timer = setTimeout(() => {
@@ -250,6 +288,34 @@ export function Root(props: {
   const repositoryTabs = createSavedRepositoryPreference(services.saveRepositoryTabs)
   const tabBarHidden = createSavedRepositoryPreference(services.saveRepositoryTabBarHidden)
   const repositoryBranches = createSavedRepositoryPreference(services.saveRepositoryBranches)
+  // Saved preferences load in the background. A repository shown before they arrive reads its own first.
+  const [savedLoaded, setSavedLoaded] = createSignal(false)
+  const [loadedFor, setLoadedFor] = createSignal<ReadonlySet<string>>(new Set())
+  const savedArrived = Promise.withResolvers<void>()
+  const preferenceLoads = new Map<string, Promise<void>>()
+  const preferencesReady = (repository: string) => savedLoaded() || loadedFor().has(repository.toLowerCase())
+  const loadPreferences = (repository: string) => {
+    const key = repository.toLowerCase()
+    if (untrack(() => preferencesReady(key))) return
+    let load = preferenceLoads.get(key)
+    if (!load) {
+      load = waitForPreference(services.loadRepositoryTabPreferences({ repository }))
+        .then(
+          (one) => {
+            repositoryBranches.loadOne(key, one?.branches?.[key])
+            repositoryTabs.loadOne(key, one?.tabs?.[key])
+            tabBarHidden.loadOne(key, one?.tabBarHidden?.[key])
+          },
+          () => {},
+        )
+        .then(() => {
+          preferenceLoads.delete(key)
+          setLoadedFor((names) => new Set(names).add(key))
+        })
+      preferenceLoads.set(key, load)
+    }
+    return load
+  }
   const [configSaving, setConfigSaving] = createSignal(false)
   const [configReloading, setConfigReloading] = createSignal(false)
   const [configReloaded, setConfigReloaded] = createSignal(false)
@@ -450,12 +516,16 @@ export function Root(props: {
   const loadingMessage = createMemo(() => {
     if (view() === "resolving") return "Loading repository…"
     const current = session.state()
-    return view() === "repository" && current.status === "loading" ? "Loading repository…" : undefined
+    if (view() !== "repository") return undefined
+    // A repository's saved tab is its first page, so it is not shown before that has been read.
+    const waiting = current.status === "loading" || (current.status === "ready" && !preferencesReady(current.repository))
+    return waiting ? "Loading repository…" : undefined
   })
   const startupLoading = createMemo<boolean>((startup) => startup && loadingMessage() !== undefined, true)
   createEffect(() => {
     const repository = accessibleRepository()
     if (!repository) return
+    void loadPreferences(repository)
     failedRecents.delete(repository.toLowerCase())
     updateRecent(() => services.rememberRepository(repository))
   })
@@ -471,23 +541,29 @@ export function Root(props: {
   let pendingState: RepositoryReturn | undefined
   let pendingNavigation: (InitialNavigation & { repository: string }) | undefined
   let loadScope: RepositoryScope = "full"
-  const loadRepository = (repository: string, branch?: string) => {
-    const remembered = branch === undefined ? repositoryBranches.read(repository) : undefined
+  const loadRepository = (repository: string, branch?: string, metadata?: Repo) => {
+    const reading = branch === undefined ? loadPreferences(repository) : undefined
+    const remembered = branch === undefined && repositoryBranches.read(repository)
     return session.load(
       repository,
       loadScope,
       undefined,
       branch,
-      remembered
+      reading || remembered
         ? async (signal) => {
+            if (reading) await Promise.race([savedArrived.promise, reading])
+            const remembered = repositoryBranches.read(repository)
+            if (signal.aborted || !remembered) return
             const head = await services.loadBranchHead(repository, remembered, { signal })
             if (head) return remembered
             if (!signal.aborted && !disposed) repositoryBranches.remember(repository, null)
           }
         : undefined,
+      metadata,
     )
   }
-  const open = (repository: string, initial?: InitialNavigation, followingLink = false) => {
+  const open = (repository: string, initial?: InitialNavigation, followingLink = false, metadata?: Repo) => {
+    void loadPreferences(repository)
     if (!followingLink) {
       setRepositoryReturns([])
       pendingState = undefined
@@ -495,13 +571,18 @@ export function Root(props: {
     pendingNavigation = initial ? { ...initial, repository } : undefined
     setLaunchError(undefined)
     const restored = pendingState?.state
-    loadScope = !focus()
-      ? "full"
-      : initial?.detail || initial?.diff || restored?.details?.[restored.page] || restored?.diffs?.[restored.page]
+    loadScope =
+      initial?.detail || initial?.diff || restored?.details?.[restored.page] || restored?.diffs?.[restored.page]
         ? "detail"
-        : (initial?.page ?? restored?.page ?? repositoryTabs.read(repository) ?? "overview")
+        : // Until its saved tab is known, no page's data is asked for: the view asks for its own once shown.
+          (initial?.page ??
+          restored?.page ??
+          repositoryTabs.read(repository) ??
+          (untrack(() => preferencesReady(repository)) ? "overview" : "detail"))
     if (session.code && loadScope === "overview") loadScope = "code"
-    void loadRepository(repository, initial?.branch)
+    session.prioritize?.(loadScope)
+    if (!focus()) loadScope = "full"
+    void loadRepository(repository, initial?.branch, metadata)
     setView("repository")
   }
   const followRepository = (repository: string, initial: InitialNavigation, origin: NavigationState, entry?: NavigationState) => {
@@ -547,7 +628,13 @@ export function Root(props: {
     setView("resolving")
     let detail: DetailTarget | undefined
     let { page, branch } = request
+    let metadata: Repo | undefined
     try {
+      if (request.verify) {
+        metadata = await request.verify()
+        if (renderer.isDestroyed) return
+        request = { ...request, repository: metadata.nameWithOwner, verify: undefined }
+      }
       detail =
         request.detail?.kind === "number"
           ? { kind: await services.loadIssueKind(request.repository, request.detail.number), number: request.detail.number }
@@ -562,7 +649,13 @@ export function Root(props: {
       if (renderer.isDestroyed) return
       const target = request.detail?.kind === "number" ? `#${request.detail.number}` : ""
       const message = error instanceof Error ? error.message : "Could not resolve the link"
-      const title = request.ref ? (request.ref.view === "commit" ? "Commit unavailable" : "Branch unavailable") : "Issue/PR unavailable"
+      const title = request.verify
+        ? "Repository unavailable"
+        : request.ref
+          ? request.ref.view === "commit"
+            ? "Commit unavailable"
+            : "Branch unavailable"
+          : "Issue/PR unavailable"
       setLaunchError({
         ...request,
         title,
@@ -579,7 +672,7 @@ export function Root(props: {
         ...(create ? { create } : {}),
         ...(branch ? { branch } : {}),
       }
-      open(repository, detail || page || diff || create ? { detail, page, diff, ...intent } : undefined)
+      open(repository, detail || page || diff || create ? { detail, page, diff, ...intent } : undefined, false, metadata)
     }
   }
   const openLink = (location: LaunchLocation) => {
@@ -588,6 +681,21 @@ export function Root(props: {
 
   onMount(() => {
     void refreshLocalRepository().catch(() => setLocalRepository(undefined))
+    let savedTabs: RepositoryTabs | undefined
+    let savedSettled = false
+    const allSaved = services
+      .loadRepositoryTabPreferences()
+      .catch(() => undefined)
+      .then((all) => {
+        savedTabs = all?.tabs
+        savedSettled = true
+        if (all?.branches) repositoryBranches.load(all.branches)
+        if (all?.tabs) repositoryTabs.load(all.tabs)
+        if (all?.tabBarHidden) tabBarHidden.load(all.tabBarHidden)
+        if (!all || all.incomplete) return
+        setSavedLoaded(true)
+        savedArrived.resolve()
+      })
     void Promise.all([
       (savedResume ? Promise.resolve(savedResume.repository) : services.resolveRepository(props.repositoryArgument, props.cwd)).catch(
         (error) => {
@@ -596,7 +704,6 @@ export function Root(props: {
         },
       ),
       services.loadRecentRepositories().catch(() => []),
-      services.loadRepositoryTabPreferences().catch(() => undefined),
       props.initialConfig
         ? Promise.resolve(props.initialConfig)
         : services.loadConfig().catch((error) => {
@@ -604,28 +711,28 @@ export function Root(props: {
             setConfigError(configLoadWarning(message))
             return { ...defaultConfig }
           }),
-    ]).then(([resolved, repositories, tabPreferences, loadedConfig]) => {
+    ]).then(async ([resolved, repositories, loadedConfig]) => {
+      if (renderer.isDestroyed) return
+      // Only a first run can be offered the tip, and it has next to nothing saved to wait for.
+      const tip = !!props.onShortcutTipShown && !savedResume && !repositories.length && !loadedConfig.showStatusBarHints
+      if (tip && !savedSettled) await waitForPreference(allSaved)
+      // Usually everything has loaded by now. Otherwise the first repository reads its own.
+      const first = savedResume?.repository ?? (typeof resolved === "string" ? resolved : resolved?.repository)
+      const reading = first === undefined ? undefined : loadPreferences(first)
+      if (reading) await Promise.race([savedArrived.promise, reading])
       if (renderer.isDestroyed) return
       setRecent(repositories)
-      shortcutTipAvailable =
-        !!props.onShortcutTipShown &&
-        !savedResume &&
-        !repositories.length &&
-        !Object.keys(tabPreferences?.tabs ?? {}).length &&
-        !loadedConfig.showStatusBarHints
+      shortcutTipAvailable = tip && savedSettled && !Object.keys(savedTabs ?? {}).length
       setConfig(loadedConfig)
       if (loadedConfig.checkForUpdates) startUpdateCheck()
-      repositoryTabs.initialize(tabPreferences?.tabs ?? {})
-      tabBarHidden.initialize(tabPreferences?.tabBarHidden ?? {})
-      repositoryBranches.initialize(tabPreferences?.branches ?? {})
       if (savedResume) {
         pendingState = savedResume
         open(savedResume.repository, undefined, true)
         return
       }
       if (resolved)
-        return resolveLaunch(
-          launchRequest(resolved, {
+        return resolveLaunch({
+          ...launchRequest(typeof resolved === "string" ? resolved : resolved.repository, {
             initialDetail: props.initialDetail,
             initialPage: props.initialPage,
             initialDiff: props.initialDiff,
@@ -634,7 +741,8 @@ export function Root(props: {
             initialRef: props.initialRef,
             unsupported: props.unsupported,
           }),
-        )
+          verify: typeof resolved === "string" ? undefined : resolved.verify,
+        })
       if (!pickerError()) {
         if (props.repositoryArgument === ".")
           setPickerError(
@@ -655,7 +763,9 @@ export function Root(props: {
         onSuspend={props.onSuspend}
         onQuit={quit}
         onReload={() => void reloadConfig()}
-        onBack={() => (view() === "repository" && session.state().status !== "ready" ? returnToRepository() : false)}
+        onBack={() =>
+          view() === "repository" && (session.state().status !== "ready" || loadingMessage() !== undefined) ? returnToRepository() : false
+        }
       />
       <ThemeProvider name={config().theme} mode={config().colorMode} themes={config().themes}>
         <MotionProvider reduced={config().reducedMotion}>
@@ -778,6 +888,7 @@ export function Root(props: {
                                 initialNavigation={initialNavigation}
                                 focus={focus()}
                                 onOpenFullApp={() => setFocus(false)}
+                                onVisibleScope={(scope) => session.prioritize?.(scope)}
                                 onEnsureResources={(scope) => {
                                   void session.ensure?.(scope)
                                 }}

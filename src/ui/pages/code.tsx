@@ -12,7 +12,7 @@ import {
   type ScrollBoxRenderable,
 } from "@opentui/core"
 import { useRenderer } from "@opentui/solid"
-import { batch, createEffect, createMemo, createSignal, Match, on, onCleanup, Show, Switch, type JSX } from "solid-js"
+import { batch, createEffect, createMemo, createSignal, Match, on, onCleanup, Show, Switch, useContext, type JSX } from "solid-js"
 import { visibleTree, type TreeEntry, type CodeExplorerState } from "../../code-explorer"
 import type { PageWidth } from "../../config"
 import { ReadingColumn } from "../components/reading-column"
@@ -22,6 +22,7 @@ import { BranchButton } from "../components/branch-button"
 import { GitHubMarkdown } from "../components/github-markdown"
 import { ListLine } from "../components/list-line"
 import { ResourceStateView } from "../components/resource-state"
+import { PaneVisible } from "../components/retained-pane"
 import { SelectableList } from "../components/selectable-list"
 import { fitMiddle, fitText } from "../format"
 import { useIcons } from "../icon-style"
@@ -153,6 +154,7 @@ export function CodeScreen(props: {
   const icons = useIcons()
   const markdownStyle = createReactiveMarkdownStyle(colors, theme)
   const [wrap, setWrap] = createSignal(true)
+  const paneVisible = useContext(PaneVisible)
   const directory = createMemo(() => props.state.directory.value)
   const expanded = createMemo(() => props.state.expanded)
   const entries = createMemo(() => visibleTree(directory()?.entries ?? [], expanded()))
@@ -365,41 +367,44 @@ export function CodeScreen(props: {
         <ResourceStateView resource={props.state.directory} loadingLabel="Loading files…">
           {() => (
             <>
-              <SelectableList
-                items={matches()}
-                itemKey={(entry) => entry.path}
-                selectedItemKey={selectedName()}
-                resetKey={directoryKey()}
-                rowHeight={1}
-                active={props.interactive && props.filesFocused && !branchActive()}
-                hideSelection={branchActive()}
-                dimSelection={!props.filesFocused}
-                onMouseFocus={() => {
-                  setBranchSelected(false)
-                  props.onFocus("files")
-                }}
-                mouseActive={props.interactive}
-                showScrollbar={props.showScrollbar}
-                empty={needle() ? "No matching files." : truncated() ? "No files returned" : "No files"}
-                onSelect={props.onSelect}
-                onActivate={(entry) => {
-                  if (entry.kind === "directory") resetFilter(false)
-                  props.onOpen(entry)
-                }}
-                onOpenInBrowser={props.onOpenGitHub}
-                onCopy={props.onCopyUrl}
-              >
-                {(entry, active) => (
-                  <box flexGrow={1} flexBasis={0} minWidth={0}>
-                    <ListLine
-                      fg={entry().kind === "directory" ? colors.blue : colors.text}
-                      attributes={active() ? TextAttributes.BOLD : TextAttributes.NONE}
-                    >
-                      {(width) => fitText(label(entry()), width)}
-                    </ListLine>
-                  </box>
-                )}
-              </SelectableList>
+              <PaneVisible.Provider value={() => paneVisible() && props.showFiles}>
+                <SelectableList
+                  windowed
+                  items={matches()}
+                  itemKey={(entry) => entry.path}
+                  selectedItemKey={selectedName()}
+                  resetKey={directoryKey()}
+                  rowHeight={1}
+                  active={props.interactive && props.filesFocused && !branchActive()}
+                  hideSelection={branchActive()}
+                  dimSelection={!props.filesFocused}
+                  onMouseFocus={() => {
+                    setBranchSelected(false)
+                    props.onFocus("files")
+                  }}
+                  mouseActive={props.interactive}
+                  showScrollbar={props.showScrollbar}
+                  empty={needle() ? "No matching files." : truncated() ? "No files returned" : "No files"}
+                  onSelect={props.onSelect}
+                  onActivate={(entry) => {
+                    if (entry.kind === "directory") resetFilter(false)
+                    props.onOpen(entry)
+                  }}
+                  onOpenInBrowser={props.onOpenGitHub}
+                  onCopy={props.onCopyUrl}
+                >
+                  {(entry, active) => (
+                    <box flexGrow={1} flexBasis={0} minWidth={0}>
+                      <ListLine
+                        fg={entry().kind === "directory" ? colors.blue : colors.text}
+                        attributes={active() ? TextAttributes.BOLD : TextAttributes.NONE}
+                      >
+                        {(width) => fitText(label(entry()), width)}
+                      </ListLine>
+                    </box>
+                  )}
+                </SelectableList>
+              </PaneVisible.Provider>
               <Show when={truncated()}>
                 <text height={1} flexShrink={0} fg={colors.muted}>
                   Showing a partial file list.

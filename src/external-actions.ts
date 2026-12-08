@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { rm, writeFile } from "node:fs/promises"
 import { basename, join } from "node:path"
 import { commandEnvironment } from "./command-actions"
 import type { DiffContent } from "./models"
+import { temporaryDiffDirectory } from "./temporary"
 
 export function validateExternalCommand(value: unknown): string[] {
   if (!Array.isArray(value) || !value.length || value.some((arg) => typeof arg !== "string" || arg.includes("\0")) || !value[0].trim())
@@ -107,7 +107,7 @@ export async function openExternalDiff(
       const command = resolveDiffViewerCommand(options.command)
       if (!command.some((arg) => arg.includes("{patch}"))) throw new Error("Add {patch} to diffViewerCommand.")
       if (options.content?.kind !== "patch") throw new Error("Patch unavailable. Reload the full diff.")
-      const directory = await mkdtemp(join(tmpdir(), "opengh-diff-"))
+      const directory = await temporaryDiffDirectory()
       try {
         const patch = join(directory, "diff.patch")
         await writeFile(patch, options.content.patch, { mode: 0o600 })

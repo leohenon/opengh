@@ -3136,3 +3136,37 @@ test.each(["overview", "files"])("the session reuses README content with %s firs
   expect(ready(session).data.documents.value![0]!.resource.value).toBe(`# ${sha}`)
   expect(reads).toEqual(["a".repeat(40), sha])
 })
+
+test("a full launch with a visible tab starts its lists first without skipping, duplicating or restarting background reads", async () => {
+  const calls: string[] = []
+  const priorities: (() => boolean)[] = []
+  const session = createRepositorySession(
+    loaders({
+      metadata: async () => {
+        throw new Error("Local discovery already verified metadata")
+      },
+      issues: async (_repo, list, _page, options) => {
+        calls.push(`issues:${list}`)
+        priorities.push(options!.background!)
+        return { items: [], hasMore: false }
+      },
+      pulls: async (_repo, list, _page, options) => {
+        calls.push(`pulls:${list}`)
+        priorities.push(options!.background!)
+        return { items: [], hasMore: false }
+      },
+    }),
+  )
+  session.prioritize!("pulls")
+  const repo = githubDataFixture.repo
+  await session.load(repo.nameWithOwner, "full", undefined, undefined, undefined, repo)
+  expect(calls).toEqual(["pulls:open", "pulls:closed", "issues:open", "issues:closed"])
+  expect(priorities.map((p) => p())).toEqual([false, false, true, true])
+  session.prioritize!("issues")
+  expect(priorities.map((p) => p())).toEqual([true, true, false, false])
+  await session.ensure!("issues")
+  expect(calls.length).toBe(4)
+  expect(ready(session).data.runs.status).toBe("ready")
+  await session.load("not/the-same-repo", "detail", undefined, undefined, undefined, repo)
+  expect(session.state().status).toBe("error")
+})

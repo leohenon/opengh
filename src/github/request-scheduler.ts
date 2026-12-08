@@ -11,7 +11,7 @@ const isSearch = (path: string) => /^\/?search\//.test(path)
 // reject locally rather than queueing stale polling reads or delayed writes.
 export class GitHubRequestScheduler {
   private active = 0
-  private queue: (() => void)[] = []
+  private queue: { start(): void; background?: () => boolean }[] = []
   private core: Cooldown = { blockedUntil: 0, backoff: MIN_BACKOFF_MS }
   private search: Cooldown = { blockedUntil: 0, backoff: MIN_BACKOFF_MS }
 
@@ -25,7 +25,7 @@ export class GitHubRequestScheduler {
     throw new GitHubApiError(path, message, 429)
   }
 
-  async run<T>(path: string, task: () => Promise<T>, signal?: AbortSignal, write = false): Promise<T> {
+  async run<T>(path: string, task: () => Promise<T>, signal?: AbortSignal, write = false, background?: () => boolean): Promise<T> {
     let acquired = false
     try {
       // Only failures before task dispatch are known unsent. In particular,
@@ -46,14 +46,15 @@ export class GitHubRequestScheduler {
               reject(error)
             }
           }
+          const entry = { start, background }
           const abort = () => {
-            const index = this.queue.indexOf(start)
+            const index = this.queue.indexOf(entry)
             if (index !== -1) this.queue.splice(index, 1)
             reject(signal?.reason)
           }
           if (this.active < MAX_CONCURRENT_REQUESTS) start()
           else {
-            this.queue.push(start)
+            this.queue.push(entry)
             signal?.addEventListener("abort", abort, { once: true })
           }
         })
@@ -68,7 +69,11 @@ export class GitHubRequestScheduler {
     } finally {
       if (acquired) {
         this.active--
-        while (this.active < MAX_CONCURRENT_REQUESTS && this.queue.length) this.queue.shift()!()
+        while (this.active < MAX_CONCURRENT_REQUESTS && this.queue.length) {
+          // Re-evaluate at dispatch: switching tabs promotes its already queued reads, without restarting them.
+          const next = this.queue.findIndex((entry) => !entry.background?.())
+          this.queue.splice(Math.max(0, next), 1)[0]!.start()
+        }
       }
     }
   }

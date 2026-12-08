@@ -24,7 +24,13 @@ export type SearchTarget = {
 }
 type Session = { query: string; current?: string }
 type Draft = { query: string; restore(): void; anchor: number; previous?: string }
-const SearchContext = createContext<{ register(target: SearchTarget): () => void }>()
+const SearchContext = createContext<{ register(target: SearchTarget): () => void; searching(): boolean }>()
+
+// Whether the page is being searched: a search reads rendered text, so a list that mounts only some of
+// its rows must mount them all for as long as one lasts.
+export function useSearching() {
+  return useContext(SearchContext)?.searching ?? (() => false)
+}
 
 export function useSearchTarget(target: SearchTarget) {
   const context = useContext(SearchContext)
@@ -173,6 +179,7 @@ export function SearchProvider(props: { identity: string; enabled: boolean; scop
   return (
     <SearchContext.Provider
       value={{
+        searching: () => props.scope === undefined && (!!draft() || !!session().query),
         register(target) {
           setTargets((targets) => [...targets, target])
           return () => {

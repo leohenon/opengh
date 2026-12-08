@@ -1682,7 +1682,6 @@ export function createGitHubClient(transport: GitHubTransport, commentStorage?: 
   const pull = async (repository: RepositoryReference, number: number, options?: RequestOptions): Promise<PullRequestDetail> => {
     const item = await transport.json<PullDetailResponse>(`${repositoryPath(repository)}/pulls/${number}`, options)
     options?.budget?.consumeItems(1)
-    const reactions = await bodyReactions(repository, number, "pull", options)
     const detail = pullDetail(item)
     const references = await textReferences(
       repository,
@@ -1695,7 +1694,12 @@ export function createGitHubClient(transport: GitHubTransport, commentStorage?: 
       true,
       options,
     )
-    return withPullPermissions(repository, number, { ...detail, ...reactions, ...(references.length ? { references } : {}) }, options)
+    // Both reads depend on the PR, not on each other. Preserve independent capability/error handling.
+    const [authorized, reactions] = await Promise.all([
+      withPullPermissions(repository, number, detail, options),
+      bodyReactions(repository, number, "pull", options),
+    ])
+    return { ...authorized, ...reactions, ...(references.length ? { references } : {}) }
   }
 
   const pullMergeMessage = async (

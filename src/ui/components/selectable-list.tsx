@@ -1,17 +1,21 @@
-import { MouseButton, RGBA, type BoxRenderable, type ScrollBoxRenderable } from "@opentui/core"
-import { useKeyboard } from "@opentui/solid"
+import { MouseButton, RGBA, type BoxRenderable, type Renderable, type ScrollBoxRenderable } from "@opentui/core"
+import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { useKeyActions } from "../keybindings"
-import { createEffect, createMemo, createSignal, Index, on, onCleanup, Show, type Accessor, type JSX } from "solid-js"
+import { createEffect, createMemo, createSignal, Index, on, onCleanup, Show, useContext, type Accessor, type JSX } from "solid-js"
 import { mouseHover, type MousePosition } from "../mouse"
 import { fitText } from "../format"
 import { scrollRowIntoView } from "../scroll-selection"
-import { ListLine } from "./list-line"
+import { ListLine, ListLineWidth, type LineWidth } from "./list-line"
+import { PaneVisible } from "./retained-pane"
 import { useTheme } from "../theme"
 import { createScrollbarVisibility } from "../scrollbar-visibility"
 import { createRenderedSearch } from "../rendered-search"
-import { useSearchTarget } from "../search-context"
+import { useSearchTarget, useSearching } from "../search-context"
 
 type ItemKey = string | number
+// A mounted row costs memory whether or not it is on screen. A `windowed` list longer than this mounts
+// only the rows around its viewport, except while a search of its page needs the rendered text of them all.
+const WINDOW_ABOVE = 300
 
 export function SelectableList<T>(props: {
   items: readonly T[]
@@ -20,6 +24,8 @@ export function SelectableList<T>(props: {
   active: boolean
   hideSelection?: boolean
   dimSelection?: boolean
+  // For lists that can arrive thousands of rows long at once.
+  windowed?: boolean
   searchRetain?: () => boolean
   mouseActive?: boolean
   onMouseFocus?: () => void
@@ -57,6 +63,41 @@ export function SelectableList<T>(props: {
   const bindScrollbar = createScrollbarVisibility(() => props.showScrollbar === true)
 
   const rowHeight = () => props.rowHeight ?? 3
+  const renderer = useRenderer()
+  const dimensions = useTerminalDimensions()
+  // Where the viewport is, or is about to be once the scrollbox has laid out the rows.
+  const [scrollTop, setScrollTop] = createSignal(0)
+  const searching = useSearching()
+  const paneVisible = useContext(PaneVisible)
+  const windowing = () => props.windowed === true && props.items.length > WINDOW_ABOVE && !(searching() && paneVisible())
+  const inList = (node: Renderable | null) => {
+    for (; node; node = node.parent) if (node === list) return true
+    return false
+  }
+  const selecting = () => {
+    const selection = renderer.getSelection()
+    if (!selection) return false
+    return inList(renderer.getSelectionContainer()) || [...selection.selectedRenderables, ...selection.touchedRenderables].some(inList)
+  }
+  // The mounted rows: [first, end). A screen is the most rows the viewport can show, one of them partly.
+  const mounted = createMemo<readonly [number, number]>(
+    (previous) => {
+      const count = props.items.length
+      if (!windowing()) return [0, count]
+      const screen = Math.ceil(dimensions().height / rowHeight()) + 1
+      const top = Math.max(0, Math.min(Math.floor(scrollTop() / rowHeight()), count - screen))
+      const first = previous[0]
+      const end = Math.min(previous[1], count)
+      // Selected text belongs to its rows, so none of them unmounts while the selection lasts.
+      const held = selecting()
+      // Rows that still cover the screen stay as they are, so scrolling within them changes nothing.
+      if (first <= top && top + screen <= end && (held || end - first <= 3 * screen)) return [first, end]
+      const around = [Math.max(0, top - screen), Math.min(count, top + 2 * screen)] as const
+      return held ? [Math.min(first, around[0]), Math.max(end, around[1])] : around
+    },
+    [0, 0],
+    { equals: (a, b) => a[0] === b[0] && a[1] === b[1] },
+  )
   const listHeight = () => Math.floor(Math.max(0, containerHeight()) / rowHeight()) * rowHeight()
   const updateContainerHeight = () => {
     const height = container?.height ?? 0
@@ -70,16 +111,20 @@ export function SelectableList<T>(props: {
 
   const revealSelection = () => {
     const index = indexOfSelection()
+    let top: number | undefined
     if (
       followSelection &&
       (props.active || props.selectedItemKey !== undefined || (searchSelection() && props.searchRetain?.())) &&
       list &&
       index >= 0
     ) {
-      scrollRowIntoView(list, index, rowHeight())
+      top = scrollRowIntoView(list, index, rowHeight())
       // Selection-driven scrolling emits the same native change event as the mouse.
       followSelection = true
     }
+    // Before layout the scrollbox may not reach a position yet: mount the rows it is heading for. Anything
+    // asked for earlier and since superseded is dropped here.
+    if (list) setScrollTop(top ?? pendingTop ?? list.scrollTop)
   }
 
   const restoreTop = () => {
@@ -243,6 +288,7 @@ export function SelectableList<T>(props: {
   )
 
   const onScrollChange = () => {
+    if (list) setScrollTop(list.scrollTop)
     // Native wheel/scrollbar browsing may intentionally leave the selected row offscreen.
     if (restoringTop) return
     pendingTop = undefined
@@ -262,6 +308,84 @@ export function SelectableList<T>(props: {
     const threshold = props.endThreshold ?? 3
     if (!searchSelection() && props.active && (props.items.length === 0 || index >= props.items.length - threshold)) props.onEndReached?.()
   })
+
+  // The widths of a row's lines, in the order the row creates them.
+  const lineWidths: ReturnType<typeof createSignal<LineWidth>>[] = []
+  const Row = (row: { item: Accessor<T>; index: number }) => {
+    const active = () => !props.hideSelection && (props.selectedItemKey ?? selectedKey()) === props.itemKey(row.item())
+    const hover = mouseHover(mouseActive, () => props.itemKey(row.item()))
+    onCleanup(() => {
+      searchRows.get(row.index)?.dispose()
+      searchRows.delete(row.index)
+    })
+    return (
+      <box
+        ref={(box) => {
+          searchRows.set(
+            row.index,
+            createRenderedSearch(box, {
+              exclude: (node) => node === box.getChildren()[0],
+              get matchBackground() {
+                return RGBA.fromHex(colors.searchMatchBg)
+              },
+              get matchForeground() {
+                return RGBA.fromHex(colors.searchMatchFg)
+              },
+              get activeBackground() {
+                return RGBA.fromHex(colors.searchCurrentMatchBg)
+              },
+              get activeForeground() {
+                return RGBA.fromHex(colors.searchCurrentMatchFg)
+              },
+            }),
+          )
+        }}
+        width="100%"
+        minWidth={0}
+        overflow="hidden"
+        height={rowHeight()}
+        flexShrink={0}
+        flexDirection="row"
+        alignItems="flex-start"
+        paddingRight={1}
+        {...hover.handlers}
+        opacity={active() && props.dimSelection ? 0.55 : 1}
+        backgroundColor={active() ? colors.panelHover : hover.hovered() ? colors.panel : (props.backgroundColor ?? colors.canvas)}
+        onMouseDown={(event) => {
+          mousePress = undefined
+          if (!mouseActive() || (event.button !== MouseButton.LEFT && (event.button !== MouseButton.RIGHT || !props.onContextMenu))) return
+          event.preventDefault()
+          event.stopPropagation()
+          props.onMouseFocus?.()
+          mousePress = { key: props.itemKey(row.item()), x: event.x, y: event.y, button: event.button }
+        }}
+        onMouseUp={(event) => {
+          const press = mousePress
+          mousePress = undefined
+          const clicked = row.item()
+          if (
+            !press ||
+            !mouseActive() ||
+            event.button !== press.button ||
+            press.key !== props.itemKey(clicked) ||
+            press.x !== event.x ||
+            press.y !== event.y
+          )
+            return
+          event.preventDefault()
+          event.stopPropagation()
+          selectIndex(row.index)
+          if (event.button === MouseButton.RIGHT) props.onContextMenu?.(clicked, { x: event.x, y: event.y })
+          else props.onActivate?.(clicked)
+        }}
+      >
+        <text width={2} fg={colors.blue}>
+          {active() && !props.dimSelection ? "▌" : " "}
+        </text>
+        {props.children(row.item, active)}
+      </box>
+    )
+  }
 
   return (
     <box
@@ -330,87 +454,30 @@ export function SelectableList<T>(props: {
             </box>
           }
         >
+          <Show when={mounted()[0] > 0}>
+            <box height={mounted()[0] * rowHeight()} flexShrink={0} />
+          </Show>
           <Index each={props.items}>
-            {(item, index) => {
-              const active = () => !props.hideSelection && (props.selectedItemKey ?? selectedKey()) === props.itemKey(item())
-              const hover = mouseHover(mouseActive, () => props.itemKey(item()))
-              onCleanup(() => {
-                searchRows.get(index)?.dispose()
-                searchRows.delete(index)
-              })
-              return (
-                <box
-                  ref={(row) => {
-                    searchRows.set(
-                      index,
-                      createRenderedSearch(row, {
-                        exclude: (node) => node === row.getChildren()[0],
-                        get matchBackground() {
-                          return RGBA.fromHex(colors.searchMatchBg)
-                        },
-                        get matchForeground() {
-                          return RGBA.fromHex(colors.searchMatchFg)
-                        },
-                        get activeBackground() {
-                          return RGBA.fromHex(colors.searchCurrentMatchBg)
-                        },
-                        get activeForeground() {
-                          return RGBA.fromHex(colors.searchCurrentMatchFg)
-                        },
-                      }),
+            {(item, index) =>
+              props.windowed ? (
+                <Show when={mounted()[0] <= index && index < mounted()[1]}>
+                  {(() => {
+                    let line = 0
+                    return (
+                      <ListLineWidth.Provider value={() => (lineWidths[line++] ??= createSignal<LineWidth>())}>
+                        <Row item={item} index={index} />
+                      </ListLineWidth.Provider>
                     )
-                  }}
-                  width="100%"
-                  minWidth={0}
-                  overflow="hidden"
-                  height={rowHeight()}
-                  flexShrink={0}
-                  flexDirection="row"
-                  alignItems="flex-start"
-                  paddingRight={1}
-                  {...hover.handlers}
-                  opacity={active() && props.dimSelection ? 0.55 : 1}
-                  backgroundColor={active() ? colors.panelHover : hover.hovered() ? colors.panel : (props.backgroundColor ?? colors.canvas)}
-                  onMouseDown={(event) => {
-                    mousePress = undefined
-                    if (
-                      !mouseActive() ||
-                      (event.button !== MouseButton.LEFT && (event.button !== MouseButton.RIGHT || !props.onContextMenu))
-                    )
-                      return
-                    event.preventDefault()
-                    event.stopPropagation()
-                    props.onMouseFocus?.()
-                    mousePress = { key: props.itemKey(item()), x: event.x, y: event.y, button: event.button }
-                  }}
-                  onMouseUp={(event) => {
-                    const press = mousePress
-                    mousePress = undefined
-                    const clicked = item()
-                    if (
-                      !press ||
-                      !mouseActive() ||
-                      event.button !== press.button ||
-                      press.key !== props.itemKey(clicked) ||
-                      press.x !== event.x ||
-                      press.y !== event.y
-                    )
-                      return
-                    event.preventDefault()
-                    event.stopPropagation()
-                    selectIndex(index)
-                    if (event.button === MouseButton.RIGHT) props.onContextMenu?.(clicked, { x: event.x, y: event.y })
-                    else props.onActivate?.(clicked)
-                  }}
-                >
-                  <text width={2} fg={colors.blue}>
-                    {active() && !props.dimSelection ? "▌" : " "}
-                  </text>
-                  {props.children(item, active)}
-                </box>
+                  })()}
+                </Show>
+              ) : (
+                <Row item={item} index={index} />
               )
-            }}
+            }
           </Index>
+          <Show when={mounted()[1] < props.items.length}>
+            <box height={(props.items.length - mounted()[1]) * rowHeight()} flexShrink={0} />
+          </Show>
         </Show>
       </scrollbox>
       <box flexGrow={1} minHeight={0} />

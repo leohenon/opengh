@@ -827,3 +827,27 @@ test("REST errors include GitHub's reasons from the response body", async () => 
     spawn.mockRestore()
   }
 })
+
+test("a tab switch promotes queued reads without consuming an extra slot or reordering foreground writes", async () => {
+  const scheduler = new GitHubRequestScheduler()
+  const gate = Promise.withResolvers<void>()
+  const busy = Array.from({ length: 4 }, () => scheduler.run("busy", () => gate.promise))
+  let visible = "issues"
+  const order: string[] = []
+  const queue = (name: string, write = false) =>
+    scheduler.run(
+      name,
+      async () => {
+        order.push(name)
+      },
+      undefined,
+      write,
+      write ? undefined : () => visible !== name,
+    )
+  const requests = [queue("issues"), queue("write", true), queue("pulls"), queue("other")]
+  visible = "pulls"
+  expect(order).toEqual([])
+  gate.resolve()
+  await Promise.all([...busy, ...requests])
+  expect(order).toEqual(["write", "pulls", "issues", "other"])
+})

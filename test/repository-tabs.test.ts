@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { loadRepositoryTabs, saveRepositoryTabs } from "../src/repository-tabs"
+import { loadRepositoryTab, loadRepositoryTabs, saveRepositoryTabs } from "../src/repository-tabs"
 
 const directories: string[] = []
 
@@ -112,4 +112,24 @@ test("concurrent saves retain independent repositories and override legacy histo
     "owner/b": "pulls",
     "owner/legacy": "commits",
   })
+})
+
+test("one repository's tab loads on its own, without the other repositories' files or values", async () => {
+  const path = join(await temporaryDirectory(), "repository-state.json")
+  expect(await loadRepositoryTab("owner/a", path)).toEqual({})
+  await saveRepositoryTabs({ "owner/a": "issues", "owner/b": "pulls" }, path)
+  expect(await loadRepositoryTab("Owner/A", path)).toEqual({ "owner/a": "issues" })
+  expect(await loadRepositoryTab("owner/new", path)).toEqual({})
+  expect(await loadRepositoryTab("not a repository", path)).toEqual({})
+  // Another repository's unreadable file fails the full load, but not this one.
+  await writeFile(join(`${path}.d`, "owner%2Fbroken.json"), "x".repeat(5000))
+  await expect(loadRepositoryTabs(path)).rejects.toThrow("byte limit")
+  expect(await loadRepositoryTab("owner/b", path)).toEqual({ "owner/b": "pulls" })
+  // The original aggregate file still counts until the repository is saved on its own, and only for that repository.
+  await writeFile(path, JSON.stringify({ "owner/a": "overview", "owner/legacy": "commits" }))
+  expect(await loadRepositoryTab("owner/a", path)).toEqual({ "owner/a": "issues" })
+  expect(await loadRepositoryTab("owner/legacy", path)).toEqual({ "owner/legacy": "commits" })
+  // A file that names another repository is ignored, as in the full load.
+  await writeFile(join(`${path}.d`, "owner%2Fother.json"), JSON.stringify({ "owner/a": "actions" }))
+  expect(await loadRepositoryTab("owner/other", path)).toEqual({})
 })

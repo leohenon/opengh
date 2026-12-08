@@ -6,7 +6,14 @@ import { githubWrites, type GitHubWrites } from "./writes"
 
 export { GitHubApiError, GitHubRequestNotSentError, isDefiniteRejection } from "./errors"
 
-export type RequestOptions = { signal?: AbortSignal; maxBytes?: number; limitMessage?: string; jq?: string; budget?: RequestBudget }
+export type RequestOptions = {
+  background?: () => boolean
+  signal?: AbortSignal
+  maxBytes?: number
+  limitMessage?: string
+  jq?: string
+  budget?: RequestBudget
+}
 
 export type GitHubTransport = {
   json<T>(path: string, options?: RequestOptions): Promise<T>
@@ -266,7 +273,8 @@ export function createGitHubTransport(
   writes: Pick<GitHubWrites, "track"> = githubWrites,
 ): GitHubTransport {
   const direct = (...args: RequestArguments) => request(scheduler, ...args)
-  const send = (...args: RequestArguments) => scheduler.run(args[0], () => direct(...args), requestSignal(args[4]))
+  const send = (...args: RequestArguments) =>
+    scheduler.run(args[0], () => direct(...args), requestSignal(args[4]), false, args[4]?.background)
   type Viewer = { id: number; login: string }
   let initialViewer: Promise<Viewer> | undefined
   // Reads only start the probe: some tokens (Actions, GitHub Apps) cannot read /user. Reads retry

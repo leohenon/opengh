@@ -49,4 +49,8 @@ Press `/` to search loaded content on any page.
 
 Press `F` on an issues or pull requests list to search GitHub, e.g. `label:bug author:@me`, or `review-requested:@me -is:draft` for PRs. Results follow the Open/Closed tab, newest first, and the tabs show the number of matches. Press `esc` to clear.
 
-Press `F` on in the code tree or on a diff to filter files.
+Press `F` in the code tree or on a diff to filter files.
+
+## Loading
+
+The full app loads the visible tab first and uses spare GitHub request slots to warm the other tabs. Switching tabs promotes reads already in the queue. Focus mode still loads only the requested page.

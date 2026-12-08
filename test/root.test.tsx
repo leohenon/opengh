@@ -643,6 +643,31 @@ describe("application root", () => {
       }
     }
 
+    test("retrying local origin verification opens the requested PR under its canonical name", async () => {
+      let reads = 0
+      const { record, services } = linkServices({
+        resolveRepository: async () => ({
+          repository: "old/cli",
+          verify: async () => {
+            if (++reads === 1) throw new Error("Metadata unavailable")
+            return { ...githubDataFixture.repo, nameWithOwner: "cli/cli" }
+          },
+        }),
+      })
+      const view = await testRender(() => <Root {...parseLaunchArguments([".", "--pr", "9999"])} cwd="/work" services={services} />, {
+        width: 120,
+        height: 32,
+      })
+      active.push(view)
+      await waitForText(view, "Metadata unavailable")
+      expect(record.loads).toBe(0)
+      view.mockInput.pressKey("r")
+      await waitForText(view, "Pull request #9999")
+      expect(reads).toBe(2)
+      expect(record.pulls).toEqual([9999])
+      expect(record.loads).toBe(1)
+    })
+
     test("unsupported launch links offer GitHub or the closest page", async () => {
       const url = "https://github.com/cli/cli/pull/12/checks"
       const { record, services } = linkServices({ loadConfig: async () => ({ ...defaultConfig, showStatusBarHints: true }) })
@@ -1301,6 +1326,218 @@ test("a first-use shortcut tip survives restart as seen and skips returning prof
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
+})
+
+test("a repository opened before every saved tab has loaded reads its own, and later loads never replace the session's", async () => {
+  const [state, setState] = createSignal<RepositoryState>({ status: "loading", repository: "cli/cli" })
+  const session = {
+    ...readySession(),
+    state,
+    load: async (repository: string) => {
+      setState({
+        status: "ready",
+        repository,
+        data: { ...structuredClone(githubDataFixture), repo: { ...githubDataFixture.repo, nameWithOwner: repository } },
+        operations: structuredClone(repositoryOperationsFixture),
+      })
+    },
+  }
+  const everything = deferred<{ tabs: Record<string, import("../src/navigation").Page> }>()
+  const reads: (string | undefined)[] = []
+  const view = await testRender(
+    () => (
+      <Root
+        cwd="/work"
+        repositoryArgument="cli/cli"
+        services={{
+          checkForUpdate: async () => undefined,
+          createPullReviewSession: createTestReviewSession,
+          resolveRepository: async (argument) => argument,
+          resolveLocalRepository: async () => undefined,
+          loadRecentRepositories: async () => [],
+          rememberRepository: async () => {},
+          loadRepositoryTabPreferences: async (only) => {
+            reads.push(only ? only.repository : "everything")
+            if (!only) return everything.promise
+            // A reader may return more than was asked for; only the repository's own value is taken.
+            return { tabs: only.repository === "cli/cli" ? { "cli/cli": "issues", "owner/third": "actions" } : { "owner/other": "pulls" } }
+          },
+          saveRepositoryTabs: async () => {},
+          loadConfig: async () => ({ ...defaultConfig, showStatusBarHints: true }),
+          saveConfig: async () => {},
+          createRepositorySession: () => session,
+        }}
+      />
+    ),
+    { width: 120, height: 32 },
+  )
+  active.push(view)
+  const settle = async () => {
+    await Bun.sleep(0)
+    await view.flush()
+  }
+  const switchTo = async (repository: string) => {
+    view.mockInput.pressKey("S")
+    await settle()
+    await view.mockInput.typeText(repository)
+    view.mockInput.pressEnter()
+    await settle()
+  }
+  await settle()
+  expect(view.captureCharFrame()).toContain("ScrollBox loses focus") // Its saved Issues tab, read on its own.
+  view.mockInput.pressKey("2")
+  await settle()
+  await switchTo("owner/other")
+  expect(view.captureCharFrame()).toContain("retain focused child") // Its saved Pull requests tab.
+  expect(reads).toEqual(["everything", "cli/cli", "owner/other"])
+  everything.resolve({ tabs: { "cli/cli": "actions", "owner/third": "commits" } })
+  await settle()
+  await switchTo("owner/third")
+  expect(view.captureCharFrame()).toContain("cad92f4") // From the full load, without another read.
+  await switchTo("cli/cli")
+  expect(view.captureCharFrame()).toContain("cad92f4") // This session's Commits tab, not the loaded Actions.
+  expect(reads).toHaveLength(3)
+})
+
+test("a repository waits for its saved tab under the name GitHub answers with, but not for a stuck read once everything has loaded", async () => {
+  const [state, setState] = createSignal<RepositoryState>({ status: "loading", repository: "cli/cli" })
+  const loads: string[] = []
+  const scopes: string[] = []
+  const session = {
+    ...readySession(),
+    state,
+    load: async (repository: string, scope = "full") => {
+      scopes.push(scope)
+      loads.push(repository)
+      const name = repository === "owner/old-name" ? "owner/renamed" : repository
+      setState({
+        status: "ready",
+        repository: name,
+        data: { ...structuredClone(githubDataFixture), repo: { ...githubDataFixture.repo, nameWithOwner: name } },
+        operations: structuredClone(repositoryOperationsFixture),
+      })
+    },
+  }
+  type Tabs = { tabs?: Record<string, import("../src/navigation").Page> }
+  const everything = deferred<Tabs>()
+  const renamed = deferred<Tabs>()
+  const reads: string[] = []
+  const saved: Record<string, string> = {}
+  const view = await testRender(
+    () => (
+      <Root
+        focus
+        cwd="/work"
+        repositoryArgument="cli/cli"
+        services={{
+          checkForUpdate: async () => undefined,
+          createPullReviewSession: createTestReviewSession,
+          resolveRepository: async (argument) => argument,
+          resolveLocalRepository: async () => undefined,
+          loadRecentRepositories: async () => [],
+          rememberRepository: async () => {},
+          loadRepositoryTabPreferences: async (only) => {
+            reads.push(only?.repository ?? "everything")
+            if (!only) return everything.promise
+            if (only.repository === "owner/renamed") return renamed.promise
+            if (only.repository === "owner/stuck") return new Promise<Tabs>(() => {})
+            return {}
+          },
+          saveRepositoryTabs: async (tabs) => {
+            Object.assign(saved, tabs)
+          },
+          loadConfig: async () => ({ ...defaultConfig, showStatusBarHints: true }),
+          saveConfig: async () => {},
+          createRepositorySession: () => session,
+        }}
+      />
+    ),
+    { width: 120, height: 32 },
+  )
+  active.push(view)
+  const settle = async () => {
+    await Bun.sleep(0)
+    await view.flush()
+  }
+  const switchTo = async (repository: string) => {
+    view.mockInput.pressKey("S")
+    await settle()
+    await view.mockInput.typeText(repository)
+    view.mockInput.pressEnter()
+    await settle()
+  }
+  await settle()
+  expect(view.captureCharFrame()).toContain("A TypeScript library") // Nothing saved: the default tab.
+
+  // The switch starts at once, as before. Only showing the repository waits, for the name it turned out to have.
+  await switchTo("owner/old-name")
+  expect(loads).toEqual(["cli/cli", "owner/old-name"])
+  expect(view.captureCharFrame()).not.toContain("Switch repository")
+  expect(view.captureCharFrame()).not.toContain("A TypeScript library")
+  renamed.resolve({ tabs: { "owner/renamed": "issues" } })
+  await settle()
+  expect(view.captureCharFrame()).toContain("ScrollBox loses focus")
+  await Bun.sleep(280)
+  expect(saved).toEqual({}) // The default tab was never shown, so it was never saved over the real one.
+
+  await switchTo("owner/stuck")
+  expect(loads.at(-1)).toBe("owner/stuck")
+  expect(scopes.at(-1)).toBe("detail") // No background tab reads while focus mode awaits the saved page.
+  expect(view.captureCharFrame()).not.toContain("A TypeScript library")
+  everything.resolve({ tabs: { "owner/stuck": "pulls" } })
+  await settle()
+  expect(view.captureCharFrame()).toContain("retain focused child")
+  expect(reads).toEqual(["everything", "cli/cli", "owner/old-name", "owner/renamed", "owner/stuck"])
+})
+
+test.each([true, false])("startup can open despite a stalled preference read (bulk load succeeded: %s)", async (succeeded) => {
+  const [state, setState] = createSignal<RepositoryState>({ status: "loading", repository: "cli/cli" })
+  const loads: string[] = []
+  const session = {
+    ...readySession(),
+    state,
+    load: async (repository: string) => {
+      loads.push(repository)
+      setState({
+        status: "ready",
+        repository,
+        data: { ...structuredClone(githubDataFixture), repo: { ...githubDataFixture.repo, nameWithOwner: repository } },
+        operations: structuredClone(repositoryOperationsFixture),
+      })
+    },
+  }
+  type Tabs = { tabs?: Record<string, import("../src/navigation").Page>; incomplete?: boolean }
+  const everything = deferred<Tabs>()
+  const view = await testRender(
+    () => (
+      <Root
+        cwd="/work"
+        repositoryArgument="cli/cli"
+        services={{
+          checkForUpdate: async () => undefined,
+          createPullReviewSession: createTestReviewSession,
+          resolveRepository: async (argument) => argument,
+          resolveLocalRepository: async () => undefined,
+          loadRecentRepositories: async () => [],
+          rememberRepository: async () => {},
+          loadRepositoryTabPreferences: (only) => (only ? new Promise<Tabs>(() => {}) : everything.promise),
+          saveRepositoryTabs: async () => {},
+          loadConfig: async () => ({ ...defaultConfig, showStatusBarHints: true }),
+          saveConfig: async () => {},
+          createRepositorySession: () => session,
+        }}
+      />
+    ),
+    { width: 120, height: 32 },
+  )
+  active.push(view)
+  await Bun.sleep(0)
+  await view.flush()
+  expect(loads).toEqual([]) // Its saved tab decides which page to load first.
+  everything.resolve(succeeded ? { tabs: { "cli/cli": "issues" } } : { incomplete: true })
+  await waitForText(view, succeeded ? "ScrollBox loses focus" : "A TypeScript library")
+  await view.flush()
+  expect(loads).toEqual(["cli/cli"])
 })
 
 test("always remembers a main tab per repository and restores it on direct open", async () => {
@@ -2446,6 +2683,7 @@ test("mouse hyperlinks resolve entities and preserve Back across repositories an
   const [pull, setPull] = createSignal<PullDetailState>()
   const [commit, setCommit] = createSignal<CommitDetailState>()
   const repositories: string[] = []
+  const destinationPrefs = deferred<{}>()
   const resolved: string[] = []
   const external: string[] = []
   const session = {
@@ -2550,7 +2788,8 @@ test("mouse hyperlinks resolve entities and preserve Back across repositories an
           resolveLocalRepository: async () => undefined,
           loadRecentRepositories: async () => [],
           rememberRepository: async () => {},
-          loadRepositoryTabPreferences: async () => ({}),
+          loadRepositoryTabPreferences: async (only) =>
+            !only ? { incomplete: true } : only.repository === destination ? destinationPrefs.promise : {},
           saveRepositoryTabs: async () => {},
           loadConfig: async () => ({ ...defaultConfig }),
           loadIssueKind: async (repository, number) => {
@@ -2600,16 +2839,25 @@ test("mouse hyperlinks resolve entities and preserve Back across repositories an
   expect(external).toEqual([externalUrl])
   expect(view.captureCharFrame()).toContain("Source issue")
   await click(pullUrl)
-  expect(resolved).toEqual([`${destination}#42`])
+  // The linked repository is ready but its saved tab is not. Back must work before App mounts.
+  expect(state().status).toBe("ready")
+  expect(state().repository).toBe(destination)
+  await back()
+  expect(view.captureCharFrame()).toContain("Source issue")
+  destinationPrefs.resolve({})
+  await settle()
+  expect(view.captureCharFrame()).toContain("Source issue")
+  await click(pullUrl)
+  expect(resolved).toEqual([`${destination}#42`, `${destination}#42`])
   expect(view.captureCharFrame()).toContain("Destination PR")
   await click(commitUrl)
   expect(view.captureCharFrame()).toContain("Target commit")
   await back()
   expect(view.captureCharFrame()).toContain("Destination PR")
-  expect(repositories).toEqual([source, destination])
+  expect(repositories).toEqual([source, destination, source, destination])
   await back()
   expect(view.captureCharFrame()).toContain("Source issue")
-  expect(repositories).toEqual([source, destination, source])
+  expect(repositories).toEqual([source, destination, source, destination, source])
   await click(sourceUrl)
   expect(view.captureCharFrame()).not.toContain("Source issue")
   await back()

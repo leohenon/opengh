@@ -276,6 +276,24 @@ describe("opengh TUI", () => {
     expect(loaded).toEqual([target])
   })
 
+  test("a saved Actions tab keeps foreground priority while availability is pending", async () => {
+    const scopes: string[] = []
+    const view = await testRender(
+      () => (
+        <App
+          data={{ ...githubDataFixture, runs: { status: "loading", phase: "load" } }}
+          operations={repositoryOperationsFixture}
+          initialPage="actions"
+          onVisibleScope={(scope) => scopes.push(scope)}
+        />
+      ),
+      { width: 100, height: 24 },
+    )
+    active.push(view)
+    await view.flush()
+    expect(scopes).toEqual(["actions"])
+  })
+
   test("explicit Actions page remains accessible even without runs", async () => {
     const data: RepositoryData = { ...githubDataFixture, runs: { status: "ready", value: { items: [], page: 1, hasMore: false } } }
     const pages: Page[] = []

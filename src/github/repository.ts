@@ -5,6 +5,9 @@ import { configDirectory } from "../paths"
 import { atomicPrivateWrite, ensureTrustedDirectory, readPrivateJson, regularOwnedFile } from "../filesystem"
 import { dirname, join, resolve } from "node:path"
 import { homedir } from "node:os"
+import { execFile } from "node:child_process"
+import { promisify } from "node:util"
+import type { Repo } from "../models"
 import { stat } from "node:fs/promises"
 import { isRepositoryPath } from "../repository-path"
 import { withFileLock } from "../file-lock"
@@ -57,6 +60,50 @@ export async function resolveRepository(argument: string | undefined, cwd: strin
     return repository
   }
   return normalizeRepository(argument)
+}
+
+// Only shortcut one literal HTTPS origin. Git and gh keep ownership of SSH aliases,
+// multiple remotes, explicit base repositories, rewrites, and unusual configurations.
+const exec = promisify(execFile)
+async function simpleOrigin(cwd: string): Promise<string | undefined> {
+  try {
+    const options = { cwd, timeout: 1000, maxBuffer: 32 * 1024 }
+    const [remotes, config] = await Promise.all([
+      exec("git", ["remote", "-v"], options),
+      exec(
+        "git",
+        ["config", "--null", "--get-regexp", "^(remote\\..*\\.(url|pushurl|resolved|gh-resolved)|url\\..*\\.(insteadof|pushinsteadof))$"],
+        options,
+      ),
+    ])
+    const match = /^remote\.origin\.url\n(https:\/\/github\.com\/[a-z\d_.-]+\/[a-z\d_.-]+)\x00$/i.exec(config.stdout)
+    if (!match || remotes.stdout.trimEnd() !== `origin\t${match[1]} (fetch)\norigin\t${match[1]} (push)`) return
+    return normalizeRepository(match[1]!)
+  } catch {
+    return undefined
+  }
+}
+
+export async function resolveStartupRepository(
+  argument: string | undefined,
+  cwd: string,
+  metadata: (name: string) => Promise<Repo>,
+  discover = repositoryFromDirectory,
+) {
+  let origin: string | undefined
+  const name = await resolveRepository(argument, cwd, async (directory) => (origin = await simpleOrigin(directory)) ?? discover(directory))
+  if (!origin) return name
+  const repository = origin
+  // Run the network read as part of the retryable launch, not local discovery.
+  return {
+    repository,
+    verify: async () => {
+      const repo = await metadata(repository)
+      if (!repo.nameWithOwner || normalizeRepository(repo.nameWithOwner) !== repo.nameWithOwner)
+        throw new Error("GitHub returned an invalid repository identity.")
+      return repo
+    },
+  }
 }
 
 export function recentRepositoriesPath() {

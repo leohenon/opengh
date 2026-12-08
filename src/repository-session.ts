@@ -276,7 +276,9 @@ export type RepositorySession = {
     expectedId?: number,
     branch?: string,
     restoreBranch?: (signal: AbortSignal) => Promise<string | undefined>,
+    initialMetadata?: Repo,
   ): Promise<void>
+  prioritize?(visible: RepositoryScope): void
   ensure?(scope: RepositoryScope): Promise<void>
   refresh(): Promise<void>
   openDocument(source: RepositoryDocument): string | undefined
@@ -1094,12 +1096,12 @@ export function createRepositorySession(
         }
       : data
 
-  const fetchDocuments = async (repository: string, repo: Repo, branch: string, request: number) => {
+  const fetchDocuments = async (repository: string, repo: Repo, branch: string, request: number, background?: () => boolean) => {
     documentsAbort.abort()
     documentsAbort = new AbortController()
     const documentRequest = ++documentsGeneration
     const budget = createRequestBudget(documentsAbort.signal)
-    const options = { signal: documentsAbort.signal, budget }
+    const options = { signal: documentsAbort.signal, budget, background }
     try {
       const sources = await discoverDocuments(repo, branch, options)
       if (sources.length > MAX_AUTOMATIC_PAGES)
@@ -1155,8 +1157,8 @@ export function createRepositorySession(
     }
   }
 
-  const fetchBranches = async (repository: string, fallbackBranch: string, request: number, pageCount = 1) => {
-    const options = repositoryReads()
+  const fetchBranches = async (repository: string, fallbackBranch: string, request: number, pageCount = 1, background?: () => boolean) => {
+    const options = { ...repositoryReads(), background }
     try {
       const target = repositorySnapshot(repository, request)
       const value = await loadPageSet(
@@ -1177,11 +1179,11 @@ export function createRepositorySession(
     }
   }
 
-  const fetchCommitCount = async (repository: string, branch: string, request: number) => {
+  const fetchCommitCount = async (repository: string, branch: string, request: number, background?: () => boolean) => {
     const countRequest = ++commitCountGeneration
     try {
       const target = repositorySnapshot(repository, request)
-      const value = await loaders.commitCount(target, branch, branchReads())
+      const value = await loaders.commitCount(target, branch, { ...branchReads(), background })
       updateReady(setState, request, generation, repository, (current) =>
         countRequest !== commitCountGeneration || current.data.currentBranch !== branch
           ? current
@@ -1202,8 +1204,8 @@ export function createRepositorySession(
     }
   }
 
-  const fetchCommits = async (repository: string, branch: string, request: number, pageCount = 1) => {
-    const options = branchReads()
+  const fetchCommits = async (repository: string, branch: string, request: number, pageCount = 1, background?: () => boolean) => {
+    const options = { ...branchReads(), background }
     try {
       const target = repositorySnapshot(repository, request)
       const result = await loadPageSet(
@@ -1226,10 +1228,10 @@ export function createRepositorySession(
     }
   }
 
-  const fetchIssues = async (repository: string, listState: ListState, request: number, pageCount = 1) => {
+  const fetchIssues = async (repository: string, listState: ListState, request: number, pageCount = 1, background?: () => boolean) => {
     const listRequest = ++issueListGeneration[listState]
     const query = currentWorkFind("issues")
-    const options = workReads("issues")
+    const options = { ...workReads("issues"), background }
     try {
       const target = repositorySnapshot(repository, request)
       const result = await loadPageSet(
@@ -1274,10 +1276,10 @@ export function createRepositorySession(
     }
   }
 
-  const fetchPulls = async (repository: string, listState: ListState, request: number, pageCount = 1) => {
+  const fetchPulls = async (repository: string, listState: ListState, request: number, pageCount = 1, background?: () => boolean) => {
     const listRequest = ++pullListGeneration[listState]
     const query = currentWorkFind("pulls")
-    const options = workReads("pulls")
+    const options = { ...workReads("pulls"), background }
     try {
       const target = repositorySnapshot(repository, request)
       const result = await loadPageSet(
@@ -1309,8 +1311,8 @@ export function createRepositorySession(
     }
   }
 
-  const fetchRuns = async (repository: string, request: number, pageCount = 1) => {
-    const options = repositoryReads()
+  const fetchRuns = async (repository: string, request: number, pageCount = 1, background?: () => boolean) => {
+    const options = { ...repositoryReads(), background }
     const before = state()
     const summaries = new Map(before.status === "ready" ? before.data.runs.value?.items.map((run) => [run.id, run]) : [])
     try {
@@ -1339,11 +1341,11 @@ export function createRepositorySession(
   }
 
   let workCountsGeneration = 0
-  const fetchWorkCounts = async (repository: string, request: number) => {
+  const fetchWorkCounts = async (repository: string, request: number, background?: () => boolean) => {
     const countRequest = ++workCountsGeneration
     try {
       const target = repositorySnapshot(repository, request)
-      const value = await loaders.workCounts(target, repositoryReads())
+      const value = await loaders.workCounts(target, { ...repositoryReads(), background })
       updateReady(setState, request, generation, repository, (current) =>
         countRequest !== workCountsGeneration
           ? current
@@ -1364,6 +1366,7 @@ export function createRepositorySession(
     }
   }
 
+  let visible: RepositoryScope = "full"
   const loadResources = async (
     repository: string,
     branch: string,
@@ -1377,16 +1380,27 @@ export function createRepositorySession(
     if (current.status !== "ready" || request !== repositoryGeneration) return
     const data = current.data
     const tasks: Promise<void>[] = []
-    const start = <T>(resource: ResourceState<T>, pages: NavigationPage[], mark: () => void, fetch: () => Promise<void>) => {
+    const warming: (() => void)[] = []
+    const start = <T>(
+      resource: ResourceState<T>,
+      pages: NavigationPage[],
+      mark: () => void,
+      fetch: (background: () => boolean) => Promise<void>,
+    ) => {
       const selected = scope ? scope === "full" || pages.includes(scope as NavigationPage) : !isDeferred(resource)
       if (!selected || (onlyDeferred && !isDeferred(resource))) return
       mark()
-      tasks.push(fetch())
+      const background = () => visible !== "full" && !pages.some((page) => page === visible)
+      const launch = () => {
+        tasks.push(fetch(background))
+      }
+      if (background()) warming.push(launch)
+      else launch()
     }
     const section = <K extends "workCounts" | "documents" | "branches" | "commits" | "commitCount" | "runs">(
       key: K,
       pages: NavigationPage[],
-      fetch: () => Promise<void>,
+      fetch: (background: () => boolean) => Promise<void>,
     ) =>
       start<unknown>(
         data[key],
@@ -1398,13 +1412,13 @@ export function createRepositorySession(
           })),
         fetch,
       )
-    section("workCounts", ["issues", "pulls"], () => fetchWorkCounts(repository, request))
-    section("documents", ["overview", "code"], () => fetchDocuments(repository, repo, branch, request))
-    section("branches", ["commits", "pulls", "code"], () =>
-      fetchBranches(repository, repo.defaultBranch, request, previous?.branches.value?.page),
+    section("workCounts", ["issues", "pulls"], (bg) => fetchWorkCounts(repository, request, bg))
+    section("documents", ["overview", "code"], (bg) => fetchDocuments(repository, repo, branch, request, bg))
+    section("branches", ["commits", "pulls", "code"], (bg) =>
+      fetchBranches(repository, repo.defaultBranch, request, previous?.branches.value?.page, bg),
     )
-    section("commits", ["commits"], () => fetchCommits(repository, branch, request, previous?.commits.value?.page))
-    section("commitCount", ["commits"], () => fetchCommitCount(repository, branch, request))
+    section("commits", ["commits"], (bg) => fetchCommits(repository, branch, request, previous?.commits.value?.page, bg))
+    section("commitCount", ["commits"], (bg) => fetchCommitCount(repository, branch, request, bg))
     for (const kind of ["issues", "pulls"] as const)
       for (const listState of ["open", "closed"] as const) {
         start(
@@ -1415,13 +1429,14 @@ export function createRepositorySession(
               ...latest,
               data: { ...latest.data, [kind]: { ...latest.data[kind], [listState]: loadingResource(latest.data[kind][listState].value) } },
             })),
-          () =>
+          (bg) =>
             kind === "issues"
-              ? fetchIssues(repository, listState, request, previous?.issues[listState].value?.page)
-              : fetchPulls(repository, listState, request, previous?.pulls[listState].value?.page),
+              ? fetchIssues(repository, listState, request, previous?.issues[listState].value?.page, bg)
+              : fetchPulls(repository, listState, request, previous?.pulls[listState].value?.page, bg),
         )
       }
-    section("runs", ["actions"], () => fetchRuns(repository, request, previous?.runs.value?.page))
+    section("runs", ["actions"], (bg) => fetchRuns(repository, request, previous?.runs.value?.page, bg))
+    for (const launch of warming) launch()
     await Promise.all(tasks)
   }
 
@@ -3731,7 +3746,7 @@ export function createRepositorySession(
       throw new Error("GitHub returned an invalid repository identity.")
     return canonical
   }
-  const load: RepositorySession["load"] = async (repository, scope = "full", expectedId, branch, restoreBranch) => {
+  const load: RepositorySession["load"] = async (repository, scope = "full", expectedId, branch, restoreBranch, initialMetadata) => {
     retainRepository(state(), false)
     code?.reset()
     resetRepositoryReads()
@@ -3840,7 +3855,7 @@ export function createRepositorySession(
     }
     setState({ status: "loading", repository })
     try {
-      const repo = await loaders.metadata(repository, repositoryReads())
+      const repo = initialMetadata?.nameWithOwner === repository ? initialMetadata : await loaders.metadata(repository, repositoryReads())
       if (request !== repositoryGeneration) return
       const canonical = canonicalRepository(repo)
       const knownId = expectedId ?? cached?.value.repo.id
@@ -4511,6 +4526,9 @@ export function createRepositorySession(
     refresh,
     openDocument,
     retryResource,
+    prioritize(scope) {
+      visible = scope
+    },
     ensure,
     canSwitchBranch,
     switchBranch,

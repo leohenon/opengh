@@ -61,6 +61,16 @@ async function loadRepositoryValues<T>(path: string, valid: (value: unknown) => 
   return values
 }
 
+// One repository's value, without reading every other repository's file.
+async function loadRepositoryValue<T>(path: string, repository: string, valid: (value: unknown) => value is T): Promise<Record<string, T>> {
+  const name = normalizeRepository(repository)?.toLowerCase()
+  if (!name) return {}
+  const own = (await readValues(join(`${path}.d`, `${encodeURIComponent(name)}.json`), valid, 4096))[name]
+  // The original aggregate file holds it until the repository is saved on its own.
+  const value = own === undefined ? (await readValues(path, valid))[name] : own
+  return value === undefined ? {} : { [name]: value }
+}
+
 // Save only changed repositories. Separate atomic files avoid cross-process
 // read/merge/write races and never overwrite another repository's history.
 async function saveRepositoryValues<T>(values: Record<string, T>, path: string, valid: (value: unknown) => value is T): Promise<void> {
@@ -76,12 +86,23 @@ export function loadRepositoryTabs(path = join(configDirectory(), "repository-st
   return loadRepositoryValues(path, isPage)
 }
 
+export function loadRepositoryTab(repository: string, path = join(configDirectory(), "repository-state.json")): Promise<RepositoryTabs> {
+  return loadRepositoryValue(path, repository, isPage)
+}
+
 export function saveRepositoryTabs(tabs: RepositoryTabs, path = join(configDirectory(), "repository-state.json")): Promise<void> {
   return saveRepositoryValues(tabs, path, isPage)
 }
 
 export function loadRepositoryTabBarHidden(path = join(configDirectory(), "repository-tab-bar.json")): Promise<RepositoryTabBarHidden> {
   return loadRepositoryValues(path, isBoolean)
+}
+
+export function loadRepositoryTabBarHiddenFor(
+  repository: string,
+  path = join(configDirectory(), "repository-tab-bar.json"),
+): Promise<RepositoryTabBarHidden> {
+  return loadRepositoryValue(path, repository, isBoolean)
 }
 
 export function saveRepositoryTabBarHidden(
@@ -93,6 +114,13 @@ export function saveRepositoryTabBarHidden(
 
 export function loadRepositoryBranches(path = join(configDirectory(), "repository-branches.json")): Promise<RepositoryBranches> {
   return loadRepositoryValues(path, isBranch)
+}
+
+export function loadRepositoryBranch(
+  repository: string,
+  path = join(configDirectory(), "repository-branches.json"),
+): Promise<RepositoryBranches> {
+  return loadRepositoryValue(path, repository, isBranch)
 }
 
 export function saveRepositoryBranches(

@@ -1,8 +1,15 @@
+import { githubDataFixture } from "./fixtures/github-data"
 import { describe, expect, test } from "bun:test"
 import { chmod, lstat, mkdir, readdir, rm, stat, symlink } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { homedir, tmpdir } from "node:os"
-import { forgetRepository, loadRecentRepositories, rememberRepository, resolveRepository } from "../src/github/repository"
+import {
+  forgetRepository,
+  loadRecentRepositories,
+  rememberRepository,
+  resolveRepository,
+  resolveStartupRepository,
+} from "../src/github/repository"
 import { normalizeRepository } from "../src/repository-name"
 
 describe("repository resolution", () => {
@@ -125,4 +132,62 @@ describe("repository resolution", () => {
       await rm(directory, { recursive: true, force: true })
     }
   })
+})
+
+test("local startup reuses canonical metadata only for a plain HTTPS origin; ambiguous configs stay with gh", async () => {
+  const directory = (await Bun.$`mktemp -d`.text()).trim()
+  try {
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }
+    const oldGlobal = process.env.GIT_CONFIG_GLOBAL,
+      oldSystem = process.env.GIT_CONFIG_NOSYSTEM
+    process.env.GIT_CONFIG_GLOBAL = env.GIT_CONFIG_GLOBAL
+    process.env.GIT_CONFIG_NOSYSTEM = env.GIT_CONFIG_NOSYSTEM
+    try {
+      const git = (...args: string[]) => Bun.$`git -C ${directory} ${args}`.env(env).quiet()
+      await git("init")
+      await git("remote", "add", "origin", "https://github.com/owner/before-rename.git")
+      const verified = { ...githubDataFixture.repo, nameWithOwner: "owner/after-rename" }
+      const calls: string[] = []
+      const open = () =>
+        resolveStartupRepository(
+          ".",
+          directory,
+          async (origin) => {
+            calls.push(origin)
+            return verified
+          },
+          async () => {
+            calls.push("gh")
+            return "gh/selected"
+          },
+        )
+      const local = await open()
+      expect(calls).toEqual([])
+      if (!local || typeof local === "string") throw new Error("Expected local origin")
+      expect(local.repository).toBe("owner/before-rename")
+      expect(await local.verify()).toBe(verified)
+      expect(calls.splice(0)).toEqual(["owner/before-rename"])
+      for (const [key, value] of [
+        ["remote.origin.gh-resolved", "other/base"],
+        ["remote.upstream.url", "https://github.com/other/base"],
+        ["remote.origin.pushurl", "https://github.com/other/base"],
+        ["url.https://example.org/.insteadOf", "https://github.com/"],
+      ] as const) {
+        await git("config", key, value)
+        expect(await open()).toBe("gh/selected")
+        expect(calls.splice(0)).toEqual(["gh"])
+        await git("config", "--unset-all", key)
+      }
+      await git("remote", "set-url", "origin", "https://github.example.com/owner/repo")
+      expect(await open()).toBe("gh/selected")
+      expect(calls).toEqual(["gh"])
+    } finally {
+      if (oldGlobal === undefined) delete process.env.GIT_CONFIG_GLOBAL
+      else process.env.GIT_CONFIG_GLOBAL = oldGlobal
+      if (oldSystem === undefined) delete process.env.GIT_CONFIG_NOSYSTEM
+      else process.env.GIT_CONFIG_NOSYSTEM = oldSystem
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
 })

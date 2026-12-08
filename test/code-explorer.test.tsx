@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test"
-import { CodeRenderable, type ScrollBoxRenderable, type Renderable } from "@opentui/core"
+import { CodeRenderable, ScrollBoxRenderable, type Renderable } from "@opentui/core"
 import { testRender } from "@opentui/solid"
 import { createSignal } from "solid-js"
 import { codeUrl, createCodeExplorer, visibleTree } from "../src/code-explorer"
@@ -1037,6 +1037,45 @@ test("refresh in Files shows progress and accepts a new tree after moving the cu
     expect(view.captureCharFrame()).toContain("new.ts")
     expect(view.captureCharFrame()).not.toContain("Refreshing")
     expect(explorer.state().selected).toBe("main.ts")
+  } finally {
+    view.renderer.destroy()
+  }
+})
+
+test("a long code tree windows its rows but still searches offscreen paths", async () => {
+  const names = Array.from({ length: 530 }, (_, i) => `dir-${String(i).padStart(4, "0")}`)
+  const { client } = fixture({
+    [`/git/trees/${root}`]: tree(
+      root,
+      names.map((name) => item(name, nested, "tree", "040000")),
+    ),
+  })
+  const explorer = createCodeExplorer(client)
+  const view = await testRender(
+    () => <App data={githubDataFixture} operations={repositoryOperationsFixture} code={explorer} initialPage="code" />,
+    { width: 110, height: 26 },
+  )
+  const find = (node: Renderable): ScrollBoxRenderable | undefined =>
+    node instanceof ScrollBoxRenderable ? node : node.getChildren().map(find).find(Boolean)
+  const rows = () =>
+    find(view.renderer.root.findDescendantById("code-directory")!)!
+      .content.getChildren()
+      .filter((row) => row.getChildren().length).length
+  try {
+    await view.flush()
+    view.mockInput.pressTab()
+    await view.flush()
+    expect(rows()).toBeLessThan(90)
+    view.mockInput.pressKey("G")
+    await view.flush()
+    expect(view.captureCharFrame()).toContain("dir-0529/")
+    expect(rows()).toBeLessThan(90)
+    view.mockInput.pressKey("/")
+    await view.flush()
+    await view.mockInput.typeText("dir-0007")
+    await view.flush()
+    expect(rows()).toBe(530)
+    expect(view.captureCharFrame()).toContain("1/1")
   } finally {
     view.renderer.destroy()
   }
