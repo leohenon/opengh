@@ -180,7 +180,7 @@ export function PullScreen(props: {
   const dimensions = useTerminalDimensions()
   const wide = () => !props.inlineMetadata && dimensions().width >= 112
   const centered = () => (props.pageWidth ?? defaultConfig.pageWidth) === "centered"
-  const contentWidth = () => detailContentWidth(props.pageWidth, wide() ? 32 : 0)
+  const contentWidth = () => detailContentWidth(props.pageWidth)
   const pull = () => props.detail.resource.value
   const readableContext = createMemo(() => {
     const { status, value } = props.detail.context

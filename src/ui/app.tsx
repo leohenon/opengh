@@ -3329,21 +3329,30 @@ function AppContent(props: AppProps) {
                         when={config().diffFullscreen ? diffTarget() : undefined}
                         keyed
                         fallback={
-                          <Show when={!focus() && !props.tabBarHidden}>
-                            <Header
-                              repo={data().repo}
-                              page={initialPagePending() ? undefined : page()}
-                              tabs={visibleTabs()}
-                              workCounts={data().workCounts}
-                              compact={config().compactHeader}
-                              showTabCounts={config().showTabCounts}
-                              showTabShortcuts={config().showTabShortcuts}
-                              interactive={overlay() === undefined}
-                              onSelect={selectHeaderPage}
-                              onOpenRepository={props.onSwitchRepository ? openRepositoryPicker : undefined}
-                            />
-                            <box height={1} flexShrink={0} backgroundColor={colors.canvas} />
-                          </Show>
+                          <>
+                            <Show when={!focus() && !props.tabBarHidden}>
+                              <Header
+                                repo={data().repo}
+                                page={initialPagePending() ? undefined : page()}
+                                tabs={visibleTabs()}
+                                workCounts={data().workCounts}
+                                compact={config().compactHeader}
+                                showTabCounts={config().showTabCounts}
+                                showTabShortcuts={config().showTabShortcuts}
+                                interactive={overlay() === undefined}
+                                onSelect={selectHeaderPage}
+                                onOpenRepository={props.onSwitchRepository ? openRepositoryPicker : undefined}
+                              />
+                            </Show>
+                            <Show
+                              when={
+                                page() === "code" ||
+                                (!focus() && !detailPage() && (!props.tabBarHidden || (page() !== "overview" && !diffTarget())))
+                              }
+                            >
+                              <box height={1} flexShrink={0} backgroundColor={colors.canvas} />
+                            </Show>
+                          </>
                         }
                       >
                         {(target) => (

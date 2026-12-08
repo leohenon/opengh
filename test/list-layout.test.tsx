@@ -5,29 +5,48 @@ import { defaultConfig } from "../src/config"
 import { App } from "../src/ui/app"
 import { githubDataFixture, repositoryOperationsFixture } from "./fixtures/github-data"
 
-test.each([false, true])("repository tabs leave one blank row before every list with compactHeader=%s", async (compactHeader) => {
+test.each([
+  [105, false, false],
+  [160, false, false],
+  [160, true, false],
+  [160, false, true],
+] as const)("list and detail headings align at %i columns (compact: %s, tabs hidden: %s)", async (width, compactHeader, tabBarHidden) => {
   const view = await testRender(
-    () => <App data={githubDataFixture} operations={repositoryOperationsFixture} config={{ ...defaultConfig, compactHeader }} />,
-    { width: 105, height: 24 },
+    () => (
+      <App
+        data={githubDataFixture}
+        operations={repositoryOperationsFixture}
+        config={{ ...defaultConfig, compactHeader }}
+        tabBarHidden={tabBarHidden}
+      />
+    ),
+    { width, height: 24 },
   )
   try {
     await view.flush()
-    for (const [key, heading] of [
-      ["2", "4 of 4 commits"],
-      ["3", "Open (61)"],
-      ["4", "Open (24)"],
-      ["5", "4 workflow runs"],
+    for (const [key, heading, title] of [
+      ["2", "4 of 4 commits", githubDataFixture.commits.value!.items[0]!.message],
+      ["3", "Open (61)", githubDataFixture.issues.open.value!.items[0]!.title],
+      ["4", "Open (24)", githubDataFixture.pulls.open.value!.items[0]!.title],
+      ["5", "4 workflow runs", githubDataFixture.runs.value!.items[0]!.title],
     ] as const) {
       view.mockInput.pressKey(key)
       await view.flush()
       const rows = view.captureCharFrame().split("\n")
       const tabs = rows.findIndex((row) => row.includes("1 Overview"))
-      expect(tabs).toBeGreaterThanOrEqual(0)
-      const firstPageRow = tabs + (compactHeader ? 1 : 2)
+      expect(tabs === -1).toBe(tabBarHidden)
+      const firstPageRow = tabBarHidden ? 0 : tabs + (compactHeader ? 1 : 2)
       const headingRow = firstPageRow + 1
       expect(rows[firstPageRow]?.trim()).toBe("")
       expect(rows[headingRow]).toContain(heading)
       expect(rows[headingRow + 1]?.trim()).toMatch(/^─+$/)
+
+      view.mockInput.pressEnter()
+      await view.flush()
+      const detailRows = view.captureCharFrame().split("\n")
+      expect(detailRows[firstPageRow]?.trim()).toBe("")
+      expect(detailRows[headingRow]).toContain(title)
+      expect(detailRows[headingRow]!.indexOf(title)).toBe(Math.max(2, (width - 120) / 2))
     }
   } finally {
     view.renderer.destroy()

@@ -795,6 +795,48 @@ test("switching between the overview and its pinned README keeps a single image 
   }
 })
 
+test.each([false, true])("hiding the tab bar preserves the Code top inset with compactHeader=%s", async (compactHeader) => {
+  const { client } = fixture()
+  const explorer = createCodeExplorer(client)
+  const [hidden, setHidden] = createSignal(false)
+  const view = await testRender(
+    () => (
+      <App
+        data={githubDataFixture}
+        operations={repositoryOperationsFixture}
+        code={explorer}
+        config={{ ...defaultConfig, compactHeader }}
+        tabBarHidden={hidden()}
+        onToggleTabBar={() => setHidden(!hidden())}
+      />
+    ),
+    { width: 120, height: 24 },
+  )
+  const rows = () => view.captureCharFrame().split("\n")
+  try {
+    await view.flush()
+    view.mockInput.pressTab()
+    view.mockInput.pressKey("j")
+    view.mockInput.pressEnter()
+    await view.flush()
+    const headingRow = compactHeader ? 2 : 6
+    expect(rows()[headingRow]).toContain("/main.ts")
+    expect(rows()[headingRow]).toContain("main ▾")
+
+    view.mockInput.pressKey("M")
+    await view.flush()
+    expect(rows()[0]!.trim()).toBe("")
+    expect(rows()[1]).toContain("/main.ts")
+    expect(rows()[1]).toContain("main ▾")
+
+    view.mockInput.pressKey("M")
+    await view.flush()
+    expect(rows()[headingRow]).toContain("/main.ts")
+  } finally {
+    view.renderer.destroy()
+  }
+})
+
 test("the file header returns to its tree row and clone works from either pane", async () => {
   const { client } = fixture()
   const explorer = createCodeExplorer(client)

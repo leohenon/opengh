@@ -224,7 +224,7 @@ export function IssueScreen(props: {
   const renderer = useRenderer()
   const wide = () => !props.inlineMetadata && dimensions().width >= 112
   const centered = () => (props.pageWidth ?? defaultConfig.pageWidth) === "centered"
-  const contentWidth = () => detailContentWidth(props.pageWidth, wide() ? 32 : 0)
+  const contentWidth = () => detailContentWidth(props.pageWidth)
   const surface = createMemo(() => {
     const panel = RGBA.fromHex(colors.header)
     const canvas = RGBA.fromHex(colors.canvas)

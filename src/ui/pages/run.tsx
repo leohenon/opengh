@@ -230,7 +230,7 @@ export function RunScreen(props: {
   const dimensions = useTerminalDimensions()
   const split = () => !props.inline && dimensions().width >= 86
   const centered = () => (props.pageWidth ?? defaultConfig.pageWidth) === "centered"
-  const contentWidth = () => detailContentWidth(props.pageWidth, split() ? SIDEBAR_WIDTH : 0)
+  const contentWidth = () => detailContentWidth(props.pageWidth)
   const run = () => props.detail.resource.value
   const jobs = () => props.detail.jobs.value
   let scroll: ScrollBoxRenderable | undefined
@@ -354,7 +354,7 @@ export function RunScreen(props: {
       backgroundColor={colors.canvas}
       paddingX={2}
     >
-      <box width="100%" maxWidth={contentWidth()} flexDirection="column" flexShrink={0}>
+      <box width="100%" maxWidth={contentWidth()} flexDirection="column" flexShrink={0} paddingTop={1}>
         <text ref={(node) => wrapAtWhitespace(renderer, node)} width="100%" fg={colors.text} attributes={TextAttributes.BOLD}>
           {run()?.title || props.summary?.title || `Workflow run ${props.id}`}
         </text>
