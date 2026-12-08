@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js"
+import { batch, createSignal } from "solid-js"
 import { createDetailCache } from "./detail-cache"
 import type { CodeDirectory, CodeEntry, CodePreview, CodeSnapshot, githubCode } from "./github/code"
 import type { RequestOptions } from "./github/transport"
@@ -146,6 +146,36 @@ export function createCodeExplorer(client: typeof githubCode) {
     if (entry.kind === "directory") return toggle(repo, entry)
     return previewFile(repo, entry)
   }
+  async function restoreFile(path: string, active: () => boolean) {
+    const before = state()
+    const repo = target?.repo
+    let folder = before.directory.value
+    if (!repo || !before.snapshot || !folder) return
+    const { signal } = session
+    const current = () => {
+      const { directory, expanded, file } = state()
+      return !signal.aborted && directory === before.directory && expanded === before.expanded && file === before.file && active()
+    }
+    const expanded = new Map(before.expanded)
+    const parts = path.split("/")
+    const name = parts.pop()
+    try {
+      for (const part of parts) {
+        const parent = folder.entries.find((entry) => entry.name === part && entry.kind === "directory")
+        if (!parent || !current()) return
+        folder = await directory(repo, parent.sha, signal, parent)
+        expanded.set(parent.path, ready(folder))
+      }
+    } catch {
+      return
+    }
+    const entry = folder.entries.find((entry) => entry.name === name && entry.kind !== "directory")
+    if (!entry || !current()) return
+    batch(() => {
+      setState({ ...before, expanded, selected: path })
+      void previewFile(repo, entry)
+    })
+  }
   const fileReads = new Map<string, { signal: AbortSignal; result: Promise<CodePreview> }>()
   async function readFile(repo: Repo, entry: CodeEntry, options: RequestOptions & { signal: AbortSignal }): Promise<CodePreview> {
     const { signal } = options
@@ -284,6 +314,7 @@ export function createCodeExplorer(client: typeof githubCode) {
     },
     root,
     open,
+    restoreFile,
     select,
     back() {
       const { expanded, selected, file } = state()

@@ -33,7 +33,8 @@ export function resumeLocation(repository: string, navigation: NavigationState):
       page,
       ...(detail ? { details: { [page]: detail } } : {}),
       ...(diff && diff.kind !== "compare" ? { diffs: { [page]: diff } } : {}),
-      ...(page === "overview" && navigation.document ? { document: navigation.document } : {}),
+      ...((page === "overview" || page === "code") && navigation.document ? { document: navigation.document } : {}),
+      ...(page === "code" && navigation.codeFile ? { codeFile: navigation.codeFile } : {}),
     },
   }
 }
@@ -51,15 +52,19 @@ function normalizeLocation(value: unknown): ResumeLocation | undefined {
   const diff = target?.kind === "commit" || target?.kind === "pull" ? target : undefined
   if (rawDetail !== undefined && (!detail || detailPages[detail.kind] !== page)) return
   if (rawDiff !== undefined && (!diff || detailPages[diff.kind] !== page)) return
-  const document =
-    typeof state.document === "string" && state.document.length <= 1024 && !/[\x00-\x1f\x7f]/.test(state.document)
-      ? state.document
+  const safeText = (value: unknown): value is string =>
+    typeof value === "string" && value.length > 0 && value.length <= 1024 && !/[\x00-\x1f\x7f]/.test(value)
+  const { branch, path } = record(state.codeFile) ?? {}
+  const codeFile =
+    safeText(branch) && safeText(path) && path.split("/").every((part) => part && part !== "." && part !== "..")
+      ? { branch, path }
       : undefined
   return resumeLocation(repository, {
     page,
     ...(detail ? { details: { [page]: detail } } : {}),
     ...(diff ? { diffs: { [page]: diff } } : {}),
-    document,
+    document: safeText(state.document) ? state.document : undefined,
+    codeFile,
   })
 }
 

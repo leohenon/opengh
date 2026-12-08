@@ -21,6 +21,7 @@ export type NavigationState = {
   diffs?: Partial<Record<Page, DiffTarget>>
   history?: Partial<Record<Page, DetailTarget[]>>
   document?: string
+  codeFile?: { branch: string; path: string }
   pageOrigin?: { page: Page; state: NavigationState }
 }
 

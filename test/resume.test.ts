@@ -12,6 +12,7 @@ test("resume storage keeps only the active route and ignores missing, corrupt, u
     expect(await loadResume(path)).toBeUndefined()
     const states: NavigationState[] = [
       { page: "overview", document: "readme" },
+      { page: "code", document: "readme", codeFile: { branch: "feat/docs", path: "docs/README.md" } },
       { page: "issues", details: { issues: { kind: "issue", number: 42 } } },
       { page: "pulls", details: { pulls: { kind: "pull", number: 12 } }, diffs: { pulls: { kind: "pull", number: 12 } } },
       { page: "commits", diffs: { commits: { kind: "commit", sha: "abc1234" } } },
@@ -20,6 +21,7 @@ test("resume storage keeps only the active route and ignores missing, corrupt, u
     for (const state of states) {
       await saveResume(
         resumeLocation("owner/repo", {
+          codeFile: { branch: "main", path: "main.ts" },
           ...state,
           history: { issues: [{ kind: "issue", number: 1 }] },
           pageOrigin: { page: "overview", state: { page: "overview" } },
@@ -41,6 +43,8 @@ test("resume storage keeps only the active route and ignores missing, corrupt, u
       await writeFile(path, value)
       expect(await loadResume(path)).toBeUndefined()
     }
+    await saveResume({ repository: "owner/repo", state: { page: "code", codeFile: { branch: "main", path: "../main.ts" } } }, path)
+    expect(await loadResume(path)).toEqual({ repository: "owner/repo", state: { page: "code" } })
     const target = join(directory, "target.json")
     await writeFile(target, JSON.stringify({ repository: "owner/repo", state: { page: "overview" } }))
     const original = await readFile(target, "utf8")

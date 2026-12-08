@@ -360,11 +360,6 @@ function AppContent(props: AppProps) {
   if (initialNavigation?.diff) startingState = openDiff(startingState, initialNavigation.diff)
   const repositoryEntry = props.repositoryEntry ?? startingState
   const [navigation, setNavigation] = createSignal<NavigationState>(startingState)
-  createEffect(
-    on([navigation, initialPagePending], ([state, pending]) => {
-      if (!pending) props.onNavigationChange?.(state)
-    }),
-  )
   onMount(() => {
     if (initialNavigation || props.initialState) props.onPageChange?.(navigation().page)
     for (const [owner, detail] of Object.entries(startingState.details ?? {})) {
@@ -483,6 +478,37 @@ function AppContent(props: AppProps) {
     if (page() === "code") void props.code?.ensure(repo, currentBranch)
     else props.code?.discardIfChanged(repo, currentBranch)
   })
+  const [restoringCodeFile, setRestoringCodeFile] = createSignal(
+    props.resume && startingState.page === "code" ? startingState.codeFile : undefined,
+  )
+  const branch = createMemo(() => data().currentBranch)
+  let openingCodeFile = false
+  createEffect(
+    on([page, branch, () => codeState()?.directory, restoringCodeFile], ([tab, branch, directory, file]) => {
+      if (!file) return
+      if (tab !== "code" || !props.code || branch !== file.branch || directory?.status === "error") {
+        setRestoringCodeFile(undefined)
+      } else if (!openingCodeFile && directory?.status === "ready") {
+        openingCodeFile = true
+        void props.code
+          .restoreFile(file.path, () => !disposed && restoringCodeFile() === file)
+          .then(() => {
+            if (!disposed) setRestoringCodeFile(undefined)
+          })
+      }
+    }),
+  )
+  const codeFilePath = createMemo(() => codeState()?.file?.entry.path)
+  const codeFileLocation = createMemo(() => {
+    if (page() !== "code") return
+    const path = codeFilePath()
+    return path ? { path, branch: branch() } : restoringCodeFile()
+  })
+  createEffect(
+    on([navigation, initialPagePending, codeFileLocation], ([state, pending, codeFile]) => {
+      if (!pending) props.onNavigationChange?.(state.page === "code" ? { ...state, codeFile } : state)
+    }),
+  )
   const diffTarget = () => navigation().diffs?.[page()]
   const configuredDiffLayout = () => {
     const layout = config().diffLayout

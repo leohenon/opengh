@@ -5,6 +5,7 @@ import { createSignal } from "solid-js"
 import { codeUrl, createCodeExplorer, visibleTree } from "../src/code-explorer"
 import { defaultConfig } from "../src/config"
 import type { ResourceState } from "../src/repository-state"
+import { resumeLocation, type ResumeLocation } from "../src/resume"
 import { CODE_PREVIEW_BYTES, createGitHubCode } from "../src/github/code"
 import { GitHubApiError, type GitHubTransport } from "../src/github/transport"
 import { MarkdownImagePanel } from "../src/ui/components/markdown-image-panel"
@@ -160,6 +161,69 @@ test("does not fetch symlinks, submodules or oversized blobs and cannot render b
   expect((await client.preview(repo, { ...file, kind: "file", size: CODE_PREVIEW_BYTES + 1 })).kind).toBe("unsupported")
   expect(requests).toHaveLength(0)
   expect(await client.preview(repo, { ...file, kind: "file" })).toEqual({ kind: "unsupported", reason: "Binary file" })
+})
+
+test.each(["reopen", "missing", "switch tabs"] as const)("Code resume: %s", async (scenario) => {
+  const path = "docs/README.md"
+  let saved: ResumeLocation | undefined
+  const launch = (explorer: ReturnType<typeof createCodeExplorer>, initial?: ResumeLocation) =>
+    testRender(
+      () => (
+        <App
+          data={githubDataFixture}
+          operations={repositoryOperationsFixture}
+          code={explorer}
+          initialState={initial?.state}
+          resume={!!initial}
+          onNavigationChange={(state) => {
+            saved = resumeLocation(repo.nameWithOwner, state)
+          }}
+        />
+      ),
+      { width: 120, height: 26 },
+    )
+
+  const original = await launch(createCodeExplorer(fixture().client))
+  try {
+    await original.flush()
+    original.mockInput.pressTab()
+    original.mockInput.pressEnter()
+    await original.flush()
+    original.mockInput.pressKey("j")
+    original.mockInput.pressEnter()
+    await original.flush()
+    expect(saved?.state.codeFile).toEqual({ branch: githubDataFixture.currentBranch, path })
+  } finally {
+    await original.dispose()
+  }
+
+  const pending = Promise.withResolvers<unknown>()
+  const { client, requests } = fixture({ [`/git/trees/${nested}`]: pending.promise })
+  const explorer = createCodeExplorer(client)
+  const restored = await launch(explorer, saved)
+  try {
+    await restored.flush()
+    expect(requests).toContain(`/git/trees/${nested}`)
+    expect(saved?.state.codeFile?.path).toBe(path)
+    if (scenario === "switch tabs") {
+      restored.mockInput.pressKey("2")
+      await restored.flush()
+      expect(saved?.state.page).toBe("commits")
+    }
+    pending.resolve(tree(nested, scenario === "missing" ? [] : [item("README.md", readme)]))
+    await Bun.sleep(0)
+    await restored.flush()
+    if (scenario === "reopen") {
+      expect(restored.captureCharFrame()).toContain("Explorer docs")
+      expect(explorer.state().selected).toBe(path)
+      expect(saved?.state.codeFile?.path).toBe(path)
+    } else {
+      expect(explorer.state().file).toBeUndefined()
+      expect(saved?.state.codeFile).toBeUndefined()
+    }
+  } finally {
+    await restored.dispose()
+  }
 })
 
 const codeBlocks = (node: Renderable): CodeRenderable[] => [
