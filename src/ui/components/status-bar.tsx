@@ -4,6 +4,7 @@ import { createMemo, onMount, Show } from "solid-js"
 import type { UpdateNotice } from "../../update-check"
 import { useTheme } from "../theme"
 import { createLoadingVisibility, LoadingLabel } from "./loading-text"
+import { StatusNotice, useStatusNotices } from "./toast"
 import { fitText } from "../format"
 
 export type StatusKind =
@@ -62,6 +63,7 @@ function StatusTip(props: { label: string; onShown?: () => void }) {
 }
 
 export function StatusBar(props: {
+  notifications?: boolean
   kind?: StatusKind
   detail?: string
   error?: string
@@ -74,11 +76,13 @@ export function StatusBar(props: {
 }) {
   const { colors } = useTheme()
   const dimensions = useTerminalDimensions()
+  const notices = useStatusNotices()
+  const notice = () => props.notifications && !props.error && !loadingMessage() && notices.current()
   const showLoading = createLoadingVisibility(() => !!props.kind && !props.error)
   const hint = () => {
     if (!props.error && loadingMessage()) return ""
     const message = props.error ? `× ${props.error}` : context()
-    const available = dimensions().width - 4 - (message ? Bun.stringWidth(message) + (props.error ? 5 : 3) : 0)
+    const available = dimensions().width - (message ? Bun.stringWidth(message) + 3 : 0)
     return fitStatusHints(props.hint, available)
   }
   const context = () => (props.error || loadingMessage() ? undefined : props.context)
@@ -90,7 +94,7 @@ export function StatusBar(props: {
 
   const visibleTip = createMemo<string | undefined>((previous) => {
     const tip = props.tip
-    if (!tip || props.error || loadingMessage() || context() || Bun.stringWidth(tip) > dimensions().width - 4) return undefined
+    if (!tip || props.error || loadingMessage() || context() || Bun.stringWidth(tip) > dimensions().width) return undefined
     return !props.kind || previous === tip ? tip : undefined
   })
   const updateLabel = () => (props.updateNotice ? `↑ v${props.updateNotice.latestVersion} available` : "")
@@ -98,7 +102,7 @@ export function StatusBar(props: {
     if (!props.updateNotice || props.error || loadingMessage()) return false
     const used =
       Bun.stringWidth(visibleTip() ?? "") || Bun.stringWidth(context() ?? "") + Bun.stringWidth(hint()) + (context() && hint() ? 3 : 0)
-    return used + (used ? 2 : 0) + Bun.stringWidth(updateLabel()) <= dimensions().width - 4
+    return used + (used ? 2 : 0) + Bun.stringWidth(updateLabel()) <= dimensions().width
   }
 
   // Keep the footer row even with hints off, so loading feedback never resizes
@@ -109,63 +113,66 @@ export function StatusBar(props: {
       flexShrink={0}
       flexDirection="row"
       overflow="hidden"
-      zIndex={props.zIndex ?? 0}
-      paddingLeft={2}
-      paddingRight={2}
+      zIndex={notice() ? 350 : (props.zIndex ?? 0)}
       backgroundColor={colors.canvas}
     >
-      <Show when={props.error}>
-        {(message) => (
-          <text height={1} flexShrink={1} minWidth={0} wrapMode="none" fg={colors.red}>
-            {fitText(`× ${message()}`, Math.max(0, dimensions().width - 4))}
-          </text>
-        )}
-      </Show>
-      <Show when={!props.error && loadingMessage()}>
-        {(message) => (
-          <box
-            width={Math.min(Bun.stringWidth(message()) + 2, Math.max(0, dimensions().width - 4))}
-            height={1}
-            flexShrink={0}
-            overflow="hidden"
-          >
-            <LoadingLabel text={message()} />
-          </box>
-        )}
-      </Show>
-      <Show when={context()}>
-        {(label) => (
-          <text id="status-context" height={1} flexShrink={1} minWidth={0} wrapMode="none" fg={colors.blue}>
-            {fitText(label(), Math.max(0, dimensions().width - 4))}
-          </text>
-        )}
-      </Show>
       <Show
-        when={visibleTip()}
+        when={notice()}
+        keyed
         fallback={
-          <Show when={hint()}>
-            <text height={1} wrapMode="none" fg={colors.muted}>
-              {props.error || loadingMessage() || context() ? " · " : ""}
-              {hint()}
-            </text>
-          </Show>
+          <>
+            <Show when={props.error}>
+              {(message) => (
+                <text height={1} flexShrink={1} minWidth={0} wrapMode="none" fg={colors.red}>
+                  {fitText(`× ${message()}`, dimensions().width)}
+                </text>
+              )}
+            </Show>
+            <Show when={!props.error && loadingMessage()}>
+              {(message) => (
+                <box width={Math.min(Bun.stringWidth(message()) + 2, dimensions().width)} height={1} flexShrink={0} overflow="hidden">
+                  <LoadingLabel text={message()} />
+                </box>
+              )}
+            </Show>
+            <Show when={context()}>
+              {(label) => (
+                <text id="status-context" height={1} flexShrink={1} minWidth={0} wrapMode="none" fg={colors.blue}>
+                  {fitText(label(), dimensions().width)}
+                </text>
+              )}
+            </Show>
+            <Show
+              when={visibleTip()}
+              fallback={
+                <Show when={hint()}>
+                  <text height={1} wrapMode="none" fg={colors.muted}>
+                    {props.error || loadingMessage() || context() ? " · " : ""}
+                    {hint()}
+                  </text>
+                </Show>
+              }
+            >
+              {(label) => <StatusTip label={label()} onShown={props.onTipShown} />}
+            </Show>
+            <Show when={showUpdate()}>
+              <box flexGrow={1} minWidth={0} />
+              <text
+                id="status-update"
+                height={1}
+                flexShrink={0}
+                wrapMode="none"
+                fg={colors.blue}
+                attributes={TextAttributes.DIM}
+                selectable={false}
+              >
+                {updateLabel()}
+              </text>
+            </Show>
+          </>
         }
       >
-        {(label) => <StatusTip label={label()} onShown={props.onTipShown} />}
-      </Show>
-      <Show when={showUpdate()}>
-        <box flexGrow={1} minWidth={0} />
-        <text
-          id="status-update"
-          height={1}
-          flexShrink={0}
-          wrapMode="none"
-          fg={colors.blue}
-          attributes={TextAttributes.DIM}
-          selectable={false}
-        >
-          {updateLabel()}
-        </text>
+        {(current) => <StatusNotice notice={current} />}
       </Show>
     </box>
   )

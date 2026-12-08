@@ -49,7 +49,8 @@ import { MotionProvider } from "./ui/motion"
 import { KeybindingsProvider, replaceEditorText, useKeyActions } from "./ui/keybindings"
 import { MouseSurface } from "./ui/components/mouse-surface"
 import { SelectionClipboard } from "./ui/components/selection-clipboard"
-import { Toast } from "./ui/components/toast"
+import { StatusBar } from "./ui/components/status-bar"
+import { Toast, useStatusNotices } from "./ui/components/toast"
 import { SwitchRepositoryScreen } from "./ui/pages/switch-repository"
 import { destinationLabel, LoadingScreen, RepositoryLoadError, RepositoryPicker, UnsupportedPage } from "./ui/launcher"
 
@@ -224,6 +225,7 @@ export function Root(props: {
 }) {
   const services = { ...defaultServices, ...props.services }
   const savedResume = props.resumeLocation
+  const notices = useStatusNotices()
   const renderer = useRenderer()
   const [focus, setFocus] = createSignal(props.focus ?? false)
   const [view, setView] = createSignal<View>("resolving")
@@ -921,12 +923,16 @@ export function Root(props: {
                 </Match>
               </Switch>
             </Show>
+            <Show when={(view() !== "repository" || session.state().status !== "ready" || loadingMessage()) && notices.current()}>
+              <box position="absolute" left={0} right={0} bottom={0} height={1} zIndex={350}>
+                <StatusBar notifications />
+              </box>
+            </Show>
             <Show when={!quitDraftSaveError() && session.draftSaveError?.() && session.draftSaveError?.() !== dismissedDraftError()}>
               <Toast
                 enabled={config().showToasts}
                 title="Draft not saved locally"
                 message={session.draftSaveError?.() ?? ""}
-                zIndex={400}
                 onDismiss={() => setDismissedDraftError(session.draftSaveError?.())}
               />
             </Show>
@@ -936,7 +942,6 @@ export function Root(props: {
                 whenMuted="dialog"
                 title="Draft not saved — quit cancelled"
                 message="Your draft is retained in memory. Fix local storage and quit again to retry."
-                zIndex={400}
                 onDismiss={() => setQuitDraftSaveError(false)}
               />
             </Show>
@@ -950,7 +955,6 @@ export function Root(props: {
                   enabled={config().showToasts}
                   title="Inline comment drafts"
                   message={message()}
-                  zIndex={400}
                   onDismiss={() => setDismissedInlineDraftError(inlineDrafts.error())}
                 />
               )}
@@ -973,7 +977,6 @@ export function Root(props: {
                 title="Sending to GitHub"
                 message="Quit again to exit now."
                 tone="info"
-                zIndex={400}
                 duration={60_000}
                 onDismiss={() => {}}
               />
@@ -984,7 +987,6 @@ export function Root(props: {
                   enabled={config().showToasts}
                   title="Something went wrong"
                   message={message()}
-                  zIndex={400}
                   duration={10_000}
                   onDismiss={() => props.onDismissUnexpectedError?.()}
                 />
@@ -997,7 +999,6 @@ export function Root(props: {
                 message=""
                 tone="success"
                 duration={2000}
-                zIndex={400}
                 onDismiss={() => setConfigReloaded(false)}
               />
             </Show>

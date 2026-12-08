@@ -1064,10 +1064,10 @@ describe("application root", () => {
       view.mockInput.pressEscape()
       await Bun.sleep(30)
       await view.flush()
-      expect(view.captureCharFrame()).not.toContain("Show toasts")
+      expect(view.captureCharFrame()).not.toContain("Status notifications")
     }
     const copyUrl = () => view.mockInput.pressKey("y")
-    const toast = () => view.renderer.root.findDescendantById("toast")
+    const toast = () => view.renderer.root.findDescendantById("notice-status")
     copyUrl()
     await waitForText(view, "URL copied to clipboard")
     expect(toast()).toBeDefined()
@@ -1094,12 +1094,11 @@ describe("application root", () => {
     failCopy = true
     copyUrl()
     await waitForText(view, "Could not copy URL: Clipboard denied")
-    expect(view.renderer.root.findDescendantById("notice-status")).toBeDefined()
-    expect(toast()).toBeUndefined()
+    expect(toast()).toBeDefined()
 
     await toggle()
     expect(config.showToasts).toBe(true)
-    expect(toast()).toBeUndefined()
+    expect(toast()).toBeDefined()
     failCopy = false
     copyUrl()
     await waitForText(view, "URL copied to clipboard")

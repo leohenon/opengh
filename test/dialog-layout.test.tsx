@@ -11,7 +11,6 @@ import { KeybindingsProvider } from "../src/ui/keybindings"
 import { RepositoryLoadError } from "../src/ui/launcher"
 import { ThemeProvider } from "../src/ui/theme"
 import { ThemePicker } from "../src/ui/components/theme-picker"
-import { Toast } from "../src/ui/components/toast"
 import { IssueReferencesPicker } from "../src/ui/components/issue-references-picker"
 import { PullMergeDialog } from "../src/ui/components/pull-merge-dialog"
 import { issuePullReferenceFixture } from "./fixtures/github-data"
@@ -176,15 +175,6 @@ test("the theme picker scrolls to the current theme in a short terminal", async 
     </box>
   ))
   expect(frame.find((row) => row.includes("tokyonight"))).toContain("✓ current")
-})
-
-test("toasts widen for long words and break URLs after a slash", async () => {
-  const url = "https://api.github.com/repos/a-very-long-organization-name/a-very-long-repository-name/issues"
-  const frame = await rows(120, 12, () => <Toast title="Request failed" message={url} onDismiss={noop} />)
-  const lines = frame.filter((row) => row.includes("api.github") || row.includes("/issues") || row.includes("repos/"))
-  expect(lines.length).toBeGreaterThan(0)
-  for (const line of lines) expect(line).toMatch(/(\/|Request failed:|issues)$/)
-  expect(frame.join("").replace(/\s+/g, "")).toContain(url)
 })
 
 test("reference rows keep the state when the repository name is long", async () => {

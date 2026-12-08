@@ -34,7 +34,6 @@ export function SelectionClipboard(props: { onCopy: (value: string) => Promise<b
           {...current}
           enabled={props.showToasts}
           duration={current.tone === "success" ? 1000 : current.duration}
-          zIndex={300}
           onDismiss={() => setNotice(undefined)}
         />
       )}

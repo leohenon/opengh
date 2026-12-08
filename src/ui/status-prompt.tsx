@@ -51,7 +51,6 @@ export function StatusPromptBar(props: { fallback: JSX.Element; zIndex?: number 
           zIndex={props.zIndex ?? 0}
         >
           <text height={1} flexShrink={0} wrapMode="none" fg={colors.blue}>
-            {" "}
             {prompt.prefix}{" "}
           </text>
           <box height={1} flexGrow={1} flexBasis={0} minWidth={0} overflow="hidden">
@@ -70,7 +69,8 @@ export function StatusPromptBar(props: { fallback: JSX.Element; zIndex?: number 
           <Show when={prompt.detail?.()}>
             {(detail) => (
               <text height={1} flexShrink={0} wrapMode="none" fg={colors.muted}>
-                {detail()}{" "}
+                {" "}
+                {detail()}
               </text>
             )}
           </Show>

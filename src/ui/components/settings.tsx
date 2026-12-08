@@ -69,7 +69,7 @@ const settingDefinitions: Record<Setting, { title: string; value: (config: Confi
   scrollbars: { title: "Scrollbars", value: (config) => (config.showScrollbars ? "on" : "off") },
   "reduced-motion": { title: "Reduced motion", value: (config) => (config.reducedMotion ? "on" : "off") },
   "copy-on-select": { title: "Copy on selection", value: (config) => (config.copyOnSelect ? "on" : "off") },
-  "show-toasts": { title: "Show toasts", value: (config) => (config.showToasts ? "on" : "off") },
+  "show-toasts": { title: "Status notifications", value: (config) => (config.showToasts ? "on" : "off") },
   "diff-layout": { title: "Diff layout", value: (config) => config.diffLayout },
   "diff-wrap": { title: "Diff wrapping", value: (config) => (config.diffWrap ? "on" : "off") },
   "diff-fullscreen": { title: "Fullscreen diffs", value: (config) => (config.diffFullscreen ? "on" : "off") },
@@ -496,8 +496,8 @@ export function Settings(props: {
       }
     if (selected() === "show-toasts")
       return {
-        title: "Show toasts",
-        description: "Show brief notifications. Errors still appear when toasts are off.",
+        title: "Status notifications",
+        description: "Show brief messages in the status bar. Errors still appear when notifications are off.",
       }
     if (selected() === "render-code-markdown")
       return {

@@ -1,93 +1,92 @@
-import type { TextRenderable } from "@opentui/core"
+import type { CliRenderer } from "@opentui/core"
 import { useRenderer, useTerminalDimensions } from "@opentui/solid"
-import { createEffect, createMemo, Match, on, onCleanup, Switch } from "solid-js"
+import { createEffect, createSignal, onCleanup, Show } from "solid-js"
+import { fitText } from "../format"
 import { useKeyActions } from "../keybindings"
-import { floatingPanelColor, useTheme } from "../theme"
-import { wrapAtWhitespace } from "../whitespace-wrap"
+import { mouseClick } from "../mouse"
+import { useTheme } from "../theme"
 import { Action } from "./action"
 import { Popup } from "./popup"
-import { StatusBar } from "./status-bar"
 
-export function Toast(props: {
+type Notice = {
   title: string
   message: string
-  zIndex?: number
   duration?: number
+  hint?: string
   tone?: "error" | "success" | "info"
   enabled?: boolean
   whenMuted?: "status" | "dialog"
   onDismiss: () => void
-}) {
-  const dimensions = useTerminalDimensions()
+}
+const stores = new WeakMap<CliRenderer, ReturnType<typeof createStore>>()
+function createStore() {
+  const [notices, setNotices] = createSignal<(Notice & { openDetails(): void })[]>([])
+  return {
+    current: () => notices().findLast(isError) ?? notices().at(-1),
+    add(notice: Notice & { openDetails(): void }) {
+      setNotices((list) => [...list, notice])
+      return () => setNotices((list) => list.filter((item) => item !== notice))
+    },
+  }
+}
+const isError = (notice: Notice) => !notice.tone || notice.tone === "error"
+export function useStatusNotices() {
   const renderer = useRenderer()
-  const { colors } = useTheme()
-  const content = () => props.title + (props.message ? `: ${props.message}` : "")
-  const longest = () =>
-    Math.max(
-      ...content()
-        .split(/\s+/)
-        .map((word) => Bun.stringWidth(word)),
-    )
-  const width = () =>
-    Math.max(1, Math.min(Math.max(48, Math.min(longest() + 5, 72)), dimensions().width - 4, Bun.stringWidth(content()) + 5))
+  let store = stores.get(renderer)
+  if (!store) stores.set(renderer, (store = createStore()))
+  return store
+}
 
-  const mode = createMemo<"toast" | "status" | "dialog" | "drop">((previous) => {
-    if (previous && previous !== "toast") return previous
-    if (props.enabled !== false) return "toast"
-    return props.whenMuted ?? (props.tone === undefined || props.tone === "error" ? "status" : "drop")
+export function Toast(props: Notice) {
+  const store = useStatusNotices()
+  const [details, setDetails] = createSignal(false)
+  const modal = () => props.enabled === false && props.whenMuted === "dialog"
+  createEffect(() => {
+    if (modal()) return
+    if (props.enabled === false && !props.whenMuted && !isError(props)) return props.onDismiss()
+    onCleanup(store.add({ ...props, openDetails: () => setDetails(true) }))
   })
-  createEffect(
-    on(mode, (current) => {
-      if (current === "drop") props.onDismiss()
-      else if (current !== "dialog") {
-        const timeout = setTimeout(props.onDismiss, props.duration ?? 5000)
-        onCleanup(() => clearTimeout(timeout))
-      }
-    }),
-  )
-
   return (
-    <Switch>
-      <Match when={mode() === "status"}>
-        <box id="notice-status" position="absolute" bottom={1} left={0} right={0} zIndex={props.zIndex ?? 350}>
-          <StatusBar error={props.tone !== "info" ? content() : undefined} context={props.tone === "info" ? content() : undefined} />
-        </box>
-      </Match>
-      <Match when={mode() === "dialog"}>
-        <NoticeDialog title={props.title} message={props.message} onDismiss={props.onDismiss} />
-      </Match>
-      <Match when={mode() === "toast"}>
-        <box
-          id="toast"
-          position="absolute"
-          top={2}
-          right={2}
-          width={width()}
-          minHeight={3}
-          zIndex={props.zIndex ?? 150}
-          flexDirection="row"
-          backgroundColor={floatingPanelColor(colors)}
-        >
-          <box
-            width={1}
-            flexShrink={0}
-            backgroundColor={props.tone === "success" ? colors.green : props.tone === "info" ? colors.blue : colors.red}
-          />
-          <box flexGrow={1} minWidth={0} flexDirection="column" paddingTop={1} paddingBottom={1} paddingLeft={2} paddingRight={2}>
-            <text
-              ref={(node: TextRenderable) => wrapAtWhitespace(renderer, node, "/")}
-              selectable={false}
-              flexGrow={1}
-              minWidth={0}
-              fg={colors.text}
-              wrapMode="word"
-            >
-              {content()}
-            </text>
-          </box>
-        </box>
-      </Match>
-    </Switch>
+    <Show when={modal() || details()}>
+      <NoticeDialog
+        {...props}
+        onDismiss={() => {
+          setDetails(false)
+          props.onDismiss()
+        }}
+      />
+    </Show>
+  )
+}
+
+export function StatusNotice(props: { notice: Notice & { openDetails(): void } }) {
+  const { colors } = useTheme()
+  const dimensions = useTerminalDimensions()
+  const content = () => props.notice.title + (props.notice.message ? `: ${props.notice.message}` : "")
+  createEffect(() => {
+    const notice = props.notice
+    if (isError(notice)) return
+    const timer = setTimeout(notice.onDismiss, notice.duration ?? 5000)
+    onCleanup(() => clearTimeout(timer))
+  })
+  const label = () => {
+    const width = dimensions().width
+    const hint = props.notice.hint ? ` · ${props.notice.hint}` : ""
+    const suffix = Bun.stringWidth(hint) + 8 <= width ? hint : ""
+    return fitText((isError(props.notice) ? "× " : "") + content().replace(/\s+/g, " "), width - Bun.stringWidth(suffix)) + suffix
+  }
+  return (
+    <text
+      id="notice-status"
+      height={1}
+      width="100%"
+      wrapMode="none"
+      selectable={false}
+      fg={isError(props.notice) ? colors.red : props.notice.tone === "success" ? colors.green : colors.blue}
+      {...mouseClick(props.notice.openDetails, () => isError(props.notice))}
+    >
+      {label()}
+    </text>
   )
 }
 

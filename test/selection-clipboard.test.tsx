@@ -3,6 +3,7 @@ import { CliRenderEvents, type CliRenderer } from "@opentui/core"
 import { testRender } from "@opentui/solid"
 import { createSignal, Show } from "solid-js"
 import { copyText } from "../src/ui/clipboard"
+import { StatusBar } from "../src/ui/components/status-bar"
 import { SelectionClipboard } from "../src/ui/components/selection-clipboard"
 
 const active: CliRenderer[] = []
@@ -25,6 +26,7 @@ async function setup(copy: (value: string) => Promise<boolean> = async () => tru
           />
         </Show>
         <text id="selection-text">{"hello world\n  indented text"}</text>
+        <StatusBar notifications />
       </box>
     ),
     { width: 80, height: 20 },
@@ -96,12 +98,12 @@ test("serializes rapid selections and resets the toast for repeated copies", asy
   expect(view.captureCharFrame()).not.toContain("Text copied to clipboard")
   release(true)
   await view.flush()
-  const firstToast = view.renderer.root.findDescendantById("toast")!
+  const firstToast = view.renderer.root.findDescendantById("notice-status")!
   view.renderer.clearSelection()
   await view.mockMouse.drag(6, 0, 10, 0)
   release(true)
   await view.flush()
-  expect(view.renderer.root.findDescendantById("toast")).not.toBe(firstToast)
+  expect(view.renderer.root.findDescendantById("notice-status")).not.toBe(firstToast)
 })
 
 test("falls back to OSC 52, including native errors, and reports failure", async () => {
@@ -220,5 +222,5 @@ test("successful selection-copy toast dismisses after one second", async () => {
   expect(view.captureCharFrame()).toContain("Text copied to clipboard")
   await Bun.sleep(1100)
   await view.flush()
-  expect(view.renderer.root.findDescendantById("toast")).toBeUndefined()
+  expect(view.renderer.root.findDescendantById("notice-status")).toBeUndefined()
 })

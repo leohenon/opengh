@@ -184,6 +184,7 @@ type ToastState = {
   duration?: number
   tone?: "error" | "success" | "info"
   whenMuted?: "status"
+  retry?: boolean
 }
 type ConversationCommentTarget = { repository: string; number: number; parent?: IssueActionParent }
 const conversationCommentKey = (target: ConversationCommentTarget) =>
@@ -1943,7 +1944,13 @@ function AppContent(props: AppProps) {
   const status = createMemo(statusKind)
   const detailPage = () => Boolean(activeRunId() || activeCommitSha() || activeIssueNumber() || activePullNumber()) && !diffTarget()
   const statusError = () => {
-    if (!detailPage() || status()) return undefined
+    if (status()) return undefined
+    if (!detailPage()) {
+      const resource = activeResource()
+      if (resource?.status === "error" && resource.value !== undefined)
+        return `${resource.phase === "pagination" ? "Load more failed" : "Refresh failed"} — ${statusDetail()}: ${resource.message}`
+      return undefined
+    }
     const resource = activeResource()
     if (resource?.status === "error") return resource.message
     if (activeIssueNumber()) {
@@ -1953,82 +1960,25 @@ function AppContent(props: AppProps) {
     const permissionsError = activePullNumber() ? pullDetail().resource.value?.permissionsError : undefined
     return permissionsError ? `Pull request actions unavailable: ${permissionsError}` : undefined
   }
-  const paginationSource = () => {
-    if (activeRunId()) return `pagination:run:${runId()}`
-    if (activeCommitSha()) return `pagination:commit:${commitSha()}`
-    if (activeIssueNumber()) return `pagination:issue:${issueNumber()}`
-    if (activePullNumber()) return `pagination:pull:${pullNumber()}`
-    if (page() === "commits") return "pagination:commits"
-    if (page() === "issues") return `pagination:issues:${issueState()}`
-    if (page() === "pulls") return `pagination:pulls:${pullState()}`
-    if (page() === "actions") return "pagination:runs"
-    return undefined
-  }
-  const activeResourceSource = () => {
-    if (diffTarget()) return `resource:diff:${JSON.stringify(diffTarget())}`
-    if (activeRunId()) return `resource:run:${runId()}:${runDetailPart()}`
-    if (activeCommitSha()) return `resource:commit:${commitSha()}`
-    if (activePullNumber()) return `resource:pull:${pullNumber()}:${pullDetailPart()}`
-    if (activeIssueNumber()) return `resource:issue:${issueNumber()}:${issueDetailPart()}`
-    if (readingOverview()) return `resource:overview:${data().documents.status === "ready" ? currentOverviewDocument()?.id : "documents"}`
-    if (page() === "code") return "resource:code"
-    if (page() === "commits") return "resource:commits"
-    if (page() === "issues") return `resource:issues:${issueState()}`
-    if (page() === "pulls") return `resource:pulls:${pullState()}`
-    if (page() === "actions") return "resource:runs"
-    return undefined
-  }
-  const shownFailures = new Map<string, string>()
-
-  createEffect(() => {
-    const current = data()
-    const currentOperations = operations()
-    const failures = new Map<string, string>()
-    if (currentOperations.refresh.status === "error") failures.set("refresh", currentOperations.refresh.message)
-    if (currentOperations.branch.status === "error") failures.set("branch", currentOperations.branch.message)
-
-    const paginationResources: Array<[string, ResourceState<unknown>]> = [
-      ["pagination:commits", current.commits],
-      ["pagination:runs", current.runs],
-      ["pagination:issues:open", current.issues.open],
-      ["pagination:issues:closed", current.issues.closed],
-      ["pagination:pulls:open", current.pulls.open],
-      ["pagination:pulls:closed", current.pulls.closed],
-    ]
-    for (const [source, resource] of paginationResources) {
-      if (resource.status === "error" && resource.phase === "pagination") failures.set(source, resource.message)
-    }
-    const active = activeResource()
-    const resourceSource = activeResourceSource()
-    if (!detailPage() && resourceSource && active?.status === "error" && active.phase === "load" && active.value !== undefined)
-      failures.set(resourceSource, active.message)
-    for (const [source, message] of shownFailures) {
-      if (failures.get(source) !== message) shownFailures.delete(source)
-    }
-
-    let source: string | undefined
-    let title: string | undefined
-    if (failures.has("refresh")) {
-      source = "refresh"
-      title = "Refresh failed"
-    } else if (failures.has("branch")) {
-      source = "branch"
-      title = "Branch switch failed"
-    } else {
-      source = activeResourceSource()
-      if (source && failures.has(source)) title = `Refresh failed — ${statusDetail()}`
-      else {
-        source = paginationSource()
-        if (source && failures.has(source)) title = `Load more failed — ${statusDetail()}`
-      }
-    }
-
-    if (!source || !title || shownFailures.has(source)) return
-    const message = failures.get(source) ?? "Unknown error"
-    shownFailures.set(source, message)
-    setToast({ id: ++toastId, title, message })
-  })
-
+  createEffect(on(navigation, () => setToast(undefined), { defer: true }))
+  createEffect(
+    on(
+      () => operations().refresh,
+      (result) => {
+        if (result.status === "loading") setToast(undefined)
+        if (result.status === "error") setToast({ id: ++toastId, title: "Refresh failed", message: result.message, retry: true })
+      },
+    ),
+  )
+  createEffect(
+    on(
+      () => operations().branch,
+      (result) => {
+        if (result.status === "loading") setToast(undefined)
+        if (result.status === "error") setToast({ id: ++toastId, title: "Branch switch failed", message: result.message })
+      },
+    ),
+  )
   createEffect(() => {
     const current = data()
     const repository = current.repo.nameWithOwner
@@ -2421,9 +2371,6 @@ function AppContent(props: AppProps) {
     }
   }
   const keys = useKeybindings()
-  const clearRunFailures = (id = activeRunId()) => {
-    if (id) for (const key of [`resource:run:${id}:resource`, `resource:run:${id}:jobs`, `pagination:run:${id}`]) shownFailures.delete(key)
-  }
   const cloneAvailable = () => (page() === "code" || page() === "overview") && !diffTarget() && canClone()
   const cloneRepository = () => {
     if (!cloneAvailable()) return false
@@ -2978,6 +2925,7 @@ function AppContent(props: AppProps) {
         else return false
       },
       "view.refresh": () => {
+        setToast(undefined)
         const diff = diffTarget()
         if (diff) {
           if (diffResource().status !== "loading") {
@@ -2989,7 +2937,6 @@ function AppContent(props: AppProps) {
         }
         const run = activeRunId()
         if (run) {
-          clearRunFailures(run)
           const jobs = runDetail().jobs
           if (runDetail().resource.status === "ready" && jobs.status === "error" && jobs.phase === "pagination")
             void props.onLoadMoreRunJobs?.()
@@ -3276,6 +3223,7 @@ function AppContent(props: AppProps) {
                         <StatusPromptBar
                           fallback={
                             <StatusBar
+                              notifications
                               updateNotice={props.updateNotice}
                               kind={
                                 diffTarget() &&
@@ -3523,7 +3471,6 @@ function AppContent(props: AppProps) {
                                   onLoadMore={
                                     props.onLoadMoreRunJobs
                                       ? () => {
-                                          clearRunFailures(id)
                                           void props.onLoadMoreRunJobs?.()
                                         }
                                       : undefined
@@ -3676,6 +3623,7 @@ function AppContent(props: AppProps) {
                             tone={current.tone}
                             enabled={config().showToasts}
                             whenMuted={current.whenMuted}
+                            hint={current.retry ? keys.hint("view.refresh", "retry") : undefined}
                             onDismiss={() => setToast((value) => (value?.id === current.id ? undefined : value))}
                           />
                         )}

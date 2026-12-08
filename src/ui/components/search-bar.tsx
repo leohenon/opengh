@@ -23,8 +23,7 @@ export function SearchBar(props: {
       zIndex={props.zIndex ?? 0}
     >
       <text height={1} width={2} flexShrink={0} wrapMode="none" fg={colors.blue}>
-        {" "}
-        /
+        {"/ "}
       </text>
       <box height={1} flexGrow={1} flexBasis={0} minWidth={0} overflow="hidden">
         <Show
@@ -46,7 +45,7 @@ export function SearchBar(props: {
         </Show>
       </box>
       <text height={1} flexShrink={0} wrapMode="none" fg={colors.muted}>
-        {props.query ? (props.total ? ` ${props.current}/${props.total}${props.truncated ? "+" : ""} ` : " No matches ") : ""}
+        {props.query ? (props.total ? ` ${props.current}/${props.total}${props.truncated ? "+" : ""}` : " No matches") : ""}
       </text>
     </box>
   )

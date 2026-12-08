@@ -909,7 +909,7 @@ describe("opengh TUI", () => {
     view.mockInput.pressKey("y")
     await view.flush()
     expect(copied).toBe(commitDetailFixture.sha)
-    expect(statusLine()).toBe("")
+    expect(statusLine()).toContain("SHA sent to terminal")
     setOperations((value) => ({ ...value, refresh: { status: "loading" } }))
     await Bun.sleep(210)
     await view.flush()

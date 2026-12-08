@@ -4,7 +4,7 @@ import type { TextRenderable } from "@opentui/core"
 import { createSignal, Show } from "solid-js"
 import { App } from "../src/ui/app"
 import { Toast } from "../src/ui/components/toast"
-import { ThemeProvider } from "../src/ui/theme"
+import { StatusBar } from "../src/ui/components/status-bar"
 import { githubDataFixture, issueDetailFixture, repositoryOperationsFixture } from "./fixtures/github-data"
 import { clickControl } from "./fixtures/mouse"
 
@@ -14,35 +14,26 @@ afterEach(() => {
 })
 
 describe("Toast", () => {
-  test("keeps the notification opaque on transparent themes", async () => {
+  test("notifications replace hints on the last row without covering content, including after resize", async () => {
     const view = await testRender(
       () => (
-        <ThemeProvider name="lucent-orng" mode="dark">
-          <Toast title="PR merged" message="#2" tone="success" onDismiss={() => {}} />
-        </ThemeProvider>
+        <box width="100%" height="100%" flexDirection="column">
+          <text flexGrow={1}>Underlying content</text>
+          <Toast title="Config reloaded" message="" tone="success" onDismiss={() => {}} />
+          <StatusBar notifications hint="q quit" />
+        </box>
       ),
       { width: 80, height: 24 },
     )
     active.push(view)
-    await view.flush()
-    const label = view
-      .captureSpans()
-      .lines.flatMap((line) => line.spans)
-      .find((span) => span.text.includes("PR merged: #2"))!
-    expect(label.bg.a).toBe(1)
-  })
-
-  test("fits a short title without a minimum width and stays within the terminal", async () => {
-    const view = await testRender(() => <Toast title="Config reloaded" message="" onDismiss={() => {}} />, { width: 80, height: 24 })
-    active.push(view)
-    await view.flush()
-    const toast = view.renderer.root.getChildren().find((child) => child.zIndex === 150)
-    expect(toast?.width).toBe(20)
-    expect(view.captureCharFrame()).toContain("Config reloaded")
-
-    view.resize(18, 12)
-    await view.flush()
-    expect(toast?.width).toBe(14)
+    for (const width of [80, 18]) {
+      view.resize(width, 12)
+      await view.flush()
+      const rows = view.captureCharFrame().trimEnd().split("\n")
+      expect(rows.at(-1)).toBe("Config reloaded")
+      expect(rows[0]).toContain("Underlying content")
+      expect(view.captureCharFrame()).not.toContain("q quit")
+    }
   })
 
   test("copying a large message shows only a compact confirmation, not the clipboard payload", async () => {
@@ -80,10 +71,9 @@ describe("Toast", () => {
     await view.mockMouse.click(message.x + 3, message.y + 1, 2)
     await clickControl(view, "context-menu-row-1")
     expect(copied).toBe(body)
-    const toast = view.renderer.root.findDescendantById("toast")!
-    const text = toast.getChildren()[1]!.getChildren()[0] as TextRenderable
+    const text = view.renderer.root.findDescendantById("notice-status") as TextRenderable
     expect(text.plainText).toBe("Text copied to clipboard")
-    expect(toast.height).toBe(3)
+    expect(text.height).toBe(1)
   })
 
   test("auto-dismisses without a visible countdown or close button", async () => {
@@ -94,6 +84,7 @@ describe("Toast", () => {
           <Show when={visible()}>
             <Toast title="Text copied to clipboard" message="" tone="success" duration={200} onDismiss={() => setVisible(false)} />
           </Show>
+          <StatusBar notifications hint="q quit" />
         </box>
       ),
       { width: 80, height: 24 },
@@ -101,7 +92,7 @@ describe("Toast", () => {
     active.push(view)
     await view.flush()
     const frame = view.captureCharFrame()
-    expect(view.renderer.root.findDescendantById("toast")!.getChildrenCount()).toBe(2)
+    expect(view.renderer.root.findDescendantById("notice-status")).toBeDefined()
     expect(view.renderer.root.findDescendantById("toast-countdown")).toBeUndefined()
     expect(view.renderer.root.findDescendantById("toast-dismiss")).toBeUndefined()
     expect(frame).not.toContain("×")
@@ -110,10 +101,10 @@ describe("Toast", () => {
     expect(view.captureCharFrame()).toBe(frame)
     await Bun.sleep(100)
     await view.flush()
-    expect(view.renderer.root.findDescendantById("toast")).toBeUndefined()
+    expect(view.captureCharFrame()).toContain("q quit")
   })
 
-  test("appears without a backdrop and dismisses after its duration", async () => {
+  test("keeps errors visible after the routine notification timeout", async () => {
     const [visible, setVisible] = createSignal(true)
     const view = await testRender(
       () => (
@@ -122,6 +113,7 @@ describe("Toast", () => {
           <Show when={visible()}>
             <Toast title="Refresh failed" message="API unavailable" duration={20} onDismiss={() => setVisible(false)} />
           </Show>
+          <StatusBar notifications hint="q quit" />
         </box>
       ),
       { width: 80, height: 24 },
@@ -135,6 +127,27 @@ describe("Toast", () => {
 
     await Bun.sleep(30)
     await view.flush()
-    expect(view.captureCharFrame()).not.toContain("Refresh failed")
+    expect(view.captureCharFrame()).toContain("Refresh failed")
   })
+})
+
+test("an error arriving during search waits for the prompt, then clears when leaving the page", async () => {
+  const [operations, setOperations] = createSignal(repositoryOperationsFixture)
+  const view = await testRender(() => <App data={githubDataFixture} operations={operations} />, { width: 80, height: 24 })
+  active.push(view)
+  await view.flush()
+  view.mockInput.pressKey("/")
+  await view.mockInput.typeText("repo")
+  setOperations({ ...repositoryOperationsFixture, refresh: { status: "error", message: "offline" } })
+  await view.flush()
+  const footer = () => view.captureCharFrame().trimEnd().split("\n").at(-1)!
+  expect(footer()).toMatch(/^\/ repo/)
+  expect(footer()).not.toContain("offline")
+  view.mockInput.pressEscape()
+  await Bun.sleep(30)
+  await view.flush()
+  expect(footer()).toContain("Refresh failed: offline · r retry")
+  view.mockInput.pressKey("2")
+  await view.flush()
+  expect(footer()).not.toContain("offline")
 })
