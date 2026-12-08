@@ -41,7 +41,7 @@ Omitted options use defaults. An absolute `XDG_CONFIG_HOME` changes the path to
 | `theme`              | `"opengh"`                                    | Bundled themes; browse in settings. Or a [custom theme](#custom-themes).                   |
 | `colorMode`          | `"system"`                                    | `system`, `dark`, `light`. Detection falls back to dark.                                   |
 | `markdownStyle`      | `"rich"`                                      | `rich`, `minimal`.                                                                         |
-| `renderCodeMarkdown` | `true`                                        | Render Markdown files opened from Files. Turn off for source; the overview stays rendered. |
+| `renderCodeMarkdown` | `true`                                        | Render Markdown files in the Code tab. Turn off for source; the overview remains rendered. |
 | `renderImages`       | `true`                                        | Show images in Markdown. Turn off to keep captions without fetching images.                |
 | `compactHeader`      | `false`                                       | Single-row header.                                                                         |
 | `showTabShortcuts`   | `true`                                        | Show tab shortcut labels.                                                                  |

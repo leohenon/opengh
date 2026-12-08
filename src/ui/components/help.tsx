@@ -61,6 +61,7 @@ export function Help(props: {
   hasMoreComments?: boolean
   hasReferences?: boolean
   canComment?: boolean
+  hasRepositoryActions?: boolean
   hasIssueActions?: boolean
   command?: string
 }) {
@@ -91,6 +92,7 @@ export function Help(props: {
         return [
           entry("navigation.activate", "expand / collapse folder or open file"),
           entry("navigation.back", "back to parent or file list"),
+          ...(props.hasRepositoryActions ? [entry("code.repositoryActions", "repository actions")] : []),
           entry("code.filterFiles", "filter visible tree paths; Esc clears"),
           entry("code.toggleFiles", "show / hide file sidebar"),
           entry("code.switchFocus", "switch files / preview focus"),

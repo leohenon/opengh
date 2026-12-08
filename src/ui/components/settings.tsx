@@ -38,7 +38,6 @@ const sectionSettings: Record<Section, readonly Setting[]> = {
   Appearance: ["theme", "color-mode", "markdown-style", "render-images"],
   Layout: ["compact-header", "tab-counts", "page-width", "details-placement"],
   Usability: [
-    "render-code-markdown",
     "icon-style",
     "status-bar-hints",
     "scrollbars",
@@ -46,6 +45,7 @@ const sectionSettings: Record<Section, readonly Setting[]> = {
     "tab-shortcuts",
     "copy-on-select",
     "show-toasts",
+    "render-code-markdown",
   ],
   Diffs: ["diff-layout", "diff-wrap", "diff-fullscreen"],
 }
@@ -54,7 +54,7 @@ const settingDefinitions: Record<Setting, { title: string; value: (config: Confi
   theme: { title: "Theme", value: (config) => config.theme },
   "color-mode": { title: "Color mode", value: (config) => config.colorMode },
   "markdown-style": { title: "Markdown style", value: (config) => config.markdownStyle },
-  "render-code-markdown": { title: "Markdown in Files", value: (config) => (config.renderCodeMarkdown ? "on" : "off") },
+  "render-code-markdown": { title: "Markdown in Code", value: (config) => (config.renderCodeMarkdown ? "on" : "off") },
   "render-images": { title: "Render images", value: (config) => (config.renderImages ? "on" : "off") },
   "compact-header": { title: "Compact header", value: (config) => (config.compactHeader ? "on" : "off") },
   "tab-shortcuts": { title: "Tab shortcuts", value: (config) => (config.showTabShortcuts ? "on" : "off") },
@@ -501,7 +501,7 @@ export function Settings(props: {
       }
     if (selected() === "render-code-markdown")
       return {
-        title: "Markdown in Files",
+        title: "Markdown in Code",
         description: "Turn off to read Markdown files as source in the code tab",
       }
     if (selected() === "render-images")

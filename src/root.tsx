@@ -771,6 +771,7 @@ export function Root(props: {
                                 data={() => current().data}
                                 operations={() => current().operations}
                                 code={session.code}
+                                repositoryStar={session.star && { ...session.star, toggle: tracked(session.star.toggle) }}
                                 initialPage={repositoryTabs.read(repositoryName)}
                                 tabBarHidden={tabBarHidden.read(repositoryName)}
                                 onToggleTabBar={() => tabBarHidden.remember(repositoryName, !tabBarHidden.read(repositoryName))}

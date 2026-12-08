@@ -72,9 +72,7 @@ npx skills add leohenon/opengh --skill opengh --global
 
 ---
 
-![Pull request overview and activity timeline in opengh](docs/assets/demos/pr-overview.png)
-
-![Changed files and code diff in opengh](docs/assets/demos/pr-diff.png)
+![The opengh Code tab showing the OpenTUI file tree and README preview](docs/assets/demos/code-overview.png)
 
 ---
 

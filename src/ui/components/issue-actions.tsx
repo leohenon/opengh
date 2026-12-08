@@ -1,6 +1,6 @@
 import { TextAttributes, type ScrollBoxRenderable, type TextareaRenderable } from "@opentui/core"
 import { usePaste, useRenderer, useTerminalDimensions } from "@opentui/solid"
-import { createEffect, createMemo, createSignal, For, Index, onCleanup, onMount, Show, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, untrack } from "solid-js"
 import type { IssueActionKind, IssueActionParent, IssueCloseReason } from "../../models"
 import type { IssueActionState } from "../../repository-state"
 import { createReactiveMarkdownStyle } from "../markdown-style"
@@ -13,7 +13,7 @@ import { Popup, popupWidth } from "./popup"
 import { KeyInput, replaceEditorText, useKeyActions, useKeybindings } from "../keybindings"
 import { Action } from "./action"
 import { mouseClick, mouseHover } from "../mouse"
-import { scrollRowIntoView } from "../scroll-selection"
+import { ActionsMenu } from "./actions-menu"
 import { wrappedRows } from "../format"
 
 export function IssueActionsMenu(props: {
@@ -33,8 +33,6 @@ export function IssueActionsMenu(props: {
   onOpenGitHub?(): void
   onClose(): void
 }) {
-  const { colors } = useTheme()
-  const [selected, setSelected] = createSignal(0)
   const items = createMemo(() => {
     const actions: { kind: Exclude<IssueActionKind, "comment">; label: string }[] =
       props.state === "open"
@@ -66,98 +64,23 @@ export function IssueActionsMenu(props: {
     }
     return visible
   })
-  const active = () => Math.min(selected(), items().length - 1)
-  const dimensions = useTerminalDimensions()
-  let list: ScrollBoxRenderable | undefined
-  // Renderable height getters clamp to one even when Yoga has no rows left.
-  // Popup reserves two terminal rows; its padding, title and gap use four more.
-  const hasRows = () => dimensions().height > 6
-  const revealSelection = () => {
-    if (hasRows() && active() >= 0) scrollRowIntoView(list, active(), 1)
-  }
-  createEffect(revealSelection)
-  onCleanup(() => list?.viewport.off("resize", revealSelection))
-  const move = (delta: number) => {
-    if (!hasRows()) return
-    setSelected(Math.max(0, Math.min(items().length - 1, active() + delta)))
-    revealSelection()
-  }
-  const activate = (index = active()) => {
-    const item = items()[index]
-    if (!item || item.disabled || !hasRows() || !list || index < list.scrollTop || index >= list.scrollTop + list.viewport.height) return
-    setSelected(index)
-    if (item.kind === "edit") props.onEdit?.()
-    else if (item.kind === "merge") props.onMerge?.()
-    else if (item.kind === "edit-comment") props.onEditComment?.()
-    else if (item.kind === "review") props.onReview?.()
-    else if (item.kind === "checks") props.checks?.onToggle()
-    else if (item.kind === "github") props.onOpenGitHub?.()
-    else if (item.kind === "draft" || item.kind === "ready") props.onChangeDraft?.(item.kind === "draft")
-    else props.onSelect(item.kind)
-  }
-  useKeyActions(
-    {
-      "dialog.close": () => props.onClose(),
-      "navigation.up": () => move(-1),
-      "navigation.down": () => move(1),
-      "navigation.activate": () => activate(),
-    },
-    { priority: 100, modal: true },
-  )
   return (
-    <Popup width={52} height={items().length + 5} placement="center" zIndex={250} onClose={props.onClose}>
-      <box flexGrow={1} minHeight={0} paddingX={2} paddingBottom={1} flexDirection="column">
-        <text height={1} flexShrink={0} fg={colors.text} attributes={TextAttributes.BOLD}>
-          {props.parent === "pull" ? "PR" : "Issue"} #{props.number} · Actions
-        </text>
-        <box height={1} flexShrink={0} />
-        <scrollbox
-          id="issue-actions-scroll"
-          ref={(value) => {
-            list = value
-            list.viewport.on("resize", revealSelection)
-          }}
-          flexGrow={1}
-          flexShrink={1}
-          minHeight={0}
-          focusable={false}
-          scrollX={false}
-          scrollY
-        >
-          <Index each={items()}>
-            {(item, index) => {
-              const hover = mouseHover(
-                () => !item().disabled,
-                () => item().kind,
-              )
-              return (
-                <box
-                  id={`issue-menu-${item().kind}`}
-                  height={1}
-                  flexShrink={0}
-                  backgroundColor={active() === index || hover.hovered() ? colors.panelHover : colors.panel}
-                  {...mouseClick(
-                    () => activate(index),
-                    () => !item().disabled,
-                    () => item().kind,
-                    hover,
-                  )}
-                >
-                  <text
-                    selectable={false}
-                    fg={item().disabled ? colors.muted : active() === index || hover.hovered() ? colors.blue : colors.text}
-                    attributes={hover.hovered() ? TextAttributes.BOLD : TextAttributes.NONE}
-                  >
-                    {active() === index ? "› " : "  "}
-                    {item().label}
-                  </text>
-                </box>
-              )
-            }}
-          </Index>
-        </scrollbox>
-      </box>
-    </Popup>
+    <ActionsMenu
+      name="issue"
+      title={`${props.parent === "pull" ? "PR" : "Issue"} #${props.number} · Actions`}
+      items={items()}
+      onSelect={(kind) => {
+        if (kind === "edit") props.onEdit?.()
+        else if (kind === "merge") props.onMerge?.()
+        else if (kind === "edit-comment") props.onEditComment?.()
+        else if (kind === "review") props.onReview?.()
+        else if (kind === "checks") props.checks?.onToggle()
+        else if (kind === "github") props.onOpenGitHub?.()
+        else if (kind === "draft" || kind === "ready") props.onChangeDraft?.(kind === "draft")
+        else props.onSelect(kind)
+      }}
+      onClose={props.onClose}
+    />
   )
 }
 

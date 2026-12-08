@@ -90,6 +90,35 @@ function ready(session: ReturnType<typeof createRepositorySession>) {
 }
 
 describe("repository session", () => {
+  test("reconciles an uncertain star update without repeating the write", async () => {
+    let starred = false
+    let writes = 0
+    const pending = deferred<void>()
+    const session = createRepositorySession(
+      loaders({
+        loadStar: async () => starred,
+        setStar: async (_repo, value) => {
+          writes++
+          starred = value
+          await pending.promise
+          throw new Error("Connection dropped after dispatch")
+        },
+      }),
+    )
+    await session.load("owner/repo", "detail")
+    await session.star!.toggle()
+    expect(writes).toBe(0)
+    await session.star!.load()
+    const update = session.star!.toggle()
+    await session.star!.toggle()
+    expect(writes).toBe(1)
+    pending.resolve()
+    await update
+    expect(session.star!.state()).toEqual({ status: "ready", value: true })
+    await session.load("owner/other", "detail")
+    expect(session.star!.state()).toBeUndefined()
+  })
+
   test("preserves the HTTP status of a repository load failure", async () => {
     const session = createRepositorySession(
       loaders({

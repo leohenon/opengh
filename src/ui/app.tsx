@@ -1,5 +1,5 @@
 import type { ScrollBoxRenderable } from "@opentui/core"
-import type { ConversationLoadOptions, RepositoryScope } from "../repository-session"
+import type { ConversationLoadOptions, RepositoryScope, RepositorySession } from "../repository-session"
 import { useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js"
 import { DiffViewerSetupRequiredError, openExternalDiff } from "../external-actions"
@@ -86,6 +86,7 @@ import type { ReactionControls } from "./components/reactions"
 import { BranchPicker } from "./components/branch-picker"
 import { WorkFindPrompt } from "./components/work-find-prompt"
 import { Header, ReviewHeader } from "./components/header"
+import { RepositoryActions } from "./components/repository-actions"
 import { ContextMenu, type ContextMenuItem } from "./components/context-menu"
 import { mouseContextMenu, type MousePosition } from "./mouse"
 import { IssueReferencesPicker } from "./components/issue-references-picker"
@@ -149,6 +150,7 @@ import { SearchSurface } from "./components/search-surface"
 
 type Overlay =
   | "context-menu"
+  | "repository-actions"
   | "reactions"
   | "help"
   | "branch-picker"
@@ -194,6 +196,7 @@ export type AppProps = {
   updateNotice?: UpdateNotice
   data: RepositoryData | (() => RepositoryData)
   operations: RepositoryOperations | (() => RepositoryOperations)
+  repositoryStar?: RepositorySession["star"]
   config?: Config
   configSaving?: boolean
   configError?: string
@@ -2372,6 +2375,12 @@ function AppContent(props: AppProps) {
   }
   const keys = useKeybindings()
   const cloneAvailable = () => (page() === "code" || page() === "overview") && !diffTarget() && canClone()
+  const hasRepositoryActions = () => page() === "code" && !diffTarget() && !!(cloneAvailable() || props.repositoryStar)
+  const selectRepositoryStar = () => {
+    const star = props.repositoryStar
+    if (star?.state()?.status === "error") void star.load()
+    else void star?.toggle()
+  }
   const cloneRepository = () => {
     if (!cloneAvailable()) return false
     const repository = data().repo.nameWithOwner
@@ -2658,6 +2667,8 @@ function AppContent(props: AppProps) {
     if (overlay() === "edit-comment") return issueActionHint()
     if (overlay() === "edit-comment-picker") return hint(["picker.accept", "edit"], [["picker.up", "picker.down"], "select"], close)
     if (overlay() === "reply-picker") return hint(["picker.accept", "reply"], [["picker.up", "picker.down"], "select"], close)
+    if (overlay() === "repository-actions")
+      return hint(["navigation.activate", "select"], [["navigation.up", "navigation.down"], "move"], close)
     if (overlay() === "issue-actions") return hint(open, close)
     if (overlay() === "help") return hint(close)
     if (overlay() === "diff-viewer-setup") return issueActionHint()
@@ -2675,10 +2686,11 @@ function AppContent(props: AppProps) {
       help,
       ...(props.onSwitchRepository ? [["global.switchRepository", "switch repo"] as const] : []),
     ]
+    const actions: HintEntry[] = hasRepositoryActions() ? [["code.repositoryActions", "actions"]] : []
     const resource = activeResource()
     if (resource?.status === "loading" && resource.value === undefined) {
       const detail = diffTarget() || activeRunId() || activeCommitSha() || activeIssueNumber() || activePullNumber()
-      return hint(...(detail ? [back] : []), ...common)
+      return hint(...(detail ? [back] : []), ...actions, ...common)
     }
     const canRefresh = operations().refresh.status !== "loading" && resource?.status !== "loading"
     const retry: HintEntry[] = canRefresh && resource?.status === "error" ? [["view.refresh", "retry"]] : []
@@ -2802,7 +2814,7 @@ function AppContent(props: AppProps) {
         ...(canGoBack() ? [back] : []),
         ...retry,
         ...list(codeFilesFocused() && !!codeState()?.directory.value?.entries.length),
-        ...(cloneAvailable() ? [["command.clone", "clone"] as const] : []),
+        ...actions,
         ["code.filterFiles", "filter"],
         ...(codeHasPreview() ? [["code.toggleFiles", "toggle files"] as const] : []),
         ...(canSwitchCodeFocus() ? [["code.switchFocus", "focus"] as const] : []),
@@ -2978,7 +2990,12 @@ function AppContent(props: AppProps) {
         if (diffTarget() || !(activeIssueNumber() || activePullNumber() || activeCommitSha()) || !activeMenuItems().length) return false
         setOverlay("issue-references")
       },
-      "command.clone": cloneRepository,
+      "command.clone": () => page() === "overview" && cloneRepository(),
+      "code.repositoryActions": () => {
+        if (!hasRepositoryActions()) return false
+        setOverlay("repository-actions")
+        void props.repositoryStar?.load()
+      },
       "commits.chooseBranch": openBranchPicker,
       "code.toggleFiles": () => {
         if (page() !== "code" || !codeHasPreview() || diffTarget()) return false
@@ -3643,6 +3660,14 @@ function AppContent(props: AppProps) {
                           />
                         )}
                       </Show>
+                      <Show when={overlay() === "repository-actions"}>
+                        <RepositoryActions
+                          onClone={cloneAvailable() ? cloneRepository : undefined}
+                          star={props.repositoryStar?.state()}
+                          onStar={props.repositoryStar ? selectRepositoryStar : undefined}
+                          onClose={() => setOverlay()}
+                        />
+                      </Show>
                       <Show when={overlay() === "reactions" ? selectedReactionMessage() : undefined}>
                         {(message) => (
                           <ReactionPicker
@@ -3718,7 +3743,8 @@ function AppContent(props: AppProps) {
                           hasReferences={activeMenuItems().length > 0}
                           canComment={canComment()}
                           hasIssueActions={hasIssueActions()}
-                          command={cloneAvailable() ? "clone repository" : undefined}
+                          hasRepositoryActions={hasRepositoryActions()}
+                          command={page() === "overview" && cloneAvailable() ? "clone repository" : undefined}
                         />
                       </Show>
                       <Show when={overlay() === "issue-actions" && (activeIssueNumber() || activePullNumber()) && hasIssueActions()}>

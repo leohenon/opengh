@@ -51,7 +51,8 @@ import {
   addGitHubReaction,
   removeGitHubReaction,
 } from "./github/client"
-import { GitHubApiError, type RequestOptions } from "./github/transport"
+import { githubStars } from "./github/stars"
+import { GitHubApiError, isDefiniteRejection, type RequestOptions } from "./github/transport"
 import type { PullMergeability } from "./github/pull-context"
 import { postGitHubReviewReply, ReviewReplyUncertainError, ReviewThreadChangedError } from "./github/review-replies"
 import { loadGitHubMentionableUsers } from "./github/mentionable-users"
@@ -129,6 +130,8 @@ type Page<T> = { items: T[]; hasMore: boolean; total?: number }
 export type ConversationLoadOptions = { force?: boolean; reconcileComments?: boolean }
 
 export type RepositoryLoaders = {
+  loadStar?: typeof githubStars.loadStar
+  setStar?: typeof githubStars.setStar
   addReaction?(repository: Repo, target: ReactionTarget, kind: ReactionKind): Promise<ReactionState>
   removeReaction?(repository: Repo, target: ReactionTarget, kind: ReactionKind): Promise<ReactionState>
   updatePullState?(repository: Repo, number: number, state: ListState): Promise<PullRequestDetail>
@@ -207,6 +210,7 @@ export type RepositoryLoaders = {
 }
 
 export type RepositorySession = {
+  star?: { state: Accessor<ResourceState<boolean> | undefined>; load(): Promise<void>; toggle(): Promise<void> }
   state: Accessor<RepositoryState>
   flushDrafts?(): boolean
   draftSaveError?: Accessor<string | undefined>
@@ -289,6 +293,7 @@ export type RepositorySession = {
 }
 
 const defaultLoaders: RepositoryLoaders = {
+  ...githubStars,
   addReaction: addGitHubReaction,
   removeReaction: removeGitHubReaction,
   diff: loadGitHubDiff,
@@ -703,6 +708,54 @@ export function createRepositorySession(
       (rest?.endsWith(":pull") ? pullCache : issueCache).markStale(`${repository}:${rest?.endsWith(":pull") ? "pull" : "issue"}:${number}`)
   }
   let repositoryScope = 0
+  const [star, setStar] = createSignal<ResourceState<boolean>>()
+  const loadStar = loaders.loadStar
+  const writeStar = loaders.setStar
+  const starAction =
+    loadStar && writeStar
+      ? {
+          state: star,
+          async load() {
+            const current = state()
+            if (current.status !== "ready" || star()?.status === "loading") return
+            const scope = repositoryScope
+            setStar({ status: "loading", phase: "load" })
+            try {
+              const value = await loadStar(current.data.repo)
+              if (scope === repositoryScope) setStar({ status: "ready", value })
+            } catch (error) {
+              if (scope === repositoryScope)
+                setStar({ status: "error", phase: "load", message: error instanceof Error ? error.message : String(error) })
+            }
+          },
+          async toggle() {
+            const current = state()
+            const previous = star()
+            if (current.status !== "ready" || previous?.status !== "ready") return
+            const repo = current.data.repo
+            const scope = repositoryScope
+            const desired = !previous.value
+            setStar({ status: "loading", phase: "load", value: previous.value })
+            try {
+              await writeStar(repo, desired)
+              if (scope === repositoryScope) setStar({ status: "ready", value: desired })
+            } catch (error) {
+              if (scope !== repositoryScope) return
+              let message = error instanceof Error ? error.message : String(error)
+              if (!isDefiniteRejection(error)) {
+                const observed = await loadStar(repo).catch(() => undefined)
+                if (scope !== repositoryScope) return
+                if (observed === desired) {
+                  setStar({ status: "ready", value: desired })
+                  return
+                }
+                if (observed === undefined) message = `Could not confirm the star update. ${message}`
+              }
+              setStar({ status: "error", phase: "load", message })
+            }
+          },
+        }
+      : undefined
   const issueListGeneration: Record<ListState, number> = { open: 0, closed: 0 }
   const pullListGeneration: Record<ListState, number> = { open: 0, closed: 0 }
   const [pullDetail, setPullDetail] = createSignal<PullDetailState>()
@@ -3652,6 +3705,7 @@ export function createRepositorySession(
     clearDiff()
     documentsAbort.abort()
     ++repositoryScope
+    setStar()
     clearCommit()
     clearRun()
     clearIssue()
@@ -4400,6 +4454,7 @@ export function createRepositorySession(
   return {
     state,
     code,
+    star: starAction,
     flushDrafts,
     draftSaveError,
     reactionAction,

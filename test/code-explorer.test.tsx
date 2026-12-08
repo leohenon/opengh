@@ -4,6 +4,7 @@ import { testRender } from "@opentui/solid"
 import { createSignal } from "solid-js"
 import { codeUrl, createCodeExplorer, visibleTree } from "../src/code-explorer"
 import { defaultConfig } from "../src/config"
+import type { ResourceState } from "../src/repository-state"
 import { CODE_PREVIEW_BYTES, createGitHubCode } from "../src/github/code"
 import { GitHubApiError, type GitHubTransport } from "../src/github/transport"
 import { MarkdownImagePanel } from "../src/ui/components/markdown-image-panel"
@@ -11,6 +12,7 @@ import { MarkdownImagePanel } from "../src/ui/components/markdown-image-panel"
 import { registerTmuxImages } from "../src/ui/tmux-images"
 import { App } from "../src/ui/app"
 import { githubDataFixture, repositoryOperationsFixture } from "./fixtures/github-data"
+import { clickControl } from "./fixtures/mouse"
 
 const repo = githubDataFixture.repo
 const [commit, root, nested, readme, source, other] = ["a", "b", "c", "d", "e", "f"].map((digit) => digit.repeat(40)) as [
@@ -641,7 +643,7 @@ test.each(["centered", "wide"] as const)("%s Markdown files match the overview c
   }
 })
 
-test("disabling Markdown in Files shows numbered source but keeps the overview rendered", async () => {
+test("disabling Markdown in Code shows numbered source but keeps the overview rendered", async () => {
   const { client } = fixture({ [`/git/trees/${root}`]: tree(root, [item("README.md", readme)]) })
   const explorer = createCodeExplorer(client)
   const data = structuredClone(githubDataFixture)
@@ -866,6 +868,15 @@ test("the file header returns to its tree row and clone works from either pane",
     expect(rows[y + 1]).toContain("────")
     view.mockInput.pressKey("x")
     await view.flush()
+    expect(view.captureCharFrame()).not.toContain(`Clone ${repo.nameWithOwner}?`)
+    view.mockInput.pressKey("a")
+    await view.flush()
+    const spans = view.captureSpans().lines.flatMap((line) => line.spans)
+    const title = spans.find((span) => span.text.includes("Repository actions"))!
+    const selected = spans.find((span) => span.text.includes("› Clone repository"))!
+    expect(selected.bg).not.toEqual(title.bg)
+    view.mockInput.pressEnter()
+    await view.flush()
     expect(view.captureCharFrame()).toContain(`Clone ${repo.nameWithOwner}?`)
     view.mockInput.pressEscape()
     await Bun.sleep(30)
@@ -874,9 +885,74 @@ test("the file header returns to its tree row and clone works from either pane",
     await view.flush()
     expect(view.captureCharFrame()).toContain("docs/")
     expect(explorer.state().selected).toBe("main.ts")
-    view.mockInput.pressKey("x")
+    view.mockInput.pressKey("a")
+    await view.flush()
+    expect(view.captureCharFrame()).toContain("Repository actions")
+    view.mockInput.pressEnter()
     await view.flush()
     expect(view.captureCharFrame()).toContain(`Clone ${repo.nameWithOwner}?`)
+  } finally {
+    view.renderer.destroy()
+  }
+})
+
+test("Code actions toggle the viewer's star using keyboard and mouse, and retry a failed status check", async () => {
+  const [star, setStar] = createSignal<ResourceState<boolean>>()
+  const explorer = createCodeExplorer(fixture().client)
+  let reads = 0
+  let writes = 0
+  const view = await testRender(
+    () => (
+      <App
+        data={githubDataFixture}
+        operations={repositoryOperationsFixture}
+        code={explorer}
+        localRepository={{ directory: "/tmp", repository: githubDataFixture.repo.nameWithOwner }}
+        cwd="/tmp"
+        onRunCommand={async () => {
+          throw new Error("Clone unavailable for local repository")
+        }}
+        repositoryStar={{
+          state: star,
+          async load() {
+            if (++reads === 1) setStar({ status: "error", phase: "load", message: "Could not connect to GitHub." })
+            else setStar({ status: "ready", value: false })
+          },
+          async toggle() {
+            writes++
+            setStar({ status: "ready", value: !star()?.value })
+          },
+        }}
+      />
+    ),
+    { width: 100, height: 26 },
+  )
+  try {
+    await view.flush()
+    expect(reads).toBe(0)
+    view.mockInput.pressKey("a")
+    await view.flush()
+    const menu = view.captureCharFrame()
+    expect(menu).toContain("Repository actions")
+    expect(menu).toContain("Retry star status")
+    expect(menu).toContain("Could not connect to GitHub.")
+    expect(menu).not.toContain("Clone repository")
+    expect(menu).not.toContain("Open on GitHub")
+    expect(menu).not.toContain("Copy repository URL")
+    view.mockInput.pressEnter()
+    await view.flush()
+    expect(view.captureCharFrame()).toContain("Star repository")
+    expect(writes).toBe(0)
+    await clickControl(view, "repository-menu-star")
+    expect(view.captureCharFrame()).toContain("Unstar repository")
+    view.mockInput.pressEnter()
+    await view.flush()
+    expect(view.captureCharFrame()).toContain("Star repository")
+    expect(writes).toBe(2)
+    view.mockInput.pressEscape()
+    await Bun.sleep(30)
+    await view.flush()
+    expect(view.captureCharFrame()).not.toContain("Repository actions")
   } finally {
     view.renderer.destroy()
   }

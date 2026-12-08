@@ -147,6 +147,8 @@ Type `@` in a comment editor.
 
 ### Commands
 
+On Code, `code.repositoryActions` (`a`) opens the menu to clone or star/unstar the repository. The direct clone shortcut applies to Overview only.
+
 | Action               | Keys |
 | -------------------- | ---- |
 | `command.clone`      | `x`  |
