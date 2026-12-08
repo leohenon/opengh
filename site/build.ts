@@ -15,8 +15,9 @@ import { createBrowserDemoData } from "./demo/browser-data"
 const root = resolve(import.meta.dir, "..")
 // Public address of the site: the GitHub Pages project site by default. Set
 // OPENGH_SITE_URL to build for another address, such as a custom domain.
+const publicSiteUrl = "https://leohenon.github.io/opengh/"
 const siteUrl = (() => {
-  const value = process.env.OPENGH_SITE_URL ?? "https://leohenon.github.io/opengh/"
+  const value = process.env.OPENGH_SITE_URL ?? publicSiteUrl
   try {
     return new URL(value)
   } catch {
@@ -47,7 +48,13 @@ const sourceFiles = new Set<string>()
 function rewriteLinks(node: Element, file: string, markdownFile: string) {
   for (const key of ["href", "src", "srcSet"]) {
     const value = node.properties[key]
-    if (typeof value !== "string" || /^(?:[a-z]+:|\/|#)/i.test(value)) continue
+    if (typeof value !== "string") continue
+    const publicDocsUrl = publicSiteUrl + "docs/"
+    if (key === "href" && value.startsWith(publicDocsUrl)) {
+      node.properties.href = url(file, "docs/index.html") + value.slice(publicDocsUrl.length)
+      continue
+    }
+    if (/^(?:[a-z]+:|\/|#)/i.test(value)) continue
     const hash = value.indexOf("#")
     const path = hash < 0 ? value : value.slice(0, hash)
     const fragment = hash < 0 ? "" : value.slice(hash)
@@ -73,7 +80,7 @@ const logo = (file: string) =>
   `<img class="logo-on-dark" src="${url(file, "assets/docs/logo-dark-jetbrains.png")}" alt="opengh" width="1393" height="400"><img class="logo-on-light" src="${url(file, "assets/docs/logo-light-jetbrains.png")}" alt="opengh" width="1393" height="400">`
 function layout(file: string, title: string, description: string, body: string, docs = false) {
   const home = url(file, "index.html")
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="${escape(description)}"><meta name="color-scheme" content="dark light"><meta name="theme-color" content="#101318"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}"><meta property="og:type" content="website"><meta property="og:url" content="${absolute(file)}">${cardTags}${file === "404.html" ? `<meta name="robots" content="noindex"><base href="${siteUrl.pathname}">` : `<link rel="canonical" href="${absolute(file)}">`}<title>${escape(title)}</title><link rel="icon" href="${url(file, "assets/docs/logo-dark-jetbrains.png")}" type="image/png"><link rel="stylesheet" href="${url(file, "style.css")}"><script src="${url(file, "theme.js")}"></script>${docs ? "" : `<script src="${url(file, "top.js")}"></script>`}<script src="${url(file, "app.js")}" defer></script></head><body${docs ? ' class="docs-page"' : ""}><a class="skip-link" href="#main">Skip to content</a><header class="header"><div class="header-inner"><a class="brand" href="${home}" aria-label="opengh home">${logo(file)}</a><nav aria-label="Main navigation"><a ${docs ? 'aria-current="true"' : ""} href="${url(file, "docs/index.html")}">Documentation</a><a href="https://github.com/leohenon/opengh">GitHub <span aria-hidden="true">↗</span></a><a href="https://www.npmjs.com/package/@leohenon/opengh">npm <span aria-hidden="true">↗</span></a></nav><div class="header-actions"><button class="theme-toggle" type="button" data-theme-toggle hidden aria-label="Switch theme"><svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg><svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg></button></div></div></header>${body}</body></html>`
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="${escape(description)}"><meta name="color-scheme" content="dark light"><meta name="theme-color" content="#101318"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}"><meta property="og:type" content="website"><meta property="og:url" content="${absolute(file)}">${cardTags}${file === "404.html" ? `<meta name="robots" content="noindex"><base href="${siteUrl.pathname}">` : `<link rel="canonical" href="${absolute(file)}">`}<title>${escape(title)}</title><link rel="icon" href="${url(file, "favicon.png")}" type="image/png" sizes="64x64"><link rel="stylesheet" href="${url(file, "style.css")}"><script src="${url(file, "theme.js")}"></script>${docs ? "" : `<script src="${url(file, "top.js")}"></script>`}<script src="${url(file, "app.js")}" defer></script></head><body${docs ? ' class="docs-page"' : ""}><a class="skip-link" href="#main">Skip to content</a><header class="header"><div class="header-inner"><a class="brand" href="${home}" aria-label="opengh home">${logo(file)}</a><nav aria-label="Main navigation"><a ${docs ? 'aria-current="true"' : ""} href="${url(file, "docs/index.html")}">Documentation</a><a href="https://github.com/leohenon/opengh">GitHub <span aria-hidden="true">↗</span></a><a href="https://www.npmjs.com/package/@leohenon/opengh">npm <span aria-hidden="true">↗</span></a></nav><div class="header-actions"><button class="theme-toggle" type="button" data-theme-toggle hidden aria-label="Switch theme"><svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg><svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg></button></div></div></header>${body}</body></html>`
 }
 await rm(out, { recursive: true, force: true })
 await mkdir(out, { recursive: true })

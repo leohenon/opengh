@@ -230,17 +230,10 @@
   min-width: 0;
   flex: 1;
 }
-.browser-demo .bd-code-rail {
-  flex: 0 0 1ch;
-  color: var(--bd-diffLineNumber);
-  background: var(--bd-diffRailBg);
-}
-.browser-demo .removed .bd-code-rail,
 .browser-demo .removed .bd-line-number,
 .browser-demo .removed .bd-sign {
   color: var(--bd-diffRemovedSign);
 }
-.browser-demo .added .bd-code-rail,
 .browser-demo .added .bd-line-number,
 .browser-demo .added .bd-sign {
   color: var(--bd-diffAddedSign);

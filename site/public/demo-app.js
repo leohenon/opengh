@@ -420,7 +420,6 @@ export function mountDemo(root, data, theme = "dark") {
     function lineNode(line, side, blankKind = "context") {
       const node = el("div", `bd-code-line ${line?.kind ?? blankKind}`)
       node.dataset.side = side
-      node.append(el("span", "bd-code-rail", "▌"))
       if (line) {
         node.dataset.line = line.number
         node.append(
