@@ -214,6 +214,8 @@ test.each(["reopen", "missing", "switch tabs"] as const)("Code resume: %s", asyn
     await Bun.sleep(0)
     await restored.flush()
     if (scenario === "reopen") {
+      await Promise.all(codeBlocks(restored.renderer.root).map((block) => block.highlightingDone))
+      await restored.flush()
       expect(restored.captureCharFrame()).toContain("Explorer docs")
       expect(explorer.state().selected).toBe(path)
       expect(saved?.state.codeFile?.path).toBe(path)
