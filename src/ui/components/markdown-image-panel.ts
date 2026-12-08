@@ -12,7 +12,7 @@ import { rendererImageCache } from "../image-cache"
 import { looksLikeSvg, rasterizeSvg } from "../svg-preview"
 import { imageHeader } from "../image-header"
 import { createTmuxPreview, hasTmuxImageSession, TMUX_IMAGE_GRID_LIMIT, tmuxGeneration, watchTmuxImages } from "../tmux-images"
-import { fetchMarkdownImage } from "../markdown-image-source"
+import { fetchMarkdownImage, ImageRequestError } from "../markdown-image-source"
 
 const MAX_CONCURRENT = 3
 const UPGRADE_DELAY = 180
@@ -42,7 +42,7 @@ export class MarkdownImagePanel extends BoxRenderable {
   #stopWatching?: () => void
   #upgrade?: Timer
   #retry?: Timer
-  #failed = false
+  #failures = 0
   #blocked = 0
   #original?: Size
   #slot?: BoxRenderable
@@ -60,6 +60,7 @@ export class MarkdownImagePanel extends BoxRenderable {
     // An inline panel is as wide as its image and may use the width of its parent row.
     private inline = false,
     private widthHint?: ImageWidth,
+    private authorize?: (url: URL, signal: AbortSignal) => Promise<URL | undefined>,
   ) {
     super(renderer, options)
     this.#centered = options.alignItems === "center"
@@ -143,7 +144,7 @@ export class MarkdownImagePanel extends BoxRenderable {
   }
 
   private consider() {
-    if (this.#failed || !this.inViewport()) return
+    if (this.#failures > 2 || !this.inViewport()) return
     this.#stopWatching ??= watchTmuxImages(this.renderer)
     const generation = tmuxGeneration(this.renderer)
     if (generation === undefined) return
@@ -180,12 +181,20 @@ export class MarkdownImagePanel extends BoxRenderable {
     // Defer any tree mutation until outside the paint hook, even on a cache hit.
     void Promise.resolve()
       .then(() => this.load(generation, request.signal))
-      .catch(() => {
-        if (!request.signal.aborted) {
-          this.#failed = true
+      .catch((error) => {
+        if (request.signal.aborted) return
+        if (!(error instanceof ImageRequestError && error.retryable) || ++this.#failures > 2) {
+          this.#failures = 3
           this.#stopWatching?.()
           this.#stopWatching = undefined
-        }
+        } else
+          this.#retry = setTimeout(
+            () => {
+              this.#retry = undefined
+              this.requestRender()
+            },
+            1000 * this.#failures ** 2,
+          )
       })
       .finally(() => {
         this.#cache.active--
@@ -213,9 +222,19 @@ export class MarkdownImagePanel extends BoxRenderable {
     const url = typeof this.source === "function" ? await this.source(signal) : this.source
     if (!url) throw Error("No GitHub image proxy for this source")
     if (!current()) return
-    const data = this.#cache.source(url.href) ?? (await fetchMarkdownImage(url, signal))
-    if (signal.aborted) return
-    this.#cache.remember(url.href, data)
+    let data = this.#cache.source(url.href)
+    if (!data) {
+      try {
+        data = await fetchMarkdownImage(url, signal)
+        if (!signal.aborted) this.#cache.remember(url.href, data)
+      } catch (error) {
+        const signed =
+          error instanceof ImageRequestError && error.status === 404 && !signal.aborted ? await this.authorize?.(url, signal) : undefined
+        if (!signed) throw error
+        // Keep private bytes out of the shared cache.
+        data = await fetchMarkdownImage(signed, signal)
+      }
+    }
     if (!current() || (display && display.generation === generation && !this.needsUpgrade())) return
     const svg = looksLikeSvg(data) ? await rasterizeSvg(data, this.colorScheme, signal) : undefined
     if (!current()) return
@@ -283,6 +302,7 @@ export class MarkdownImagePanel extends BoxRenderable {
       this.#slot.add(node)
       this.#display = { node, key, raster: target, generation }
       installed = true
+      this.#failures = 0
       this.layout()
       this.onDisplay(true)
     } finally {

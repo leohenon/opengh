@@ -28,6 +28,7 @@ import "../markdown-parsers"
 import { useTheme } from "../theme"
 import { useMarkdownImages, useMarkdownPreference } from "../markdown-preferences"
 import { documentImageProxies } from "../../github/document-image-proxies"
+import { repositoryImageSigner } from "../../github/private-image"
 import { markdownImageURL } from "../markdown-image-source"
 import { useHyperlinkMouse } from "../hyperlinks"
 import { useIcons } from "../icon-style"
@@ -70,6 +71,10 @@ export function GitHubMarkdown(props: {
   const icons = useIcons()
   const minimal = () => preference() === "minimal"
   const proxies = createMemo(() => documentImageProxies(props.context))
+  const repositoryUrl = createMemo(() => props.context?.repositoryUrl)
+  const documentRef = createMemo(() => props.context?.ref)
+  const signer = createMemo(() => repositoryImageSigner(repositoryUrl(), documentRef()))
+  const colorScheme = createMemo(mode)
   const prepared = createMemo(() => {
     try {
       // Bound input before allocating a source map, including plain-text documents.
@@ -84,7 +89,7 @@ export function GitHubMarkdown(props: {
           ? props.content
           : normalizeGitHubMarkdown(props.content, {
               preserveImages: props.preserveImages,
-              colorScheme: mode(),
+              colorScheme: colorScheme(),
               lineBreaks: props.lineBreaks,
               codePanels: props.codePanels,
               context: props.context,
@@ -202,7 +207,8 @@ export function GitHubMarkdown(props: {
     const simple = minimal()
     const renderImages = images() && props.renderImages !== false
     const resolveProxy = renderImages ? proxies() : undefined
-    const scheme = mode()
+    const sign = signer()
+    const scheme = colorScheme()
     const marker = imageMarker(icons())
     const background = colors.panel
     const canvas = props.backgroundColor ?? colors.canvas
@@ -418,6 +424,7 @@ export function GitHubMarkdown(props: {
             scheme,
             true,
             imageWidthHint(badge.text),
+            sign,
           )
           row.add(panel)
         }
@@ -474,6 +481,7 @@ export function GitHubMarkdown(props: {
               scheme,
               false,
               imageWidthHint(image.text),
+              sign,
             )
           : new BoxRenderable(renderer, options)
         panel.add(label)

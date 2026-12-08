@@ -1929,3 +1929,66 @@ test("standalone images inherit HTML alignment after wrapper removal without cen
     fetchImage.mockRestore()
   }
 })
+
+test("a failed image download is retried instead of leaving the placeholder for good", async () => {
+  const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch")
+    .mockImplementationOnce(async () => new Response(null, { status: 503 }))
+    .mockImplementation(async () => new Response(redScreenshot, { headers: { "content-type": "image/png" } }))
+  const view = await testRender(() => <MarkdownSample content="![Screenshot](https://github.com/user-attachments/assets/123)" />, {
+    width: 40,
+    height: 12,
+    environment: { OPENTUI_IMAGE_PROTOCOL: "blocks" },
+  })
+  try {
+    await settle(view)
+    expect(view.captureCharFrame()).toContain("Screenshot")
+    expect(fetchImage).toHaveBeenCalledTimes(1)
+    await Bun.sleep(1100)
+    await settle(view)
+    expect(view.captureCharFrame()).not.toContain("Screenshot")
+    expect(fetchImage).toHaveBeenCalledTimes(2)
+  } finally {
+    view.renderer.destroy()
+    fetchImage.mockRestore()
+  }
+})
+
+test("an image GitHub refuses anonymously loads through the repository's signed URL", async () => {
+  const raw = "https://raw.githubusercontent.com/owner/repo/dev/docs/ui.png"
+  const sign = spyOn(githubTransport, "text").mockResolvedValue(`${raw}?token=secret\n`)
+  const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
+    async (url) =>
+      String(url).includes("token=")
+        ? new Response(redScreenshot, { headers: { "content-type": "image/png" } })
+        : new Response(null, { status: 404 }),
+  )
+  const [repo, setRepo] = createSignal("owner/repo")
+  const view = await testRender(
+    () => (
+      <MarkdownSample
+        content={`![Screenshot](${raw})`}
+        context={{ repositoryUrl: `https://github.com/${repo()}`, ref: "dev", path: "docs/README.md" }}
+      />
+    ),
+    { width: 40, height: 12, environment: { OPENTUI_IMAGE_PROTOCOL: "blocks" } },
+  )
+  try {
+    const displayed = (node: Renderable): boolean => node instanceof ImageRenderable || node.getChildren().some(displayed)
+    for (let pass = 0; pass < 10 && !displayed(view.renderer.root); pass++) await settle(view)
+    expect(view.captureCharFrame()).not.toContain("Screenshot")
+    expect(fetchImage.mock.calls.map(([url]) => String(url))).toEqual([raw, `${raw}?token=secret`])
+    expect(sign.mock.calls.map(([endpoint]) => endpoint)).toEqual(["repos/owner/repo/contents/docs/ui.png?ref=dev"])
+    setRepo("other/repo")
+    await settle(view)
+    expect(displayed(view.renderer.root)).toBe(false)
+    expect(view.captureCharFrame()).toContain("Screenshot")
+    await Bun.sleep(1100)
+    await settle(view)
+    expect(fetchImage.mock.calls.map(([url]) => String(url))).toEqual([raw, `${raw}?token=secret`, raw])
+    expect(sign).toHaveBeenCalledTimes(1)
+  } finally {
+    view.renderer.destroy()
+    fetchImage.mockRestore()
+    sign.mockRestore()
+  }
+})

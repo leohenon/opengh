@@ -31,10 +31,23 @@ export function markdownImageURL(source: string): URL | undefined {
   if (raw) return new URL(`https://raw.githubusercontent.com/${raw[1]}/${raw[2]}`)
 }
 
+export class ImageRequestError extends Error {
+  constructor(readonly status?: number) {
+    super(status ? `Image request failed (HTTP ${status})` : "Image download interrupted")
+  }
+  get retryable() {
+    return this.status === undefined || [408, 500, 502, 503, 504].includes(this.status)
+  }
+}
+
+function downloadInterrupted(): never {
+  throw new ImageRequestError()
+}
+
 export async function fetchMarkdownImage(url: URL, signal: AbortSignal): Promise<Uint8Array> {
   const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(8000)])
   for (let redirects = 0; redirects <= 3; redirects++) {
-    const response = await fetch(url, { signal: requestSignal, redirect: "manual", credentials: "omit" })
+    const response = await fetch(url, { signal: requestSignal, redirect: "manual", credentials: "omit" }).catch(downloadInterrupted)
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       await response.body?.cancel()
       const location = response.headers.get("location")
@@ -45,8 +58,11 @@ export async function fetchMarkdownImage(url: URL, signal: AbortSignal): Promise
     }
     const type = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase()
     const limit = type === "image/svg+xml" || /\.svg$/i.test(url.pathname) ? MAX_SVG_BYTES : MAX_BYTES
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw new ImageRequestError(response.status)
+    }
     if (
-      !response.ok ||
       !response.body ||
       (type && !["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml", "application/octet-stream"].includes(type)) ||
       Number(response.headers.get("content-length")) > limit
@@ -59,14 +75,14 @@ export async function fetchMarkdownImage(url: URL, signal: AbortSignal): Promise
     let length = 0
     try {
       while (true) {
-        const { done, value } = await reader.read()
+        const { done, value } = await reader.read().catch(downloadInterrupted)
         if (done) break
         length += value.byteLength
         if (length > limit) throw new Error("Image exceeds the viewing limit")
         chunks.push(value)
       }
     } finally {
-      await reader.cancel()
+      await reader.cancel().catch(() => {})
       reader.releaseLock()
     }
     const bytes = new Uint8Array(length)
