@@ -72,10 +72,6 @@ npx skills add leohenon/opengh --skill opengh --global
 
 ---
 
-![The opengh Code tab showing the OpenTUI file tree and README preview](docs/assets/demos/code-overview.png)
-
----
-
 <p align="center">
   <sub>
     <a href="https://github.com/leohenon/opengh/blob/main/LICENSE">MIT licensed</a> · Built with

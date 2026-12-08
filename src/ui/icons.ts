@@ -28,6 +28,48 @@ export const workflowIcons = {
   neutral: "\uf48b",
 } as const
 
+// Nerd Fonts' Seti glyphs. Unmapped files keep the generic file icon.
+const nerdFileIcons = new Map([
+  [".gitignore", "\ue65d"],
+  [".gitattributes", "\ue65d"],
+  ["dockerfile", "\ue650"],
+  ["makefile", "\ue673"],
+  ["license", "\ue60a"],
+  ["package.json", "\ue616"],
+  ["tsconfig.json", "\ue69d"],
+  [".c", "\ue649"],
+  [".cpp", "\ue646"],
+  [".cs", "\ue648"],
+  [".css", "\ue614"],
+  [".go", "\ue627"],
+  [".html", "\ue60e"],
+  [".java", "\ue66d"],
+  [".js", "\ue60c"],
+  [".mjs", "\ue60c"],
+  [".cjs", "\ue60c"],
+  [".json", "\ue60b"],
+  [".jsx", "\ue625"],
+  [".kt", "\ue634"],
+  [".lua", "\ue620"],
+  [".md", "\ue609"],
+  [".markdown", "\ue609"],
+  [".php", "\ue608"],
+  [".py", "\ue606"],
+  [".rb", "\ue605"],
+  [".rs", "\ue68b"],
+  [".sh", "\ue691"],
+  [".svelte", "\ue697"],
+  [".svg", "\ue698"],
+  [".swift", "\ue699"],
+  [".ts", "\ue628"],
+  [".tsx", "\ue625"],
+  [".vue", "\ue6a0"],
+  [".xml", "\ue619"],
+  [".yaml", "\ue6a8"],
+  [".yml", "\ue6a8"],
+  [".zig", "\ue6a9"],
+])
+
 export type IconSet = {
   navigation: Record<Page, string>
   pullRequest: { open: string; merged: string; closed: string; draft: string }
@@ -42,7 +84,7 @@ export type IconSet = {
     attention: string
     neutral: string
   }
-  file: string
+  file: (name: string) => string
   user: string
   comment: string
   commit: string
@@ -63,7 +105,11 @@ export const nerdIcons: IconSet = {
   issue: issueIcons,
   repository: repositoryIcons,
   workflow: workflowIcons,
-  file: "\uf4a5",
+  file: (name) => {
+    const lower = name.toLowerCase()
+    const dot = lower.lastIndexOf(".")
+    return nerdFileIcons.get(lower) ?? nerdFileIcons.get(dot > 0 ? lower.slice(dot) : "") ?? "\uf4a5"
+  },
   user: "\uf007",
   comment: "\uf075",
   commit: "\uf417",
@@ -92,7 +138,7 @@ export const unicodeIcons: IconSet = {
     attention: "!",
     neutral: "−",
   },
-  file: "▧",
+  file: () => "",
   user: "@",
   comment: ">",
   commit: "◇",
@@ -114,7 +160,7 @@ export const noIcons: IconSet = {
     attention: "",
     neutral: "",
   },
-  file: "",
+  file: () => "",
   user: "",
   comment: "",
   commit: "",

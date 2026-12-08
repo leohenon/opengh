@@ -167,6 +167,57 @@ const codeBlocks = (node: Renderable): CodeRenderable[] => [
   ...node.getChildren().flatMap(codeBlocks),
 ]
 
+test("file-type icons in Code are opt-in and update when the icon style changes", async () => {
+  const { client } = fixture({
+    [`/git/trees/${root}`]: tree(root, [
+      item("main.ts", source),
+      item("README.MD", readme),
+      item("package.json", other),
+      item("unknown.zzz", other),
+      item("docs", nested, "tree", "040000"),
+    ]),
+  })
+  const explorer = createCodeExplorer(client)
+  const [config, setConfig] = createSignal(defaultConfig)
+  const view = await testRender(
+    () => (
+      <App
+        data={structuredClone(githubDataFixture)}
+        operations={repositoryOperationsFixture}
+        code={explorer}
+        initialPage="code"
+        config={config()}
+      />
+    ),
+    { width: 120, height: 24 },
+  )
+  const rows = () =>
+    view
+      .captureCharFrame()
+      .split("\n")
+      .map((line) => line.split("│", 1)[0]?.trim())
+  try {
+    await view.flush()
+    expect(rows()).toContain("main.ts")
+    expect(rows()).toContain("▸ docs/")
+
+    setConfig({ ...defaultConfig, iconStyle: "nerd" })
+    await view.flush()
+    const frame = view.captureCharFrame()
+    expect(frame).toContain("\ue628 main.ts")
+    expect(frame).toContain("\ue609 README.MD")
+    expect(frame).toContain("\ue616 package.json")
+    expect(frame).toContain("\uf4a5 unknown.zzz")
+    expect(frame).toContain("▸ docs/")
+
+    setConfig({ ...defaultConfig, iconStyle: "none" })
+    await view.flush()
+    expect(rows()).toContain("main.ts")
+  } finally {
+    await view.dispose()
+  }
+})
+
 for (const width of [71, 72, 120]) {
   test(`the Code tab renders Markdown and numbered source with keyboard navigation at ${width} columns`, async () => {
     const { client } = fixture()

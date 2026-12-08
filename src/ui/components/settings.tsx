@@ -537,7 +537,8 @@ export function Settings(props: {
     if (selected() === "icon-style")
       return {
         title: "Icon style",
-        description: "Choose Unicode, Nerd Font, or no icons. Nerd Font requires a compatible terminal font.",
+        description:
+          "Choose Unicode, Nerd Font, or no icons. Nerd Font adds file-type icons in Code and requires a compatible terminal font.",
       }
     if (selected() === "page-width")
       return {

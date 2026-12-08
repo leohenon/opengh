@@ -248,7 +248,7 @@ export function CodeScreen(props: {
   const renderMarkdown = () => props.renderMarkdown && /\.(md|markdown|mdown|mkd)$/i.test(path())
   const label = (entry: TreeEntry) => {
     const subtree = expanded().get(entry.path)
-    const prefix = entry.kind === "directory" ? (subtree ? "▾ " : "▸ ") : iconPrefix(icons().file)
+    const prefix = entry.kind === "directory" ? (subtree ? "▾ " : "▸ ") : iconPrefix(icons().file(entry.name))
     const suffix =
       subtree?.status === "loading"
         ? " (…)"
