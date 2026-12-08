@@ -1691,7 +1691,7 @@ test("an oversized header is rejected before the native decoder runs", async () 
   }
 })
 
-test("a new same-size tmux client gets a replay without a refetch or redecode", async () => {
+test("tmux focus and new same-size clients replay images without refetching or decoding", async () => {
   const [enabled, setEnabled] = createSignal(false)
   const view = await testRender(
     () => (
@@ -1723,10 +1723,16 @@ test("a new same-size tmux client gets a replay without a refetch or redecode", 
     setEnabled(true)
     await settle(view)
     expect(uploads).toHaveLength(1)
+    view.renderer.emit("blur")
+    await settle(view)
+    expect(uploads).toHaveLength(1)
+    view.renderer.emit("focus")
+    await settle(view)
+    expect(uploads).toEqual([uploads[0]!, uploads[0]!])
     clients = ["client-a", "client-b"]
     await Bun.sleep(2100)
     await settle(view)
-    expect(uploads).toEqual([uploads[0]!, uploads[0]!])
+    expect(uploads).toEqual([uploads[0]!, uploads[0]!, uploads[0]!])
     expect(decode).toHaveBeenCalledTimes(1)
     expect(fetchImage).toHaveBeenCalledTimes(1)
   } finally {

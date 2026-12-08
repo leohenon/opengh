@@ -15,7 +15,10 @@ For inline images in Ghostty or Kitty, tmux needs a truecolor client and `allow-
 
 ```tmux
 set -g allow-passthrough on
+set -g focus-events on
 ```
+
+Focus events let opengh redraw images as soon as you return to the pane.
 
 ## Edit the config file
 

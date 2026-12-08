@@ -14,8 +14,7 @@ type Session = {
   clients?: Set<string> | null
   generation: number
   watchers: number
-  controller?: AbortController
-  timer?: Timer
+  stop?: () => void
 }
 const sessions = new WeakMap<CliRenderer, Session>()
 export function registerTmuxImages(renderer: CliRenderer, output: Output, probe?: ClientProbe) {
@@ -37,17 +36,22 @@ export function watchTmuxImages(renderer: CliRenderer) {
   const state = sessions.get(renderer)
   if (!state?.probe) return () => {}
   if (++state.watchers === 1) {
-    const controller = (state.controller = new AbortController())
-    const poll = async () => {
+    let pending: AbortController | undefined
+    let timer: Timer | undefined
+    const poll = async (replay = false) => {
+      clearTimeout(timer)
+      pending?.abort()
+      const controller = (pending = new AbortController())
       try {
         const ids = await state.probe!(controller.signal)
         const next = ids && new Set(ids)
         if (controller.signal.aborted) return
         const old = state.clients
         state.clients = next
-        if (next && (!old || !!old.size !== !!next.size || [...next].some((id) => !old.has(id)))) {
+        if (next && (replay || !old || !!old.size !== !!next.size || [...next].some((id) => !old.has(id)))) {
           state.generation++
           renderer.requestRender()
+          replay = false
         }
       } catch {
         if (!controller.signal.aborted && state.clients === undefined) {
@@ -55,16 +59,23 @@ export function watchTmuxImages(renderer: CliRenderer) {
           renderer.requestRender()
         }
       } finally {
-        if (!controller.signal.aborted) state.timer = setTimeout(poll, 2000).unref()
+        if (!controller.signal.aborted) timer = setTimeout(() => void poll(replay), 2000).unref()
       }
+    }
+    // A pane can regain focus without changing client IDs or size.
+    const focus = () => void poll(true)
+    renderer.on("focus", focus)
+    state.stop = () => {
+      renderer.off("focus", focus)
+      clearTimeout(timer)
+      pending?.abort()
+      state.clients = undefined
+      state.stop = undefined
     }
     void poll()
   }
   return () => {
-    if (--state.watchers !== 0) return
-    state.controller?.abort()
-    clearTimeout(state.timer)
-    state.clients = undefined
+    if (--state.watchers === 0) state.stop?.()
   }
 }
 
