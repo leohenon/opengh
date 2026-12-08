@@ -693,7 +693,7 @@ describe("application root", () => {
       await waitForText(view, "Opened in your browser.")
       expect(record.opened).toEqual([url])
       await clickControl(view, "unsupported-continue")
-      await waitForText(view, "About")
+      await waitForText(view, githubDataFixture.repo.description)
       expect(record.loads).toBe(1)
     })
 
@@ -1159,7 +1159,7 @@ describe("application root", () => {
     await view.flush()
 
     view.mockInput.pressKey(",")
-    for (let i = 0; i < 11; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 10; i++) view.mockInput.pressArrow("down")
     view.mockInput.pressArrow("right")
     await Bun.sleep(0)
     await view.flush()
@@ -1193,7 +1193,7 @@ describe("application root", () => {
 
     view.mockInput.pressEscape()
     await Bun.sleep(30)
-    for (let i = 0; i < 11; i++) view.mockInput.pressArrow("up")
+    for (let i = 0; i < 10; i++) view.mockInput.pressArrow("up")
     view.mockInput.pressEnter()
     await view.flush()
     expect(view.captureCharFrame()).toContain("Settings")
@@ -1207,7 +1207,7 @@ describe("application root", () => {
     await view.flush()
     expect(view.captureCharFrame()).toContain("‹ on ›")
 
-    for (let i = 0; i < 11; i++) view.mockInput.pressArrow("up")
+    for (let i = 0; i < 10; i++) view.mockInput.pressArrow("up")
     view.mockInput.pressEnter()
     await view.flush()
     await view.mockInput.typeText("nord")
@@ -1248,7 +1248,7 @@ describe("application root", () => {
     await view.flush()
     expect(view.captureCharFrame()).toContain("Settings")
     expect(view.captureCharFrame()).toContain("‹ nord ›")
-    for (let i = 0; i < 11; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 10; i++) view.mockInput.pressArrow("down")
     await view.flush()
     expect(view.captureCharFrame()).toContain("› Scrollbars")
     expect(view.captureCharFrame()).toContain("‹ on ›")
@@ -1384,7 +1384,7 @@ test("always remembers a main tab per repository and restores it on direct open"
     expect(saved["cli/cli"]).toBe("commits")
 
     await switchTo("owner/new")
-    expect(view.captureCharFrame()).toContain("About") // First visit starts on Overview.
+    expect(view.captureCharFrame()).toContain(githubDataFixture.repo.description) // First visit starts on Overview.
     view.mockInput.pressKey("3")
     await settle()
     await switchTo("owner/other")
@@ -1928,17 +1928,17 @@ test.each([false, true])("the tab bar toggle stays per repo across switches and 
       { width: 120, height: 40 },
     )
     active.push(view)
-    await waitForText(view, "About")
+    await waitForText(view, githubDataFixture.repo.description)
     return view
   }
   try {
     const view = await start("cli/cli")
     const frame = () => view.captureCharFrame()
     const repoName = () => view.renderer.root.findDescendantById("repository-dropdown")
-    const aboutRow = () =>
+    const descriptionRow = () =>
       frame()
         .split("\n")
-        .findIndex((line) => line.includes("About"))
+        .findIndex((line) => line.includes(githubDataFixture.repo.description))
     const switchTo = async (repository: string) => {
       view.mockInput.pressKey("S")
       await waitForText(view, "Switch repository")
@@ -1949,13 +1949,13 @@ test.each([false, true])("the tab bar toggle stays per repo across switches and 
 
     expect(frame()).toContain("1 Overview")
     expect(repoName()).toBeDefined()
-    const originalAboutRow = aboutRow()
+    const originalDescriptionRow = descriptionRow()
     view.mockInput.pressKey("M")
     await view.flush()
     expect(frame()).not.toContain("1 Overview")
     expect(repoName()).toBeUndefined()
-    expect(aboutRow()).toBeGreaterThanOrEqual(0)
-    expect(originalAboutRow - aboutRow()).toBe(compactHeader ? 1 : 5)
+    expect(descriptionRow()).toBeGreaterThanOrEqual(0)
+    expect(originalDescriptionRow - descriptionRow()).toBe(compactHeader ? 2 : 6)
     view.mockInput.pressKey("3")
     await waitForText(view, "ScrollBox loses focus")
     expect(frame()).not.toContain("3 Issues")
@@ -2226,7 +2226,7 @@ test("reloads bindings in place, keeps the last valid config on failure, and rem
   view.mockInput.pressKey("F2")
   await Bun.sleep(0)
   await view.flush()
-  expect(view.captureCharFrame()).toContain("f1 help")
+  await waitForText(view, "f1 help", 3000)
   invalid = true
   view.mockInput.pressKey("r", { ctrl: true })
   await Bun.sleep(0)
@@ -2234,7 +2234,9 @@ test("reloads bindings in place, keeps the last valid config on failure, and rem
   expect(view.captureCharFrame()).toContain("Config reload failed")
   expect(view.captureCharFrame()).not.toContain("Invalid binding")
   expect(view.captureCharFrame()).not.toContain("Config reloaded")
-  expect(view.captureCharFrame()).toContain("f1 help")
+  await clickControl(view, "notice-status")
+  view.mockInput.pressEscape()
+  await waitForText(view, "f1 help")
   view.mockInput.pressKey("F1")
   await view.flush()
   expect(view.captureCharFrame()).toContain("Help")
@@ -2786,7 +2788,7 @@ test.each([false, true])(
       await view.flush()
       if (navigatedAway) expect(view.captureCharFrame()).not.toContain("Could not resume page")
       else {
-        expect(view.captureCharFrame()).toContain("About")
+        expect(view.captureCharFrame()).toContain(githubDataFixture.repo.description)
         expect(view.captureCharFrame()).toContain("Could not resume page")
         expect(view.captureCharFrame()).toContain("Not Found")
       }

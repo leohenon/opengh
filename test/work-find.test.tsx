@@ -357,9 +357,9 @@ describe("work find", () => {
     expect(changes).toEqual([])
   })
 
-  test("status hints keep main's error spacing and fit beside the find label", async () => {
+  test("status hints fit whole labels beside errors and the find label", async () => {
     for (const [props, expected] of [
-      [{ error: "boom" }, "× boom · aa"],
+      [{ error: "long error" }, "× long error · aa"],
       [{ context: "Find: x" }, "Find: x · aa · bb"],
     ] as const) {
       const view = await testRender(() => <StatusBar {...props} hint="aa · bb" />, { width: 21, height: 1 })

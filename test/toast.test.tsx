@@ -76,15 +76,16 @@ describe("Toast", () => {
     expect(text.height).toBe(1)
   })
 
-  test("auto-dismisses without a visible countdown or close button", async () => {
+  test("auto-dismisses even when the footer temporarily shows something else", async () => {
     const [visible, setVisible] = createSignal(true)
+    const [showNotices, setShowNotices] = createSignal(true)
     const view = await testRender(
       () => (
         <box width={80} height={24}>
           <Show when={visible()}>
             <Toast title="Text copied to clipboard" message="" tone="success" duration={200} onDismiss={() => setVisible(false)} />
           </Show>
-          <StatusBar notifications hint="q quit" />
+          <StatusBar notifications={showNotices()} hint="q quit" />
         </box>
       ),
       { width: 80, height: 24 },
@@ -99,7 +100,10 @@ describe("Toast", () => {
     await Bun.sleep(120)
     await view.flush()
     expect(view.captureCharFrame()).toBe(frame)
+    setShowNotices(false)
+    await view.flush()
     await Bun.sleep(100)
+    setShowNotices(true)
     await view.flush()
     expect(view.captureCharFrame()).toContain("q quit")
   })

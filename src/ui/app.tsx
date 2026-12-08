@@ -391,7 +391,8 @@ function AppContent(props: AppProps) {
   const [diffPaths, setDiffPaths] = createSignal<Partial<Record<Page, { target: DiffTarget; paths: ReadonlySet<string> }>>>({})
   const [diffCommentsCollapsed, setDiffCommentsCollapsed] = createSignal<Partial<Record<Page, boolean>>>({})
   const [overlay, setOverlay] = createSignal<Overlay>()
-  const [toast, setToast] = createSignal<ToastState>()
+  const [toast, setToastState] = createSignal<ToastState & { navigation: NavigationState }>()
+  const setToast = (notice: ToastState | undefined) => setToastState(notice && { ...notice, navigation: untrack(navigation) })
   const [commandAction, setCommandAction] = createSignal<CommandAction>()
   const [issueAction, setIssueAction] = createSignal<{ number: number; kind: IssueActionKind; parent?: IssueActionParent }>()
   const [conversationComment, setConversationComment] = createSignal<ConversationCommentTarget>()
@@ -1851,7 +1852,7 @@ function AppContent(props: AppProps) {
     if (!resource || resource.status === "loading") return
     resuming = false
     if (resource.status !== "error") return
-    setNavigation({ page: homePage })
+    setNavigation({ page: homePage, document: overviewDocuments()[0]?.id })
     setToast({ id: ++toastId, title: "Could not resume page", message: resource.message })
   })
   const retryTarget = (): RepositoryResource | undefined => {
@@ -1963,7 +1964,9 @@ function AppContent(props: AppProps) {
     const permissionsError = activePullNumber() ? pullDetail().resource.value?.permissionsError : undefined
     return permissionsError ? `Pull request actions unavailable: ${permissionsError}` : undefined
   }
-  createEffect(on(navigation, () => setToast(undefined), { defer: true }))
+  createEffect(
+    on(navigation, (current) => setToastState((notice) => (notice?.navigation === current ? notice : undefined)), { defer: true }),
+  )
   createEffect(
     on(
       () => operations().refresh,
@@ -2061,7 +2064,8 @@ function AppContent(props: AppProps) {
   createEffect(() => {
     if (data().documents.status !== "ready") return
     if (!viewableOverviewDocuments().some((document) => document.id === overviewDocument())) {
-      setOverviewDocument(overviewDocuments()[0]?.id)
+      const first = overviewDocuments()[0]?.id
+      if (overviewDocument() !== first) setOverviewDocument(first)
       overviewScroll?.scrollTo(0)
     }
   })
@@ -3240,7 +3244,12 @@ function AppContent(props: AppProps) {
                         <StatusPromptBar
                           fallback={
                             <StatusBar
-                              notifications
+                              notifications={
+                                (!overlay() || !shortcutHint()) &&
+                                !editingConversationComment() &&
+                                !(compactReply() && replyFocused()) &&
+                                !(diffTarget() && inlineDraftFocused()[page()])
+                              }
                               updateNotice={props.updateNotice}
                               kind={
                                 diffTarget() &&
@@ -3631,7 +3640,7 @@ function AppContent(props: AppProps) {
                           )}
                         </For>
                       </box>
-                      <Show when={toast()} keyed>
+                      <Show when={toast()?.navigation === navigation() ? toast() : undefined} keyed>
                         {(current) => (
                           <Toast
                             title={current.title}
@@ -3641,7 +3650,7 @@ function AppContent(props: AppProps) {
                             enabled={config().showToasts}
                             whenMuted={current.whenMuted}
                             hint={current.retry ? keys.hint("view.refresh", "retry") : undefined}
-                            onDismiss={() => setToast((value) => (value?.id === current.id ? undefined : value))}
+                            onDismiss={() => setToastState((value) => (value?.id === current.id ? undefined : value))}
                           />
                         )}
                       </Show>

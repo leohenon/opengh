@@ -2100,7 +2100,7 @@ describe("opengh TUI", () => {
     expect(canvas()).toBe(resolveTheme("nord").background)
     expect(view.captureCharFrame()).toContain("‹ nord ›")
 
-    for (let i = 0; i < 12; i++) view.mockInput.pressArrow("down")
+    for (let i = 0; i < 11; i++) view.mockInput.pressArrow("down")
     view.mockInput.pressEnter()
     await view.flush()
     expect(config().reducedMotion).toBe(true)
@@ -2108,7 +2108,7 @@ describe("opengh TUI", () => {
     view.mockInput.pressArrow("left")
     await view.flush()
     expect(config().reducedMotion).toBe(false)
-    for (let i = 0; i < 10; i++) view.mockInput.pressArrow("up")
+    for (let i = 0; i < 9; i++) view.mockInput.pressArrow("up")
     view.mockInput.pressEnter()
     await view.flush()
     expect(config().markdownStyle).toBe("minimal")

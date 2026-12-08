@@ -126,7 +126,7 @@ test("status and search rows truncate with an ellipsis and space the match count
       <StatusBar hint="" error="GitHub API request failed: POST https://api.github.com/repos/owner/issues returned 422" />
     ))
   ).filter(Boolean)
-  expect(error).toStartWith("  × GitHub API request failed")
+  expect(error).toStartWith("× GitHub API request failed")
   expect(error).toEndWith("...")
   const [search] = (
     await rows(56, 2, () => (
@@ -139,6 +139,8 @@ test("status and search rows truncate with an ellipsis and space the match count
       />
     ))
   ).filter(Boolean)
+  expect(search).toStartWith("/ constVeryDescriptive")
+  expect(search).toContain("...")
   expect(search).toEndWith("ok No matches")
 })
 

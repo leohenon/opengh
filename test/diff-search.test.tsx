@@ -411,11 +411,11 @@ test("diff search decorates/reveals real Hunk rows and posted comments in split/
     await search("needle")
     setRepo("https://github.com/a/two")
     await settle()
-    expect(setup.captureCharFrame()).not.toContain("/needle")
+    expect(setup.captureCharFrame()).not.toContain("/ needle")
     expect(painted(currentBg)).toBe("")
     setRepo("https://github.com/a/one")
     await settle()
-    await wait(() => setup.captureCharFrame().includes("/needle"))
+    await wait(() => setup.captureCharFrame().includes("/ needle"))
     scroll().scrollTo(20)
     const top = scroll().scrollTop
     setup.mockInput.pressKey("n") // Schedule reveal, then leave before its idle continuation.

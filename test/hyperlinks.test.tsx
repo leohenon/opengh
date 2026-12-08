@@ -644,7 +644,7 @@ The heading target is here.
         />
       </ThemeProvider>
     ),
-    { width: 80, height: 22 },
+    { width: 80, height: 26 },
   )
   const click = async (url: string) => {
     const cell = linkCells(view, url)[0]!
@@ -659,7 +659,7 @@ The heading target is here.
       [80, "rich"],
     ] as const) {
       setStyle(variant)
-      view.resize(width, 22)
+      view.resize(width, 26)
       await settleMarkdown(view)
       const scroll = view.renderer.root.findDescendantById("overview-document-scroll") as ScrollBoxRenderable
       scroll.scrollTo(0)

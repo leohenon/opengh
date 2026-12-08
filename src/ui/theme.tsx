@@ -75,7 +75,7 @@ export function ThemeProvider(props: ParentProps<{ name: string; mode?: ColorMod
       .then(updatePalette)
       .catch(() => {})
   })
-  const mode = () => (!props.mode || props.mode === "system" ? (systemMode() ?? "dark") : props.mode)
+  const mode = createMemo(() => (!props.mode || props.mode === "system" ? (systemMode() ?? "dark") : props.mode))
   const resolved = createMemo(() => resolveTheme(name(), mode(), terminalColors(), props.themes), undefined, {
     equals: (previous, next) =>
       Object.keys(previous).length === Object.keys(next).length && Object.keys(next).every((key) => previous[key] === next[key]),

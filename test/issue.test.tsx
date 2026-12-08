@@ -615,7 +615,7 @@ test("issue bodies wrap at whitespace after the app has already drawn other text
 })
 
 test.each([
-  ["centered", 116, 113],
+  ["centered", 82, 79],
   ["wide", 158, 155],
 ] as const)("%s page width sets how far issue descriptions and comments extend", async (pageWidth, description, comment) => {
   const [detail, setDetail] = createSignal<IssueDetailState>()
@@ -701,6 +701,7 @@ test("issue titles wrap at spaces and slashes, never after a lone parenthesis", 
     const lines = rows.slice(start, end + 1)
     expect(lines.join(" ")).toContain("(regression in 15.3.0-canary.42) #412")
     for (const line of lines) expect(line).not.toMatch(/[(-]$/)
-    expect(lines.some((line) => line.startsWith("(regression"))).toBe(true)
+    expect(lines.length).toBeGreaterThan(1)
+    expect(lines.join(" ").replace(/\/ /g, "/")).toBe(`${title} #412`)
   }
 })

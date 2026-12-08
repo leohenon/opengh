@@ -44,7 +44,12 @@ export function Toast(props: Notice) {
   createEffect(() => {
     if (modal()) return
     if (props.enabled === false && !props.whenMuted && !isError(props)) return props.onDismiss()
-    onCleanup(store.add({ ...props, openDetails: () => setDetails(true) }))
+    const notice = { ...props, openDetails: () => setDetails(true) }
+    onCleanup(store.add(notice))
+    if (!isError(notice)) {
+      const timer = setTimeout(notice.onDismiss, notice.duration ?? 5000)
+      onCleanup(() => clearTimeout(timer))
+    }
   })
   return (
     <Show when={modal() || details()}>
@@ -63,12 +68,6 @@ export function StatusNotice(props: { notice: Notice & { openDetails(): void } }
   const { colors } = useTheme()
   const dimensions = useTerminalDimensions()
   const content = () => props.notice.title + (props.notice.message ? `: ${props.notice.message}` : "")
-  createEffect(() => {
-    const notice = props.notice
-    if (isError(notice)) return
-    const timer = setTimeout(notice.onDismiss, notice.duration ?? 5000)
-    onCleanup(() => clearTimeout(timer))
-  })
   const label = () => {
     const width = dimensions().width
     const hint = props.notice.hint ? ` · ${props.notice.hint}` : ""

@@ -29,7 +29,7 @@ test("footer adds a right-aligned update only in spare space and reacts to resiz
     const wide = view.captureCharFrame().split("\n")[0]!
     expect(wide).toContain(`Results · ${hint}`)
     expect(wide.trimEnd()).toEndWith("↑ v2.0.0 available")
-    expect(wide.indexOf("↑ v2.0.0 available")).toBe(100 - 2 - Bun.stringWidth("↑ v2.0.0 available"))
+    expect(wide.indexOf("↑ v2.0.0 available")).toBe(100 - Bun.stringWidth("↑ v2.0.0 available"))
     setUpdate(undefined)
     view.resize(42, 1)
     await view.flush()

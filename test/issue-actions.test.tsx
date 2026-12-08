@@ -581,12 +581,15 @@ test("assignee suggestions filter by login or name, preserve selection, retry, r
     await clickControl(view, "assignees-confirm")
     await settle()
     expect(view.captureCharFrame()).toContain("Save failed")
+    await clickControl(view, "notice-status")
     expect(view.captureCharFrame().replace(/\s+/g, " ")).toContain("GitHub before retrying.")
+    view.mockInput.pressEscape()
+    await settle()
     expect(action().selectedAssignees).toEqual(["max", "jane", "john"])
     expect(action().body).toBe("Comment draft")
     expect(view.renderer.root.findDescendantById("assignees-save")).toBeUndefined()
     fail = false
-    // Failed background saves report a toast; retry by reopening the picker.
+    // Failed background saves report a notification; retry by reopening the picker.
     view.mockInput.pressKey("a")
     await settle()
     view.mockInput.pressEnter()
