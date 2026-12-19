@@ -12,12 +12,18 @@ import {
 describe("launch arguments", () => {
   test("aligns help descriptions across usage and options", () => {
     const rows = launchUsage.split("\n").filter((line) => line.startsWith("  opengh") || line.startsWith("  -"))
-    expect(rows).toHaveLength(20)
+    expect(rows).toHaveLength(21)
     for (const row of rows) {
       const columns = /^  (\S.*?)( {2,})(\S.*)$/.exec(row)
       expect(columns).not.toBeNull()
       expect(2 + columns![1]!.length + columns![2]!.length).toBe(42)
     }
+  })
+
+  test.each(["inbox", "notifications", "https://github.com/notifications"])("%s opens the account-wide inbox", (target) => {
+    expect(parseLaunchArguments([target])).toEqual({ inbox: true })
+    for (const other of [["--repo", "cli/cli"], ["--inline"], ["--interactive"], ["--issue", "4"], ["3"]])
+      expect(() => parseLaunchArguments([target, ...other])).toThrow("inbox")
   })
 
   test("preserves repository launch and parses URLs, bare identifiers, and explicit targets", () => {
@@ -341,6 +347,8 @@ describe("launch arguments", () => {
       ["owner/repo", "123", "--pr", "456"],
       ["123", "456"],
       ["https://example.com/owner/repo/issues/123"],
+      ["https://example.com/notifications"],
+      ["https://github.com/owner/../notifications"],
       ["https://github.example.com/owner/repo"],
       ["https://user:password@github.com/owner/repo"],
       ["https://github.com:8443/owner/repo"],
@@ -408,26 +416,33 @@ test("unsupported GitHub pages offer the closest page instead of exiting", () =>
 
 test("GitHub URLs work the same without https://github.com/", () => {
   const paths = [
-    "pulls",
-    "actions/runs/789",
-    "actions/runs/789/job/12",
-    "pull/12",
-    "pull/12/changes",
-    "issues/12#issuecomment-5",
-    "issues/new?template=bug.md",
-    "pull/new/feature/login",
-    "commit/main",
-    "commits/next",
-    "compare/v1.0...v1.1",
-    "discussions/3",
-    "pull/12/checks",
+    "notifications",
+    "notifications/",
+    "notifications?query=is%3Aunread#top",
+    "owner/repo?tab=readme",
+    "owner/repo/pulls",
+    "owner/repo/actions/runs/789",
+    "owner/repo/actions/runs/789/job/12",
+    "owner/repo/pull/12",
+    "owner/repo/pull/12/changes",
+    "owner/repo/issues/12#issuecomment-5",
+    "owner/repo/issues/new?template=bug.md",
+    "owner/repo/pull/new/feature/login",
+    "owner/repo/commit/main",
+    "owner/repo/commits/next",
+    "owner/repo/compare/v1.0...v1.1",
+    "owner/repo/discussions/3",
+    "owner/repo/pull/12/checks",
   ]
   for (const path of paths) {
-    const full = parseLaunchArguments([`https://github.com/owner/repo/${path}`])
-    expect(parseLaunchArguments([`owner/repo/${path}`])).toEqual(full)
-    expect(parseLaunchArguments([`github.com/owner/repo/${path}`])).toEqual(full)
-    expect(parseGitHubLink(`owner/repo/${path}`)).toEqual(parseGitHubLink(`https://github.com/owner/repo/${path}`))
+    const full = parseLaunchArguments([`https://github.com/${path}`])
+    for (const link of [path, `github.com/${path}`, `https://github.com/${path}`]) {
+      expect(parseLaunchArguments([link])).toEqual(full)
+      expect(parseGitHubLink(link)).toEqual(full)
+    }
   }
+  expect(parseLaunchArguments(["./notifications"])).toEqual({ repositoryArgument: "./notifications" })
+  expect(parseLaunchArguments(["notifications/repo"])).toEqual({ repositoryArgument: "notifications/repo" })
   for (const path of ["issues/0", "pull/abc", "pull/1/changes/BASE..main"])
     expect(() => parseLaunchArguments([`owner/repo/${path}`])).toThrow()
   expect(() => parseLaunchArguments(["owner/repo/discussions", "--inline"])).toThrow("Unsupported GitHub page")

@@ -33,6 +33,7 @@ import type {
   PullRequestSummary,
   Repo,
   WorkflowRunSummary,
+  RunFilter,
   WorkflowRunDetail,
   WorkflowJob,
 } from "../models"
@@ -40,6 +41,7 @@ import { pullMergeBlocker } from "../pull-merge"
 import type { AssigneeChanges } from "../assignee-changes"
 import { repositoryName, repositoryPath, repositorySelector, type RepositoryReference, type RepositoryTarget } from "./repository-target"
 import { createGitHubDocuments } from "./documents"
+import { resolveRunFilter } from "./run-filter"
 import { createGitHubIssueTemplates } from "./issue-templates"
 import { createIssueComments, issueComment, type IssueCommentResponse, type IssueCommentStorage } from "./issue-comments"
 import { createGitHubPullContext } from "./pull-context"
@@ -218,9 +220,9 @@ type BranchResponse = { name: string }
 
 type WorkflowRunResponse = {
   id: number
-  name: string
-  display_title: string
-  status: string
+  name?: string | null
+  display_title?: string
+  status: string | null
   conclusion: string | null
   created_at: string
 }
@@ -259,6 +261,27 @@ type WorkflowJobResponse = {
 type WorkflowRunsResponse = {
   total_count?: number
   workflow_runs?: WorkflowRunResponse[]
+}
+
+function workflowRunSummary(item: WorkflowRunResponse): WorkflowRunSummary {
+  if (
+    !Number.isSafeInteger(item?.id) ||
+    item.id <= 0 ||
+    (item.name != null && typeof item.name !== "string") ||
+    (item.display_title !== undefined && typeof item.display_title !== "string") ||
+    (item.status !== null && typeof item.status !== "string") ||
+    (item.conclusion !== null && typeof item.conclusion !== "string") ||
+    typeof item.created_at !== "string"
+  )
+    throw new Error("GitHub returned an invalid workflow run.")
+  return {
+    id: item.id,
+    name: item.name ?? "Workflow",
+    title: item.display_title ?? item.name ?? `Run #${item.id}`,
+    status: item.status ?? "unknown",
+    conclusion: item.conclusion ?? "",
+    createdAt: item.created_at,
+  }
 }
 
 function firstLine(value: string | null | undefined, fallback: string) {
@@ -2072,37 +2095,37 @@ export function createGitHubClient(transport: GitHubTransport, commentStorage?: 
     }
   }
 
-  const runs = async (repository: RepositoryReference, page = 1, options?: RequestOptions): Promise<Page<WorkflowRunSummary>> => {
-    const response = await transport.json<WorkflowRunsResponse>(
-      `${repositoryPath(repository)}/actions/runs?per_page=${PAGE_SIZE}&page=${page}`,
-      options,
-    )
+  const runFilter = (repository: RepositoryReference, query: string, options?: RequestOptions) =>
+    resolveRunFilter(transport, repository, query, options)
+
+  const runs = async (
+    repository: RepositoryReference,
+    page = 1,
+    options?: RequestOptions,
+    filter?: RunFilter,
+  ): Promise<Page<WorkflowRunSummary>> => {
+    const limit = filter && Object.keys(filter.params).length ? SEARCH_RESULT_LIMIT : Infinity
+    const offset = (page - 1) * PAGE_SIZE
+    if (offset >= limit) return { items: [], hasMore: false }
+    const query = new URLSearchParams({ per_page: String(PAGE_SIZE), page: String(page), ...filter?.params })
+    const workflow = filter?.workflowId
+    if (workflow !== undefined && (!Number.isSafeInteger(workflow) || workflow <= 0)) throw new Error("Invalid workflow ID.")
+    const path = workflow === undefined ? "actions/runs" : `actions/workflows/${workflow}/runs`
+    const response = await transport.json<WorkflowRunsResponse>(`${repositoryPath(repository)}/${path}?${query}`, options)
     // A malformed body is a failed read, not a repository without workflow runs.
     const list = response?.workflow_runs
     const total = response?.total_count
     if (!Array.isArray(list) || typeof total !== "number" || !Number.isSafeInteger(total) || total < 0)
       throw new Error("GitHub returned an invalid workflow runs response.")
     options?.budget?.consumeItems(list.length)
-    const items = list.map((item) => ({
-      id: item.id,
-      name: item.name,
-      title: item.display_title,
-      status: item.status,
-      conclusion: item.conclusion ?? "",
-      createdAt: item.created_at,
-    }))
-    return { items, hasMore: page * PAGE_SIZE < total }
+    const items = list.slice(0, limit - offset).map(workflowRunSummary)
+    return { items, hasMore: items.length > 0 && page * PAGE_SIZE < Math.min(total, limit) }
   }
 
   const run = async (repository: RepositoryReference, id: number, options?: RequestOptions): Promise<WorkflowRunDetail> => {
     const item = await transport.json<WorkflowRunDetailResponse>(`${repositoryPath(repository)}/actions/runs/${id}`, options)
     return {
-      id: item.id,
-      name: item.name,
-      title: item.display_title,
-      status: item.status,
-      conclusion: item.conclusion ?? "",
-      createdAt: item.created_at,
+      ...workflowRunSummary(item),
       url: item.html_url,
       number: item.run_number,
       attempt: item.run_attempt,
@@ -2194,6 +2217,7 @@ export function createGitHubClient(transport: GitHubTransport, commentStorage?: 
     pullCommits,
     pullContext,
     pullMergeability,
+    runFilter,
     runs,
     run,
     runJobs,
@@ -2243,6 +2267,7 @@ export const loadGitHubPullCommits = client.pullCommits
 export const loadGitHubPullContext = client.pullContext
 export const loadGitHubPullMergeability = client.pullMergeability
 export const loadGitHubPulls = client.pulls
+export const loadGitHubRunFilter = client.runFilter
 export const loadGitHubRuns = client.runs
 
 export const loadGitHubRun = client.run

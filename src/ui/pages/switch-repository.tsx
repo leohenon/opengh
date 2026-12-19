@@ -43,12 +43,12 @@ export function SwitchRepositoryScreen(props: {
     return typed ? [typed, ...repositories()] : repositories()
   })
   const submit = (query: string, selected?: string) => {
-    const repository = selected ?? normalizeRepository(query)
-    if (repository) return props.onOpen(repository)
-    const link = pastedLink(query)
+    const repository = normalizeRepository(query)
+    const link = repository ? undefined : pastedLink(query)
     if (link && "error" in link) return setError(link.error)
     if (link && props.onOpenLink) return props.onOpenLink(link.location)
-    if (link?.location.repositoryArgument) return props.onOpen(link.location.repositoryArgument)
+    const target = selected ?? repository ?? link?.location.repositoryArgument
+    if (target) return props.onOpen(target)
     setError("Enter owner/repository or a GitHub URL")
   }
 

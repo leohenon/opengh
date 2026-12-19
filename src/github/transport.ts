@@ -18,6 +18,7 @@ export type RequestOptions = {
 export type GitHubTransport = {
   json<T>(path: string, options?: RequestOptions): Promise<T>
   mutate?<T>(path: string, method: "POST" | "PATCH" | "DELETE", body: Record<string, unknown>, options?: RequestOptions): Promise<T>
+  mutateNoContent?(path: string, method: "PATCH" | "DELETE", expectedStatus: number): Promise<void>
   graphql?<T>(query: string, variables: Record<string, string>, options?: RequestOptions): Promise<T>
   text(path: string, accept?: string, options?: RequestOptions): Promise<string>
 }
@@ -26,7 +27,7 @@ type RequestArguments = [
   path: string,
   accept?: string,
   fields?: Record<string, string>,
-  mutation?: { method: "POST" | "PATCH" | "DELETE"; body: Record<string, unknown> },
+  mutation?: { method: "POST" | "PATCH" | "DELETE"; body?: Record<string, unknown>; expectedStatus?: number },
   options?: RequestOptions,
 ]
 
@@ -49,7 +50,7 @@ function requestSignal(options?: RequestOptions) {
 }
 
 function writeRequest([path, , fields, mutation]: RequestArguments) {
-  const query = path === "graphql" ? (fields?.query ?? mutation?.body.query) : undefined
+  const query = path === "graphql" ? (fields?.query ?? mutation?.body?.query) : undefined
   return query === undefined ? Boolean(fields || mutation) : typeof query !== "string" || !readOnlyGraphQL(query)
 }
 
@@ -97,8 +98,9 @@ async function request(scheduler: GitHubRequestScheduler, ...[path, accept, fiel
     if (accept) args.push("-H", `Accept: ${accept}`)
     if (options?.jq) args.push("--jq", options.jq)
     if (fields) for (const [key, value] of Object.entries(fields)) args.push("-f", `${key}=${value}`)
-    if (mutation) args.push("--method", mutation.method, "--input", "-")
-    process = spawnGitHub(args, undefined, mutation ? JSON.stringify(mutation.body) : undefined, write)
+    if (mutation) args.push("--method", mutation.method)
+    if (mutation?.body) args.push("--input", "-")
+    process = spawnGitHub(args, undefined, JSON.stringify(mutation?.body), write)
   } catch (error) {
     // No child was dispatched. Errors while reading its response below remain
     // ambiguous, even if the same budget or signal caused them.
@@ -178,6 +180,8 @@ async function request(scheduler: GitHubRequestScheduler, ...[path, accept, fiel
         message || (limited ? "GitHub rate limit exceeded" : `gh api failed (${code})`),
         limited ? (status === 403 ? 403 : 429) : status,
       )
+    if (mutation?.expectedStatus !== undefined && responseStatus !== mutation.expectedStatus)
+      throw new GitHubApiError(path, "GitHub did not confirm the update.", responseStatus)
     if (Buffer.byteLength(body) > (options?.maxBytes ?? MAX_RESPONSE_BYTES)) {
       abort()
       throw new ResponseLimitError(options?.limitMessage ?? "GitHub response exceeds the viewing limit. Open it on GitHub.")
@@ -361,6 +365,9 @@ export function createGitHubTransport(
     },
     async mutate<T>(path: string, method: "POST" | "PATCH" | "DELETE", body: Record<string, unknown>, options?: RequestOptions) {
       return JSON.parse(await authenticatedRequest(path, undefined, undefined, { method, body }, options)) as T
+    },
+    async mutateNoContent(path, method, expectedStatus) {
+      await authenticatedRequest(path, undefined, undefined, { method, expectedStatus })
     },
     async graphql<T>(query: string, variables: Record<string, string>, options?: RequestOptions) {
       // Do not expose query variables or mutation bodies in process listings.

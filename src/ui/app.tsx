@@ -75,6 +75,7 @@ import type {
   IssueActionState,
   ReactionActionState,
   PullDetailState,
+  FilterKind,
   RepositoryData,
   RepositoryOperations,
   RepositoryResource,
@@ -84,7 +85,7 @@ import { reactionKey } from "../reactions"
 import { ReactionPicker, type ReactionMessage } from "./components/reaction-picker"
 import type { ReactionControls } from "./components/reactions"
 import { BranchPicker } from "./components/branch-picker"
-import { WorkFindPrompt } from "./components/work-find-prompt"
+import { FilterBar } from "./components/filter-bar"
 import { Header, ReviewHeader } from "./components/header"
 import { RepositoryActions } from "./components/repository-actions"
 import { ContextMenu, type ContextMenuItem } from "./components/context-menu"
@@ -119,7 +120,7 @@ import { StatusBar, type StatusKind } from "./components/status-bar"
 import type { UpdateNotice } from "../update-check"
 import { copyText } from "./clipboard"
 import { Toast } from "./components/toast"
-import { ActionsScreen } from "./pages/actions"
+import { ActionsScreen, filterRuns } from "./pages/actions"
 import { codeUrl, type CodeExplorer, type TreeEntry } from "../code-explorer"
 import { CodeScreen } from "./pages/code"
 import { CommitsScreen } from "./pages/commits"
@@ -232,6 +233,7 @@ export type AppProps = {
   recentRepositories?: readonly string[]
   onRefreshRecentRepositories?: () => Promise<void>
   onSwitchRepository?: (repository: string) => void
+  onInbox?: (state: NavigationState, entry?: NavigationState) => void
   onOpenReference?: (repository: string, detail: DetailTarget) => void
   onOpenDocument?: (source: RepositoryDocument) => string | undefined
   onRetryResource?: (resource: RepositoryResource) => void
@@ -307,7 +309,7 @@ export type AppProps = {
   onOpenInBrowser?: (target?: string | number, repository?: string, view?: "diff") => Promise<void>
   onCopyToClipboard?: (value: string) => Promise<boolean>
   onLoadMoreRuns?: () => Promise<void>
-  onWorkFindChange?: (kind: "issues" | "pulls", query: string) => void
+  onWorkFindChange?: (kind: FilterKind, query: string) => void
   onLoadMoreIssues?: (state: ListState) => Promise<void>
   onLoadMorePulls?: (state: ListState) => Promise<void>
 }
@@ -1797,7 +1799,12 @@ function AppContent(props: AppProps) {
       if (pending && conditional.some((resource) => resource.value === undefined)) return { repository, tabs: baseTabs, resolved: false }
       const available = supportedTabs().filter((tab) => {
         if (tab.page === "actions")
-          return requestedActions || (focusLaunch && navigation().page === "actions") || sectionAvailable(current.runs)
+          return (
+            requestedActions ||
+            !!current.workFinds?.actions ||
+            (focusLaunch && navigation().page === "actions") ||
+            sectionAvailable(current.runs)
+          )
         return true
       })
       if (
@@ -1858,8 +1865,9 @@ function AppContent(props: AppProps) {
     return undefined
   }
   let resuming = props.resume === true && startingState.page !== homePage
+  let onDetailReady = initialNavigation?.onDetailReady
   createEffect(() => {
-    if (!resuming) return
+    if (!resuming && !onDetailReady) return
     const current = navigation()
     if (
       current.page !== startingState.page ||
@@ -1880,7 +1888,11 @@ function AppContent(props: AppProps) {
             : activeIssueNumber()
               ? issueDetail().resource
               : activeResource()
-    if (!resource || resource.status === "loading") return
+    if (resource?.status === "ready" && onDetailReady) {
+      untrack(onDetailReady)
+      onDetailReady = undefined
+    }
+    if (!resuming || !resource || resource.status === "loading") return
     resuming = false
     if (resource.status !== "error") return
     setNavigation({ page: homePage, document: overviewDocuments()[0]?.id })
@@ -2175,22 +2187,39 @@ function AppContent(props: AppProps) {
     )
     selectPage(available[(current + delta + available.length) % available.length]!.page)
   }
+  const openInbox = () => {
+    if (overlay() !== undefined || !props.onInbox) return false
+    props.onInbox(navigation(), props.onReturnToRepository ? repositoryEntry : undefined)
+  }
   const openRepositoryPicker = () => {
     if (overlay() !== undefined || !props.onSwitchRepository) return false
     setOverlay("switch-repo")
     void props.onRefreshRecentRepositories?.().catch(() => {})
   }
-  const workFindKind = (): "issues" | "pulls" | undefined => {
-    if (diffTarget() || activeIssueNumber() || activePullNumber()) return undefined
-    return page() === "issues" || page() === "pulls" ? (page() as "issues" | "pulls") : undefined
+  const filterKind = (): FilterKind | undefined => {
+    if (diffTarget() || activeIssueNumber() || activePullNumber() || activeRunId() || initialPagePending()) return
+    const current = page()
+    if (current === "actions") return current
+    if (props.onWorkFindChange && (current === "issues" || current === "pulls")) return current
   }
-  const [findOpen, setFindOpen] = createSignal(false)
-  createEffect(() => {
-    if (findOpen() && (!workFindKind() || overlay() !== undefined)) setFindOpen(false)
+  const [localRunFilter, setLocalRunFilter] = createSignal("")
+  const [findDraft, setFindDraft] = createSignal<{ kind: FilterKind; query: string }>()
+  const findOpen = createMemo(() => findDraft()?.kind)
+  const filterQuery = (kind: FilterKind) => data().workFinds?.[kind] ?? (kind === "actions" ? localRunFilter() : "")
+  const runMatches = createMemo(() => {
+    const query = filterQuery("actions")
+    if (!query) return
+    const runs = data().runs.value
+    const terms = runs?.filter?.terms ?? query.toLowerCase().split(/\s+/)
+    return { query, items: filterRuns(runs?.items ?? [], terms) }
   })
-  const openWorkFind = () => {
-    if (overlay() !== undefined || !props.onWorkFindChange || !workFindKind()) return false
-    setFindOpen(true)
+  createEffect(() => {
+    if (findOpen() && (findOpen() !== filterKind() || overlay() !== undefined)) setFindDraft(undefined)
+  })
+  const openFilter = () => {
+    const kind = filterKind()
+    if (overlay() !== undefined || !kind) return false
+    setFindDraft({ kind, query: filterQuery(kind) })
   }
   const canOpenNewIssue = () => page() === "issues" && !diffTarget() && !activeIssueNumber()
   const newIssueDrafts = props.newIssueDrafts ?? createComposeDrafts({ storage: false })
@@ -2310,22 +2339,19 @@ function AppContent(props: AppProps) {
       : canOpenNewPull()
         ? [{ label: "New pull request", run: () => openNewPull() }]
         : []
-  const activeWorkFindKind = () => {
-    const kind = workFindKind()
-    return kind && data().workFinds?.[kind] ? kind : undefined
+  const filterDisabled = () => operations().refresh.status === "loading" || operations().branch.status === "loading"
+  const applyFilter = (kind: FilterKind, query: string) => {
+    if (filterDisabled()) return
+    if (props.onWorkFindChange) props.onWorkFindChange(kind, query)
+    else if (kind === "actions") setLocalRunFilter(query)
+    setFindDraft(undefined)
   }
-  const activeWorkFind = () => {
-    const kind = activeWorkFindKind()
-    return kind ? `Find: ${data().workFinds?.[kind]}` : undefined
+  const clearFilter = () => {
+    const kind = filterKind()
+    if (!kind || !filterQuery(kind)) return false
+    applyFilter(kind, "")
   }
-  const clearWorkFind = () => {
-    const kind = activeWorkFindKind()
-    if (!kind || !props.onWorkFindChange) return false
-    if (!workFindDisabled()) props.onWorkFindChange(kind, "")
-  }
-  const findContextItems = (): ContextMenuItem[] =>
-    props.onWorkFindChange && workFindKind() ? [{ label: "Find…", run: openWorkFind }] : []
-  const workFindDisabled = () => operations().refresh.status === "loading" || operations().branch.status === "loading"
+  const findContextItems = (): ContextMenuItem[] => (filterKind() ? [{ label: "Filter…", run: openFilter }] : [])
   const openBranchPicker = () => {
     if (overlay() !== undefined || (page() !== "commits" && page() !== "code") || activeCommitSha() || diffTarget()) return false
     if (props.canSwitchBranch === false) return
@@ -2671,6 +2697,7 @@ function AppContent(props: AppProps) {
   const shortcutHint = () => {
     if (!config().showStatusBarHints) return undefined
     const hint = (...entries: HintEntry[]) => keys.hints(...entries)
+    if (findOpen()) return hint(["input.submit", "search"], ["dialog.close", "cancel"])
     const open: HintEntry = ["navigation.activate", "open"]
     const back: HintEntry = ["navigation.back", "back"]
     const github: HintEntry = ["item.open", "GitHub"]
@@ -2825,20 +2852,29 @@ function AppContent(props: AppProps) {
         copy,
       )
     if (page() === "actions") {
-      const hasItems = !!data().runs.value?.items.length
-      return hint(...retry, ...list(hasItems), ...refresh, ...common, github, ...(hasItems ? [copy] : []))
+      const hasItems = !!(runMatches()?.items ?? data().runs.value?.items)?.length
+      return hint(
+        ...retry,
+        ...list(hasItems),
+        ["actions.filter", "filter"],
+        ...(filterQuery("actions") ? [["navigation.back", "clear filter"] as const] : []),
+        ...refresh,
+        ...common,
+        ...(hasItems ? [github, copy] : []),
+      )
     }
-    if (page() === "pulls" || page() === "issues") {
-      const hasItems = !!(page() === "pulls" ? pulls() : issues()).value?.items.length
+    const workPage = page()
+    if (workPage === "pulls" || workPage === "issues") {
+      const hasItems = !!(workPage === "pulls" ? pulls() : issues()).value?.items.length
       return hint(
         ...retry,
         ...list(hasItems),
         ["work.toggleState", "open/closed"],
-        ...(props.onWorkFindChange ? [["work.find", "find"] as const] : []),
-        ...(page() === "issues" ? [["work.create", "new issue"] as const] : []),
+        ...(props.onWorkFindChange ? [["work.find", "filter"] as const] : []),
+        ...(workPage === "issues" ? [["work.create", "new issue"] as const] : []),
         ...(canOpenNewPull() ? [["work.create", "new pull request"] as const] : []),
-        ...(activeWorkFindKind() ? [["navigation.back", "clear find"] as const] : []),
-        ...(page() === "pulls" && hasItems ? [diff] : []),
+        ...(filterQuery(workPage) ? [["navigation.back", "clear filter"] as const] : []),
+        ...(workPage === "pulls" && hasItems ? [diff] : []),
         ...refresh,
         ...common,
         github,
@@ -2918,8 +2954,9 @@ function AppContent(props: AppProps) {
         props.onToggleTabBar?.()
       },
       "global.switchRepository": openRepositoryPicker,
+      "global.inbox": openInbox,
       "navigation.back": () => {
-        if (clearWorkFind() !== false) return
+        if (clearFilter() !== false) return
         if (!canGoBack()) return false
         goBack()
       },
@@ -3041,7 +3078,8 @@ function AppContent(props: AppProps) {
           setCodePane(hide ? "preview" : "files")
         })
       },
-      "work.find": openWorkFind,
+      "work.find": () => page() !== "actions" && openFilter(),
+      "actions.filter": () => page() === "actions" && openFilter(),
       "work.create": createNew,
       "work.toggleState": () => {
         if (diffTarget() || activeIssueNumber() || activePullNumber()) return false
@@ -3210,6 +3248,24 @@ function AppContent(props: AppProps) {
         setToast({ id: ++toastId, title: "Could not open link", message: error instanceof Error ? error.message : String(error) })
     }
   }
+  const ListFilter = (view: { kind: FilterKind; subject: string; placeholder: string }) => (
+    <Show when={view.kind === "actions" || props.onWorkFindChange}>
+      <FilterBar
+        id={view.kind === "actions" ? "actions-query" : "work-find-query"}
+        action={view.kind === "actions" ? "actions.filter" : "work.find"}
+        hideHint={filterDisabled()}
+        subject={view.subject}
+        placeholder={view.placeholder}
+        active={filterKind() === view.kind && overlay() === undefined}
+        query={filterQuery(view.kind)}
+        draft={findOpen() === view.kind ? findDraft()?.query : undefined}
+        onOpen={openFilter}
+        onInput={(query) => setFindDraft({ kind: view.kind, query })}
+        onApply={(query) => applyFilter(view.kind, query)}
+        onClose={() => setFindDraft(undefined)}
+      />
+    </Show>
+  )
   const RepositoryOverview = (view: { embedded?: boolean }) => (
     <OverviewScreen
       repo={data().repo}
@@ -3270,7 +3326,7 @@ function AppContent(props: AppProps) {
                 <box width={dimensions().width} height={dimensions().height} flexDirection="column" backgroundColor={colors.canvas}>
                   <StatusPromptProvider>
                     <SearchProvider
-                      enabled={overlay() === undefined || overlay() === "settings"}
+                      enabled={!findOpen() && (overlay() === undefined || overlay() === "settings")}
                       scope={overlay() === "settings" ? "settings" : undefined}
                       footer={
                         <StatusPromptBar
@@ -3284,14 +3340,15 @@ function AppContent(props: AppProps) {
                               }
                               updateNotice={props.updateNotice}
                               kind={
-                                diffTarget() &&
-                                (status() === "loading-resource" || status() === "refreshing" || status() === "loading-more")
+                                findOpen() ||
+                                (diffTarget() &&
+                                  (status() === "loading-resource" || status() === "refreshing" || status() === "loading-more"))
                                   ? undefined
                                   : status()
                               }
                               detail={statusDetail()}
                               error={statusError()}
-                              context={activeWorkFind()}
+                              context={findOpen() && filterDisabled() ? "repository busy" : undefined}
                               hint={statusError() ? keys.hint("view.refresh", "retry") : shortcutHint()}
                               tip={shortcutTip()}
                               onTipShown={shortcutTipShown}
@@ -3343,6 +3400,7 @@ function AppContent(props: AppProps) {
                           interactive={overlay() === undefined}
                           onSelect={selectHeaderPage}
                           onOpenRepository={props.onSwitchRepository ? openRepositoryPicker : undefined}
+                          onInbox={props.onInbox ? openInbox : undefined}
                         />
                       </Show>
                       <Show
@@ -3450,6 +3508,7 @@ function AppContent(props: AppProps) {
                                 kind="issue"
                                 state={issueState()}
                                 find={data().workFinds?.issues}
+                                filterBar={<ListFilter kind="issues" subject="issues" placeholder="label:bug author:@me assignee:@me" />}
                                 onStateChange={setIssueState}
                                 counts={issueCounts()}
                                 resource={issues()}
@@ -3473,6 +3532,9 @@ function AppContent(props: AppProps) {
                                 kind="pull"
                                 state={pullState()}
                                 find={data().workFinds?.pulls}
+                                filterBar={
+                                  <ListFilter kind="pulls" subject="pull requests" placeholder="label:bug review-requested:@me -is:draft" />
+                                }
                                 onStateChange={setPullState}
                                 counts={pullCounts()}
                                 resource={pulls()}
@@ -3495,6 +3557,8 @@ function AppContent(props: AppProps) {
                             <RetainedPane visible={page() === "actions" && !runId()}>
                               <ActionsScreen
                                 runs={data().runs}
+                                filterBar={<ListFilter kind="actions" subject="workflow runs" placeholder="workflow:CI status:failure" />}
+                                filter={runMatches()}
                                 onOpenRun={(run) => openRun(run.id)}
                                 onContextMenu={(run, position) => openRowContext("run", run.id, position)}
                                 onOpenRunInBrowser={(run) => void openInBrowser(`actions/runs/${run.id}`)}
@@ -3729,7 +3793,8 @@ function AppContent(props: AppProps) {
                             props.onOpenLink
                               ? (location) => {
                                   setOverlay()
-                                  props.onOpenLink!(location)
+                                  if (location.inbox && props.onInbox) openInbox()
+                                  else props.onOpenLink!(location)
                                 }
                               : undefined
                           }
@@ -4310,21 +4375,6 @@ function AppContent(props: AppProps) {
                           onChange={(config) => props.onConfigChange?.(config) ?? Promise.resolve()}
                           onClose={() => setOverlay()}
                         />
-                      </Show>
-                      <Show when={findOpen() && workFindKind()} keyed>
-                        {(kind) => (
-                          <WorkFindPrompt
-                            kind={kind}
-                            query={data().workFinds?.[kind] ?? ""}
-                            disabled={workFindDisabled()}
-                            onApply={(query) => {
-                              if (workFindDisabled()) return
-                              setFindOpen(false)
-                              props.onWorkFindChange?.(kind, query)
-                            }}
-                            onClose={() => setFindOpen(false)}
-                          />
-                        )}
                       </Show>
                       <Show when={overlay() === "branch-picker" && data().branches.value}>
                         <BranchPicker

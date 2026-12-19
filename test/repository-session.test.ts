@@ -2882,6 +2882,97 @@ describe("mentionable user search", () => {
 })
 
 describe("GitHub-backed work find", () => {
+  test("Actions resolves once per search, reuses filters for paging and retry, and scopes refresh by repository", async () => {
+    const calls: [number, number | undefined][] = []
+    const queries: string[] = []
+    let fail = false
+    const session = createRepositorySession(
+      loaders({
+        runFilter: async (_repo, query) => {
+          queries.push(query)
+          return { workflowId: 7, params: { branch: "main" }, terms: [query.split(" ").at(-1)!] }
+        },
+        runs: async (_repo, page = 1, _options, filter) => {
+          calls.push([page, filter?.workflowId])
+          if (fail) throw new Error("Unavailable")
+          return { items: [{ ...workflowRunFixture, id: page }], hasMore: true }
+        },
+      }),
+    )
+    await session.load("owner/repo", "actions")
+    const query = "workflow:CI branch:main terminal"
+    await session.setWorkFind!("actions", query)
+    expect(ready(session).data.workFinds?.actions).toBe(query)
+    fail = true
+    await session.loadMoreRuns()
+    expect(ready(session).data.runs).toMatchObject({ status: "error", phase: "pagination" })
+    fail = false
+    await session.retryResource({ kind: "runs" })
+    expect(queries).toEqual([query])
+    expect(calls).toEqual([
+      [1, undefined],
+      [1, 7],
+      [2, 7],
+      [2, 7],
+    ])
+    expect(ready(session).data.runs.value?.items.map((item) => item.id)).toEqual([1, 2])
+    expect(ready(session).data.runs.value?.filter?.terms).toEqual(["terminal"])
+    await session.refresh()
+    expect(calls.slice(-2)).toEqual([
+      [1, 7],
+      [2, 7],
+    ])
+    expect(queries).toEqual([query, query])
+    const refined = query + " build"
+    const requests = calls.length
+    await session.setWorkFind!("actions", refined)
+    expect(calls).toHaveLength(requests)
+    expect(ready(session).data.runs.value?.filter?.terms).toEqual(["build"])
+    expect(ready(session).data.runs.value?.page).toBe(2)
+    await session.load("owner/other", "actions")
+    expect(ready(session).data.workFinds?.actions).toBeUndefined()
+    expect(calls.at(-1)).toEqual([1, undefined])
+    await session.load("owner/repo", "actions")
+    expect(ready(session).data.workFinds?.actions).toBe(refined)
+    await session.setWorkFind!("actions", "")
+    expect(ready(session).data.runs.value?.filter).toBeUndefined()
+    expect(calls.at(-1)).toEqual([1, undefined])
+  })
+
+  test("Actions discards stale workflow resolutions and page responses when a query changes", async () => {
+    const resolution = deferred<{ params: {}; terms: string[] }>()
+    const page = deferred<{ items: never[]; hasMore: boolean }>()
+    const signals: AbortSignal[] = []
+    const session = createRepositorySession(
+      loaders({
+        runFilter: async (_repo, query, options) => {
+          if (query === "old") {
+            signals.push(options!.signal!)
+            return resolution.promise
+          }
+          return { params: { branch: query }, terms: [] }
+        },
+        runs: async (_repo, index, options, filter) => {
+          if (index === 2) {
+            signals.push(options!.signal!)
+            return page.promise
+          }
+          return { items: [{ ...workflowRunFixture, title: filter?.params.branch ?? "default" }], hasMore: true }
+        },
+      }),
+    )
+    await session.load("owner/repo", "actions")
+    const old = session.setWorkFind!("actions", "old")
+    await session.setWorkFind!("actions", "middle")
+    const more = session.loadMoreRuns()
+    await session.setWorkFind!("actions", "latest")
+    expect(signals.map((s) => s.aborted)).toEqual([true, true])
+    resolution.resolve({ params: {}, terms: ["old"] })
+    page.reject(new Error("Stale"))
+    await Promise.all([old, more])
+    expect(ready(session).data.runs).toMatchObject({ status: "ready", value: { page: 1, items: [{ title: "latest" }] } })
+  })
+
   test.each(["issues", "pulls"] as const)("%s retains its query for paging, retries, refresh, and repository roundtrips", async (kind) => {
     const calls: Array<{ state: string; page: number; query?: string }> = []
     let failPage = false

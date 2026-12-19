@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from "bun:test"
 import { repositoryFromDirectory } from "../src/github/repository"
+import { markGitHubNotificationRead } from "../src/github/notifications"
 import {
   createRequestBudget,
   MAX_DETAIL_BYTES,
@@ -116,6 +117,36 @@ test("a missing gh executable gives installation and login instructions", async 
   } finally {
     spawn.mockRestore()
     which.mockRestore()
+  }
+})
+
+test("marking a thread as read verifies the viewer and requires GitHub's empty 205 response", async () => {
+  const transport = createGitHubTransport()
+  let status = 205
+  const spawn = spyOn(Bun, "spawn").mockImplementation((args) =>
+    result((args as string[])[4] === "user" ? '{"id":1,"login":"viewer"}' : `HTTP/2.0 ${status}\r\nContent-Length: 0\r\n\r\n`),
+  )
+  try {
+    await expect(markGitHubNotificationRead("../1", transport)).rejects.toThrow("Invalid GitHub notification ID")
+    expect(spawn).not.toHaveBeenCalled()
+    await markGitHubNotificationRead("123", transport)
+    expect(spawn.mock.calls.map(([args]) => (args as string[])[4])).toEqual(["user", "user", "notifications/threads/123"])
+    expect(spawn.mock.calls.at(-1)?.[0]).toEqual([
+      "gh",
+      "api",
+      "--hostname",
+      "github.com",
+      "notifications/threads/123",
+      "--include",
+      "--method",
+      "PATCH",
+    ])
+    status = 304
+    await expect(markGitHubNotificationRead("123", transport)).rejects.toThrow("did not confirm")
+    status = 403
+    await expect(markGitHubNotificationRead("123", transport)).rejects.toThrow("token permissions")
+  } finally {
+    spawn.mockRestore()
   }
 })
 

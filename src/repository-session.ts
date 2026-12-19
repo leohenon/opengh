@@ -25,6 +25,7 @@ import {
   loadGitHubPullContext,
   loadGitHubPullMergeability,
   loadGitHubPulls,
+  loadGitHubRunFilter,
   loadGitHubRuns,
   loadGitHubRun,
   loadGitHubRunJobs,
@@ -101,6 +102,7 @@ import type {
   PullComparison,
   Repo,
   RepositoryDocument,
+  RunFilter,
   WorkflowRunSummary,
   WorkflowRunDetail,
   WorkflowJob,
@@ -110,6 +112,7 @@ import type {
 } from "./models"
 import type {
   CommitDetailState,
+  FilterKind,
   RunDetailState,
   DiffState,
   IssueDetailState,
@@ -206,7 +209,8 @@ export type RepositoryLoaders = {
   ): Promise<Page<PullRequestSummary>>
   run?(repository: RepositoryTarget, id: number, options?: RequestOptions): Promise<WorkflowRunDetail>
   runJobs?(repository: RepositoryTarget, id: number, attempt: number, page?: number, options?: RequestOptions): Promise<Page<WorkflowJob>>
-  runs(repository: RepositoryTarget, page?: number, options?: RequestOptions): Promise<Page<WorkflowRunSummary>>
+  runFilter?: typeof loadGitHubRunFilter
+  runs(repository: RepositoryTarget, page?: number, options?: RequestOptions, filter?: RunFilter): Promise<Page<WorkflowRunSummary>>
 }
 
 export type RepositorySession = {
@@ -289,7 +293,7 @@ export type RepositorySession = {
   loadMoreBranches(): Promise<void>
   loadMoreCommits(): Promise<void>
   loadMoreRuns(): Promise<void>
-  setWorkFind?(kind: "issues" | "pulls", query: string): Promise<void>
+  setWorkFind?(kind: FilterKind, query: string): Promise<void>
   loadMoreIssues(state: ListState): Promise<void>
   loadMorePulls(state: ListState): Promise<void>
 }
@@ -338,6 +342,7 @@ const defaultLoaders: RepositoryLoaders = {
   postReviewReply: postGitHubReviewReply,
   pullMergeability: loadGitHubPullMergeability,
   pulls: loadGitHubPulls,
+  runFilter: loadGitHubRunFilter,
   runs: loadGitHubRuns,
   run: loadGitHubRun,
   runJobs: loadGitHubRunJobs,
@@ -771,11 +776,11 @@ export function createRepositorySession(
   let repositoryAbort = new AbortController()
   let branchReadAbort = new AbortController()
   const repositoryReads = (): RequestOptions => ({ signal: repositoryAbort.signal })
-  const workReadAbort = { issues: new AbortController(), pulls: new AbortController() }
-  const workReads = (kind: "issues" | "pulls"): RequestOptions => ({
+  const workReadAbort = { issues: new AbortController(), pulls: new AbortController(), actions: new AbortController() }
+  const workReads = (kind: FilterKind): RequestOptions => ({
     signal: AbortSignal.any([repositoryAbort.signal, workReadAbort[kind].signal]),
   })
-  const currentWorkFind = (kind: "issues" | "pulls") => {
+  const currentWorkFind = (kind: FilterKind) => {
     const current = state()
     return current.status === "ready" ? (current.data.workFinds?.[kind] ?? "") : ""
   }
@@ -1311,18 +1316,33 @@ export function createRepositorySession(
     }
   }
 
-  const fetchRuns = async (repository: string, request: number, pageCount = 1, background?: () => boolean) => {
-    const options = { ...repositoryReads(), background }
+  const fetchRuns = async (
+    repository: string,
+    request: number,
+    pageCount = 1,
+    background?: () => boolean,
+    previous?: RepositoryData["runs"]["value"],
+  ) => {
+    const options = { ...workReads("actions"), background }
     const before = state()
     const summaries = new Map(before.status === "ready" ? before.data.runs.value?.items.map((run) => [run.id, run]) : [])
     try {
       const target = repositorySnapshot(repository, request)
-      const result = await loadPageSet(
-        pageCount,
-        (page) => loaders.runs(target, page, options),
-        (item) => item.id,
-        options,
-      )
+      const query = currentWorkFind("actions")
+      const filter = query && loaders.runFilter ? await loaders.runFilter(target, query, options) : undefined
+      if (options.signal?.aborted) return
+      const result =
+        previous &&
+        previous.filter?.workflowId === filter?.workflowId &&
+        JSON.stringify(previous.filter?.params ?? {}) === JSON.stringify(filter?.params ?? {})
+          ? previous
+          : await loadPageSet(
+              pageCount,
+              (page) => loaders.runs(target, page, options, filter),
+              (item) => item.id,
+              options,
+            )
+      if (options.signal?.aborted) return
       updateReady(setState, request, generation, repository, (current) => {
         const latest = new Map(current.data.runs.value?.items.map((run) => [run.id, run]))
         // Detail responses received during this request are newer than its list snapshot.
@@ -1330,9 +1350,10 @@ export function createRepositorySession(
           const updated = latest.get(run.id)
           return updated && updated !== summaries.get(run.id) ? updated : run
         })
-        return { ...current, data: { ...current.data, runs: { status: "ready", value: { ...result, items } } } }
+        return { ...current, data: { ...current.data, runs: { status: "ready", value: { ...result, items, filter } } } }
       })
     } catch (error) {
+      if (options.signal?.aborted) return
       updateReady(setState, request, generation, repository, (current) => ({
         ...current,
         data: { ...current.data, runs: failedResource(error, current.data.runs.value) },
@@ -4292,9 +4313,11 @@ export function createRepositorySession(
     const repository = current.repository
     const request = repositoryGeneration
     const nextPage = value.page + 1
+    const options = workReads("actions")
     setState({ ...current, data: { ...current.data, runs: loadingResource(value, "pagination") } })
     try {
-      const result = await loaders.runs(current.data.repo, nextPage, repositoryReads())
+      const result = await loaders.runs(current.data.repo, nextPage, options, value.filter)
+      if (options.signal?.aborted) return
       updateReady(setState, request, generation, repository, (latest) => {
         const latestValue = latest.data.runs.value
         if (!latestValue || latestValue.page !== nextPage - 1) return latest
@@ -4305,15 +4328,18 @@ export function createRepositorySession(
             ...latest.data,
             runs: {
               status: "ready",
-              value: page(
-                { items: [...latestValue.items, ...result.items.filter((item) => !existing.has(item.id))], hasMore: result.hasMore },
-                nextPage,
-              ),
+              value: {
+                ...result,
+                page: nextPage,
+                filter: value.filter,
+                items: [...latestValue.items, ...result.items.filter((item) => !existing.has(item.id))],
+              },
             },
           },
         }
       })
     } catch (error) {
+      if (options.signal?.aborted) return
       updateReady(setState, request, generation, repository, (latest) => ({
         ...latest,
         data: { ...latest.data, runs: failedResource(error, latest.data.runs.value, "pagination") },
@@ -4321,7 +4347,7 @@ export function createRepositorySession(
     }
   }
 
-  const setWorkFind = async (kind: "issues" | "pulls", query: string) => {
+  const setWorkFind = async (kind: FilterKind, query: string) => {
     const current = state()
     if (current.status !== "ready" || current.operations.refresh.status === "loading" || current.operations.branch.status === "loading")
       return
@@ -4329,6 +4355,12 @@ export function createRepositorySession(
     if (find === (current.data.workFinds?.[kind] ?? "")) return
     workReadAbort[kind].abort()
     workReadAbort[kind] = new AbortController()
+    const workFinds = { ...current.data.workFinds, [kind]: find }
+    if (kind === "actions") {
+      setState({ ...current, data: { ...current.data, workFinds, runs: loadingResource() } })
+      const previous = current.data.runs.status === "ready" ? current.data.runs.value : undefined
+      return fetchRuns(current.repository, repositoryGeneration, 1, undefined, previous)
+    }
     const listGeneration = kind === "issues" ? issueListGeneration : pullListGeneration
     ++listGeneration.open
     ++listGeneration.closed
@@ -4336,7 +4368,7 @@ export function createRepositorySession(
       ...current,
       data: {
         ...current.data,
-        workFinds: { ...current.data.workFinds, [kind]: find },
+        workFinds,
         [kind]: { open: loadingResource(), closed: loadingResource() },
       },
     })

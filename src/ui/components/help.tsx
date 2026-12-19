@@ -56,7 +56,7 @@ export function Help(props: {
   onClose: () => void
   focus?: boolean
   canToggleTabBar?: boolean
-  view: Page | "run" | "commit" | "issue" | "pull" | "diff"
+  view: Page | "inbox" | "run" | "commit" | "issue" | "pull" | "diff"
   hasMoreFiles?: boolean
   hasMoreComments?: boolean
   hasReferences?: boolean
@@ -86,6 +86,18 @@ export function Help(props: {
 
   const viewShortcuts = createMemo<ShortcutEntry[]>(() => {
     switch (props.view) {
+      case "inbox":
+        return [
+          entry("navigation.activate", "open notification / select filter"),
+          entry("navigation.back", "clear filter / back"),
+          entry(["inbox.focusSidebar", "inbox.focusList"], "filters / notifications"),
+          entry("inbox.toggleSidebar", "show / hide sidebar"),
+          entry("inbox.toggleUnread", "toggle all / unread"),
+          entry("inbox.filter", "filter notifications"),
+          entry("inbox.more", "load more notifications"),
+          entry("item.open", "open on GitHub"),
+          entry("item.copy", "copy URL"),
+        ]
       case "overview":
         return [entry("item.open", "open repo on GitHub"), entry("item.copy", "copy repo URL")]
       case "code":
@@ -123,7 +135,7 @@ export function Help(props: {
         return [
           entry("navigation.activate", "open issue"),
           entry("work.toggleState", "toggle open/closed"),
-          entry("work.find", "find issues / PRs on GitHub"),
+          entry("work.find", "filter issues / PRs on GitHub"),
           entry("work.create", "new issue"),
           entry("item.open", "open on GitHub"),
           entry("item.copy", "copy issue URL"),
@@ -143,7 +155,7 @@ export function Help(props: {
         return [
           entry("navigation.activate", "open pull request"),
           entry("work.toggleState", "toggle open/closed"),
-          entry("work.find", "find issues / PRs on GitHub"),
+          entry("work.find", "filter issues / PRs on GitHub"),
           entry("work.create", "new pull request"),
           entry("item.diff", "view diff"),
           entry("item.open", "open on GitHub"),
@@ -162,7 +174,13 @@ export function Help(props: {
           ...(props.hasReferences ? [entry("detail.references", "open references")] : []),
         ]
       case "actions":
-        return [entry("navigation.activate", "open workflow run"), entry("item.open", "open on GitHub"), entry("item.copy", "copy run URL")]
+        return [
+          entry("navigation.activate", "open workflow run"),
+          entry("actions.filter", "filter workflow runs"),
+          entry("navigation.back", "clear filter / back"),
+          entry("item.open", "open on GitHub"),
+          entry("item.copy", "copy run URL"),
+        ]
       case "run":
         return [
           entry("navigation.back", "back to jobs / workflow runs"),
@@ -185,6 +203,7 @@ export function Help(props: {
     const appShortcuts = [
       ...(props.focus ? [entry("global.openFullApp", "open full app")] : []),
       ...(props.canToggleTabBar ? [entry("global.toggleTabBar", "show / hide tab bar")] : []),
+      ...(props.view === "inbox" ? [] : [entry("global.inbox", "notifications inbox")]),
       ...applicationShortcuts,
     ]
     const entries =
@@ -224,7 +243,7 @@ export function Help(props: {
             ...primary,
             ...navigationShortcuts,
             ...searchShortcuts,
-            ...(!props.focus ? [entry(["navigation.previousTab", "navigation.nextTab"], "switch tabs")] : []),
+            ...(!props.focus && props.view !== "inbox" ? [entry(["navigation.previousTab", "navigation.nextTab"], "switch tabs")] : []),
             ...options,
             ...(props.command ? [entry("command.clone", props.command)] : []),
             entry("view.refresh", "refresh / retry"),

@@ -35,6 +35,7 @@ export function SelectableList<T>(props: {
   empty: string
   rowHeight?: number
   endThreshold?: number
+  endOnInputOnly?: boolean
   onEndReached?: () => void
   onContextMenu?: (item: T, position: MousePosition) => void
   onActivate?: (item: T) => void
@@ -192,8 +193,9 @@ export function SelectableList<T>(props: {
   })
 
   const move = (delta: number) => {
-    const current = indexOfSelection()
-    selectIndex((current < 0 ? 0 : current) + delta)
+    const next = Math.max(0, indexOfSelection()) + delta
+    selectIndex(next)
+    if (props.endOnInputOnly && delta > 0 && next >= props.items.length - 1) props.onEndReached?.()
   }
   const halfPage = () => Math.max(1, Math.floor(listHeight() / rowHeight() / 2))
 
@@ -219,7 +221,7 @@ export function SelectableList<T>(props: {
       "navigation.pageUp": () => move(-Math.max(1, Math.floor(listHeight() / rowHeight()))),
       "navigation.pageDown": () => move(Math.max(1, Math.floor(listHeight() / rowHeight()))),
       "navigation.first": () => selectIndex(0),
-      "navigation.last": () => selectIndex(props.items.length - 1),
+      "navigation.last": () => move(Math.max(1, props.items.length)),
       "navigation.activate": () => activate(props.onActivate),
       "item.open": () => activate(props.onOpenInBrowser),
       "item.copy": () => activate(props.onCopy),
@@ -281,13 +283,24 @@ export function SelectableList<T>(props: {
     ),
   )
 
+  const checkScrollEnd = (source: "wheel" | "scrollbar") => {
+    const box = list
+    if (!props.endOnInputOnly || !props.active || !box) return
+    const before = box.scrollTop
+    // OpenTUI applies wheel and scrollbar movement after the mouse handler.
+    queueMicrotask(() => {
+      if (box.isDestroyed || !props.active || !props.endOnInputOnly) return
+      if (source === "scrollbar" && box.scrollTop <= before) return
+      if (box.scrollTop + box.viewport.height >= box.scrollHeight) props.onEndReached?.()
+    })
+  }
   const onScrollChange = () => {
     if (list) setScrollTop(list.scrollTop)
     // Native wheel/scrollbar browsing may intentionally leave the selected row offscreen.
     if (restoringTop) return
     pendingTop = undefined
     followSelection = false
-    if (searchSelection() || !props.active || !list || list.viewport.height <= 0 || !props.items.length) return
+    if (props.endOnInputOnly || searchSelection() || !props.active || !list || list.viewport.height <= 0 || !props.items.length) return
     const lastVisibleIndex = Math.ceil((list.scrollTop + list.viewport.height) / rowHeight()) - 1
     if (lastVisibleIndex >= props.items.length - (props.endThreshold ?? 3)) props.onEndReached?.()
   }
@@ -298,6 +311,7 @@ export function SelectableList<T>(props: {
   })
 
   createEffect(() => {
+    if (props.endOnInputOnly) return
     const index = indexOfSelection()
     const threshold = props.endThreshold ?? 3
     if (!searchSelection() && props.active && (props.items.length === 0 || index >= props.items.length - threshold)) props.onEndReached?.()
@@ -407,6 +421,7 @@ export function SelectableList<T>(props: {
         scrollbarOptions={{
           trackOptions: {
             onMouse: (event) => {
+              if (event.type === "down" || event.type === "drag") checkScrollEnd("scrollbar")
               if (event.type === "down" && event.button === MouseButton.LEFT && mouseActive()) {
                 setSearchSelection(false)
                 props.onMouseFocus?.(event)
@@ -425,13 +440,9 @@ export function SelectableList<T>(props: {
           if (mouseActive()) props.onMouseFocus?.(event)
           event.stopPropagation()
           // An underfilled list or a wheel at the bottom may not emit a position change.
-          if (
-            event.scroll?.direction === "down" &&
-            !event.modifiers.shift &&
-            list &&
-            list.scrollTop + list.viewport.height >= list.scrollHeight
-          )
-            onScrollChange()
+          if (event.scroll?.direction !== "down" || event.modifiers.shift) return
+          if (props.endOnInputOnly) checkScrollEnd("wheel")
+          else if (list && list.scrollTop + list.viewport.height >= list.scrollHeight) onScrollChange()
         }}
         height={listHeight()}
         flexShrink={0}

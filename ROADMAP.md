@@ -4,6 +4,7 @@ opengh aims to make everyday GitHub work fast from the terminal.
 
 ## Already available
 
+- View your notifications inbox
 - Create and search issues and PRs
 - Comment, react, and manage assignees
 - Review PRs, leave inline comments, and reply to review threads
@@ -30,7 +31,6 @@ opengh aims to make everyday GitHub work fast from the terminal.
 
 - Manage discussions
 - Track your assigned work across repositories and organizations
-- View your notifications inbox
 - View tags and releases
 - View GitHub Actions runs, jobs, and logs
 - Run, re-run, and cancel workflows

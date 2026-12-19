@@ -31,6 +31,7 @@ import {
 } from "./command-actions"
 import { forgetRepository, loadRecentRepositories, rememberRepository, resolveStartupRepository } from "./github/repository"
 import { openGitHub } from "./github/browser"
+import { loadGitHubNotifications, markGitHubNotificationRead } from "./github/notifications"
 import { GitHubApiError } from "./github/errors"
 import { openUrl } from "./open-url"
 import { loadGitHubMetadata, loadGitHubBranchHead, loadGitHubIssueKind, loadGitHubRefCommit, loadGitHubTagExists } from "./github/client"
@@ -56,9 +57,11 @@ import { SelectionClipboard } from "./ui/components/selection-clipboard"
 import { StatusBar } from "./ui/components/status-bar"
 import { Toast, useStatusNotices } from "./ui/components/toast"
 import { SwitchRepositoryScreen } from "./ui/pages/switch-repository"
+import { InboxScreen } from "./ui/pages/inbox"
+import { RetainedPane } from "./ui/components/retained-pane"
 import { destinationLabel, LoadingScreen, RepositoryLoadError, RepositoryPicker, UnsupportedPage } from "./ui/launcher"
 
-type View = "resolving" | "picker" | "repository" | "switch" | "launch-error" | "unsupported"
+type View = "resolving" | "inbox" | "picker" | "repository" | "switch" | "launch-error" | "unsupported"
 type LaunchRequest = Omit<InitialNavigation, "detail"> & {
   repository: string
   verify?: () => Promise<Repo>
@@ -89,6 +92,8 @@ export type RootServices = {
   loadBranchHead(repository: string, branch: string, options?: { signal: AbortSignal }): Promise<string | undefined>
   loadRefCommit(repository: string, ref: string): Promise<string | undefined>
   loadTagExists(repository: string, tag: string): Promise<boolean>
+  loadNotifications: typeof loadGitHubNotifications
+  markNotificationRead(id: string): Promise<void>
   loadRecentRepositories(): Promise<string[]>
   rememberRepository(repository: string): Promise<void>
   forgetRepository(repository: string): Promise<void>
@@ -127,6 +132,8 @@ const defaultServices: RootServices = {
   loadBranchHead: loadGitHubBranchHead,
   loadRefCommit: loadGitHubRefCommit,
   loadTagExists: loadGitHubTagExists,
+  loadNotifications: loadGitHubNotifications,
+  markNotificationRead: markGitHubNotificationRead,
   loadRecentRepositories,
   rememberRepository,
   forgetRepository,
@@ -238,6 +245,7 @@ function createSavedRepositoryPreference<T>(save: (updates: Record<string, T>) =
 }
 
 export function Root(props: {
+  inbox?: boolean
   repositoryArgument?: string
   initialPage?: Page
   initialDetail?: LaunchDetail
@@ -537,7 +545,7 @@ export function Root(props: {
     updateRecent(() => services.forgetRepository(repository))
   })
   type RepositoryReturn = { repository: string; state: NavigationState; entry?: NavigationState }
-  const [repositoryReturns, setRepositoryReturns] = createSignal<RepositoryReturn[]>([])
+  const [repositoryReturns, setRepositoryReturns] = createSignal<(RepositoryReturn | "inbox")[]>([])
   let pendingState: RepositoryReturn | undefined
   let pendingNavigation: (InitialNavigation & { repository: string }) | undefined
   let loadScope: RepositoryScope = "full"
@@ -592,18 +600,33 @@ export function Root(props: {
     pendingState = undefined
     open(repository, initial, true)
   }
+  const showInbox = (state?: NavigationState, entry?: NavigationState) => {
+    const current = session.state()
+    const index = repositoryReturns().indexOf("inbox")
+    setView("inbox")
+    if (index >= 0) setRepositoryReturns((items) => items.slice(0, index))
+    else if (state && current.status === "ready")
+      setRepositoryReturns((items) => [...items, { repository: current.repository, state, entry }])
+  }
   const returnToRepository = () => {
     const items = repositoryReturns()
     const previous = items.at(-1)
     if (!previous) return false
+    if (previous === "inbox") {
+      pendingNavigation = undefined
+      pendingState = undefined
+      showInbox()
+      return true
+    }
     setRepositoryReturns(items.slice(0, -1))
     pendingState = previous
-    open(previous.repository, undefined, true)
+    if (view() === "inbox" && accessibleRepository() === previous.repository) setView("repository")
+    else open(previous.repository, undefined, true)
     return true
   }
-  let switchReturn: View = "repository"
+  const [switchReturn, setSwitchReturn] = createSignal<View>("repository")
   const showSwitcher = () => {
-    switchReturn = view()
+    setSwitchReturn(view())
     setView("switch")
     void refreshRecent()
   }
@@ -676,6 +699,7 @@ export function Root(props: {
     }
   }
   const openLink = (location: LaunchLocation) => {
+    if (location.inbox) return showInbox()
     if (location.repositoryArgument) void resolveLaunch(launchRequest(location.repositoryArgument, location))
   }
 
@@ -697,12 +721,15 @@ export function Root(props: {
         savedArrived.resolve()
       })
     void Promise.all([
-      (savedResume ? Promise.resolve(savedResume.repository) : services.resolveRepository(props.repositoryArgument, props.cwd)).catch(
-        (error) => {
-          if (!renderer.isDestroyed) setPickerError(error instanceof Error ? error.message : "Could not resolve GitHub repository")
-          return undefined
-        },
-      ),
+      (props.inbox
+        ? Promise.resolve(undefined)
+        : savedResume
+          ? Promise.resolve(savedResume.repository)
+          : services.resolveRepository(props.repositoryArgument, props.cwd)
+      ).catch((error) => {
+        if (!renderer.isDestroyed) setPickerError(error instanceof Error ? error.message : "Could not resolve GitHub repository")
+        return undefined
+      }),
       services.loadRecentRepositories().catch(() => []),
       props.initialConfig
         ? Promise.resolve(props.initialConfig)
@@ -725,6 +752,7 @@ export function Root(props: {
       shortcutTipAvailable = tip && savedSettled && !Object.keys(savedTabs ?? {}).length
       setConfig(loadedConfig)
       if (loadedConfig.checkForUpdates) startUpdateCheck()
+      if (props.inbox) return showInbox()
       if (savedResume) {
         pendingState = savedResume
         open(savedResume.repository, undefined, true)
@@ -773,6 +801,30 @@ export function Root(props: {
             <Show when={config().copyOnSelect}>
               <SelectionClipboard onCopy={services.copyToHostClipboard} showToasts={config().showToasts} />
             </Show>
+            <Show when={view() === "inbox" || repositoryReturns().includes("inbox") || (view() === "switch" && switchReturn() === "inbox")}>
+              <RetainedPane visible={view() === "inbox"}>
+                <InboxScreen
+                  active={view() === "inbox"}
+                  config={config()}
+                  configSaving={configSaving() || configReloading()}
+                  configError={configError()}
+                  onConfigChange={updateConfig}
+                  load={services.loadNotifications}
+                  markRead={tracked(services.markNotificationRead)}
+                  onQuit={quit}
+                  onOpen={(repository, detail, onDetailReady) => {
+                    setRepositoryReturns((items) => [...items, "inbox"])
+                    open(repository, { detail, onDetailReady }, true)
+                  }}
+                  onOpenUrl={services.openUrl}
+                  onCopy={services.copyToHostClipboard}
+                  onSwitchRepository={showSwitcher}
+                  onBack={() => {
+                    if (!returnToRepository()) setView("picker")
+                  }}
+                />
+              </RetainedPane>
+            </Show>
             <Show
               when={view() === "repository" && !loadingMessage()}
               fallback={
@@ -819,7 +871,7 @@ export function Root(props: {
                       showStatusBarHints={config().showStatusBarHints}
                       onOpen={open}
                       onOpenLink={openLink}
-                      onClose={() => setView(switchReturn)}
+                      onClose={() => setView(switchReturn())}
                     />
                   </Match>
                   <Match when={view() === "picker"}>
@@ -933,6 +985,7 @@ export function Root(props: {
                                 recentRepositories={recent()}
                                 onRefreshRecentRepositories={refreshRecent}
                                 onSwitchRepository={open}
+                                onInbox={showInbox}
                                 onOpenReference={(repository, detail) => open(repository, { detail })}
                                 onOpenDocument={(source) => session.openDocument(source)}
                                 onRetryResource={(resource) => void session.retryResource(resource)}

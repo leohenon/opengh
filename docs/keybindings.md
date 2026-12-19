@@ -28,7 +28,7 @@ If your terminal intercepts right-click, use keyboard shortcuts (`?` lists them)
 
 `/` (`search.start`) searches loaded, visible content; `enter` confirms, `n`/`N` (`search.next`/`search.previous`) moves next/previous. `/` searches only the focused pane. Search is literal, case-insensitive unless uppercase is used, and does not filter lists.
 
-`F` depends on the page. On issue and PR lists, `F` (`work.find`) finds on GitHub, e.g. `label:bug author:@me`, or `review-requested:@me -is:draft` for PRs. In diffs, `F` (`diff.filterFiles`) filters files by path. `esc` clears it.
+Press `F` to filter the current list, `enter` to apply, or `esc` to cancel or clear the filter.
 
 ## Defaults
 
@@ -46,6 +46,7 @@ Source: [`src/keybindings.ts`](../src/keybindings.ts).
 | `global.openFullApp`      | `ctrl+o` |
 | `global.settings`         | `,`      |
 | `global.switchRepository` | `S`      |
+| `global.inbox`            | `I`      |
 | `global.toggleTabBar`     | `M`      |
 
 In a Unix shell with job control, `ctrl+z` suspends opengh and returns to the shell without printing the TUI. Run `fg` in the same shell to resume. Use `ctrl+-` to undo edits; to keep `ctrl+z` for undo, set `"global.suspend": []` and include `"ctrl+z"` in `"editor.undo"`.
@@ -79,6 +80,17 @@ In a Unix shell with job control, `ctrl+z` suspends opengh and returns to the sh
 | `item.diff`               | `D`                          |
 | `view.refresh`            | `r`                          |
 
+### Notifications inbox
+
+| Action                | Keys               |
+| --------------------- | ------------------ |
+| `inbox.focusSidebar`  | `left`, `h`        |
+| `inbox.focusList`     | `right`, `l`       |
+| `inbox.toggleSidebar` | `s`                |
+| `inbox.toggleUnread`  | `tab`, `shift+tab` |
+| `inbox.filter`        | `F`                |
+| `inbox.more`          | `]`                |
+
 ### Repository pages
 
 On Code, `left`/`h` and `right`/`l` pan overflowing source when the preview is focused. Otherwise they focus the file tree (left) or preview (right)
@@ -86,6 +98,7 @@ On Code, `left`/`h` and `right`/`l` pan overflowing source when the preview is f
 | Action                  | Keys               |
 | ----------------------- | ------------------ |
 | `commits.chooseBranch`  | `B`                |
+| `actions.filter`        | `F`                |
 | `code.filterFiles`      | `F`                |
 | `code.toggleFiles`      | `s`                |
 | `code.switchFocus`      | `tab`, `shift+tab` |

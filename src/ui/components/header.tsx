@@ -10,6 +10,7 @@ import { useTheme } from "../theme"
 import { useIcons } from "../icon-style"
 import { mouseClick, mouseHover } from "../mouse"
 import { useLoadingDots } from "../motion"
+import { Action } from "./action"
 
 function RepositoryName(props: { repo: Repo; short?: boolean; interactive?: boolean; onOpen?: () => void }) {
   const { colors } = useTheme()
@@ -126,6 +127,7 @@ export function Header(props: {
   interactive?: boolean
   onSelect?: (page: Page) => void
   onOpenRepository?: () => void
+  onInbox?: () => void
   compact?: boolean
   showTabShortcuts?: boolean
   showTabCounts?: boolean
@@ -143,6 +145,11 @@ export function Header(props: {
       props.workCounts?.status !== "error" &&
       props.tabs.some((tab) => tab.page === "issues" || tab.page === "pulls"),
   )
+  const inboxLabel = () => {
+    const key = props.showTabShortcuts !== false && keys.key("global.inbox")
+    if (!key) return "Inbox"
+    return key === "I" ? "[I]nbox" : `${key} Inbox`
+  }
   const tabKey = (index: number) =>
     props.showTabShortcuts !== false && index < 5 ? keys.key(`navigation.tab${index + 1}` as KeyAction) : ""
   const tabLabel = (index: number, label: string) => [tabKey(index), label].filter(Boolean).join(" ")
@@ -226,6 +233,12 @@ export function Header(props: {
       <Show when={!props.compact}>
         <box height={3} flexDirection="row" alignItems="center" paddingLeft={2} paddingRight={2}>
           <RepositoryName repo={props.repo} interactive={props.interactive} onOpen={props.onOpenRepository} />
+          <Show when={props.onInbox && dimensions().width >= 50}>
+            <box flexGrow={1} minWidth={1} />
+            <Action id="header-inbox" onActivate={() => props.onInbox?.()} disabled={props.interactive === false} fg={colors.muted}>
+              {inboxLabel()}
+            </Action>
+          </Show>
         </box>
       </Show>
       <box height={props.compact ? 1 : 2} minWidth={0} flexDirection="row" paddingLeft={2} paddingRight={2} gap={2}>

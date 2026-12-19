@@ -13,7 +13,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-57606a?labelColor=24292f&amp;style=flat-square" alt="MIT License" /></a>
 </p>
 
-<p align="center">A terminal interface for GitHub to browse code, review pull requests and manage issues and Actions runs.</p>
+<p align="center">Browse code, review pull requests, manage issues, and monitor GitHub Actions from your terminal.</p>
 
 ## Install · [Guide](https://leohenon.github.io/opengh/docs/installation/)
 
@@ -40,6 +40,7 @@ opengh .                                          # Current directory's reposito
 opengh owner/repo                                 # Any repository
 opengh owner/repo --pr 123                        # Open a specific pull request
 opengh owner/repo/pull/123                        # A GitHub link
+opengh inbox                                      # Notifications across repositories
 ```
 
 ## Update

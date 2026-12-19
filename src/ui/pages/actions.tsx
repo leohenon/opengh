@@ -1,5 +1,6 @@
 import { TextAttributes } from "@opentui/core"
-import { createMemo, Show } from "solid-js"
+import { useTerminalDimensions } from "@opentui/solid"
+import { createMemo, type JSX } from "solid-js"
 import type { Paginated, WorkflowRunSummary } from "../../models"
 import type { ResourceState } from "../../repository-state"
 import { PageShell } from "../components/page-shell"
@@ -13,8 +14,27 @@ import type { MousePosition } from "../mouse"
 import { runColor, runIcon, runState } from "../workflow-status"
 import { useSpinner } from "../motion"
 
+export function filterRuns(runs: WorkflowRunSummary[], terms: string[]) {
+  if (!terms.length) return runs
+  return runs.filter((run) => {
+    const name = run.name.toLowerCase()
+    const state = runState(run).toLowerCase()
+    const text = `${run.id} ${name} ${run.title.toLowerCase()} ${state} ${run.status} ${run.conclusion}`
+    return terms.every((term) => {
+      if (term.startsWith("workflow:")) return name.includes(term.slice("workflow:".length))
+      if (term.startsWith("status:")) {
+        const value = term.slice("status:".length)
+        return run.status.startsWith(value) || run.conclusion.startsWith(value)
+      }
+      return text.includes(term)
+    })
+  })
+}
+
 export function ActionsScreen(props: {
   runs: ResourceState<Paginated<WorkflowRunSummary>>
+  filterBar?: JSX.Element
+  filter?: { query: string; items: WorkflowRunSummary[] }
   active: boolean
   interactive: boolean
   showScrollbar: boolean
@@ -26,44 +46,54 @@ export function ActionsScreen(props: {
 }) {
   const { colors } = useTheme()
   const icons = useIcons()
-  const runCount = () => props.runs.value?.items.length ?? 0
+  const dimensions = useTerminalDimensions()
+  const runCount = () => {
+    const total = props.runs.value?.items.length
+    if (total === undefined) return "Workflow runs"
+    const matches = props.filter?.items.length
+    const loaded = `${total}${props.filter && props.runs.value?.hasMore ? "+" : ""}`
+    const count = matches !== undefined && matches !== total ? `${matches}${dimensions().width < 32 ? "/" : " of "}${loaded}` : loaded
+    if (dimensions().width < 32) return count
+    if (dimensions().width < 48) return `${count} ${total === 1 ? "run" : "runs"}`
+    return `${count} ${total === 1 ? "workflow run" : "workflow runs"}`
+  }
   const working = createMemo(
     () =>
       props.active &&
       props.interactive &&
       Boolean(icons().workflow.clock) &&
-      Boolean(props.runs.value?.items.some((run) => run.status === "in_progress")),
+      Boolean((props.filter?.items ?? props.runs.value?.items)?.some((run) => run.status === "in_progress")),
   )
   const spinner = useSpinner(working)
 
   return (
     <PageShell
       header={
-        <box flexDirection="row" alignItems="center">
-          <Show
-            when={props.runs.value !== undefined}
-            fallback={
-              <text fg={colors.text} attributes={TextAttributes.BOLD}>
-                Workflow runs
-              </text>
-            }
-          >
-            <text fg={colors.text} attributes={TextAttributes.BOLD}>
-              {runCount()} {runCount() === 1 ? "workflow run" : "workflow runs"}
-            </text>
-          </Show>
+        <box width="100%" height={1} flexDirection="row" alignItems="center" gap={dimensions().width < 32 ? 1 : 2} overflow="hidden">
+          <text height={1} flexShrink={0} fg={colors.text} attributes={TextAttributes.BOLD}>
+            {runCount()}
+          </text>
+          {props.filterBar}
         </box>
       }
     >
       <ResourceStateView resource={props.runs} loadingLabel="Loading workflow runs…">
         {(runs) => (
           <SelectableList
-            items={runs().items}
+            items={props.filter?.items ?? runs().items}
             itemKey={(run) => run.id}
+            resetKey={props.filter?.query}
             active={props.active && props.interactive}
             showScrollbar={props.showScrollbar}
-            empty="No workflow runs"
+            empty={
+              !props.filter
+                ? "No workflow runs"
+                : runs().hasMore
+                  ? "No matching workflow runs yet. Scroll for more."
+                  : "No matching workflow runs"
+            }
             onEndReached={props.onEndReached}
+            endOnInputOnly={!!props.filter}
             onActivate={props.onOpenRun}
             onContextMenu={props.onContextMenu}
             onOpenInBrowser={props.onOpenRunInBrowser}

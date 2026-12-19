@@ -188,6 +188,40 @@ describe("SelectableList", () => {
     expect(endCalls).toBeGreaterThan(beforeUnderfilledWheel)
   })
 
+  test("input-only pagination waits for the bottom and never chains on new results", async () => {
+    const [items, setItems] = createSignal([0, 1, 2, 3, 4, 5])
+    let loads = 0
+    const view = await testRender(
+      () => (
+        <SelectableList items={items()} itemKey={(id) => id} active empty="empty" endOnInputOnly onEndReached={() => loads++}>
+          {(item) => <text>{`row ${item()}`}</text>}
+        </SelectableList>
+      ),
+      { width: 50, height: 9 },
+    )
+    active.push(view)
+    await view.flush()
+    const list = view.renderer.root.getChildren()[0]!.getChildren()[0] as ScrollBoxRenderable
+    for (let step = 0; step < 20 && list.scrollTop + list.viewport.height < list.scrollHeight; step++) {
+      expect(loads).toBe(0)
+      await view.mockMouse.scroll(5, 4, "down", { delayMs: 0 })
+      await view.flush()
+    }
+    expect(loads).toBe(1)
+    setItems([...items()])
+    await view.flush()
+    expect(loads).toBe(1)
+    view.mockInput.pressKey("G")
+    await view.flush()
+    expect(loads).toBe(2)
+    setItems([...items(), 6])
+    await view.flush()
+    expect(loads).toBe(2)
+    view.mockInput.pressKey("j")
+    await view.flush()
+    expect(loads).toBe(3)
+  })
+
   test("a refresh keeps the browsed row and line offset through prepends and reorders", async () => {
     const rows = Array.from({ length: 30 }, (_, id) => ({ id }))
     const [items, setItems] = createSignal(rows)

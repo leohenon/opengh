@@ -279,7 +279,7 @@ export function RepositoryPicker(props: {
   const dimensions = useTerminalDimensions()
   const recent = () => props.recent
 
-  const open = (candidate: string) => {
+  const open = (candidate: string, selected?: string) => {
     const repository = normalizeRepository(candidate)
     const link = repository ? undefined : pastedLink(candidate)
     if (link && "error" in link) return setError(link.error)
@@ -287,7 +287,7 @@ export function RepositoryPicker(props: {
       setError("")
       return props.onOpenLink(link.location)
     }
-    const target = repository ?? link?.location.repositoryArgument
+    const target = repository ?? link?.location.repositoryArgument ?? selected
     if (!target) return setError("Enter owner/repository or a GitHub URL")
     setError("")
     props.onOpen(target)
@@ -317,7 +317,7 @@ export function RepositoryPicker(props: {
       error={error()}
       onQueryChange={() => setError("")}
       onSelect={open}
-      onSubmit={(query, selected) => open(normalizeRepository(query) ?? selected ?? query)}
+      onSubmit={open}
       onClose={quit}
     >
       {(repository) => {

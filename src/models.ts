@@ -143,6 +143,8 @@ export type IssueCommitReference = IssueReferenceBase & {
 
 export type IssueReference = IssuePullReference | IssueIssueReference | IssueCommitReference
 
+export type WorkStatus = Pick<IssuePullReference, "kind" | "state" | "merged" | "draft"> | Pick<IssueIssueReference, "kind" | "state">
+
 export type IssueCloser =
   | { kind: "pull"; number: number; title: string; url: string; repository: string }
   | { kind: "commit"; sha: string; title: string; url: string; repository: string }
@@ -350,6 +352,12 @@ export type PullRequestDetail = PullRequestSummary &
     reviewerLinks?: { name: string; url: string }[]
     mergeable: boolean | null
   }
+
+export type RunFilter = {
+  workflowId?: number
+  params: Record<string, string>
+  terms: string[]
+}
 
 export type WorkflowRunSummary = {
   id: number

@@ -13,6 +13,10 @@ Press `?` for shortcuts or right-click for actions. For anything opengh doesn't 
 
 In tmux, add `set -g mouse on` for mouse support. If right-click does something else in your terminal, press `?` for shortcuts.
 
+## Notifications
+
+Run `opengh inbox` to browse notifications across repositories.
+
 ## Code
 
 Press `s` to show or hide Files and `Tab` to switch focus between the tree and preview. In the tree, `Enter` expands a folder or opens a file.
@@ -35,7 +39,9 @@ In a PR diff, click a line's `[+]` to comment on it. To review, press `a` → **
 
 Press `B` to choose a branch on Commits. opengh remembers your pick for each repository, even after you quit. A link to a specific branch takes you to that branch without replacing your pick. If your saved branch is gone, opengh opens the repository’s default branch. This never changes your local Git checkout.
 
-Actions lists workflow runs; open one to see its jobs and steps, which update while the run is in progress. CI links on pull requests open the same view. Job logs aren't shown yet.
+In Actions, press `F`, type a query like `workflow:CI status:failure branch:main`, then press `enter` to apply it or `esc` to cancel or clear it. GitHub filters by workflow, `status:`, `branch:`, `actor:`, `event:`, `created:`, `sha:` and `check_suite_id:`. Use a workflow ID, filename or unique name (quote spaces, e.g. `workflow:"Build app"`). opengh matches partial or ambiguous names and free text (including run titles and IDs) on each page. Scroll to the bottom to load older runs. If no runs match, scroll down or press `↓` to check the next page.
+
+Open a run to see its jobs and steps, which update while the run is in progress. CI links on pull requests open the same view. Job logs aren't shown yet.
 
 ## Links
 
@@ -47,7 +53,7 @@ You can also paste a GitHub link into the repository switcher (`S`).
 
 Press `/` to search loaded content on any page.
 
-Press `F` on an issues or pull requests list to search GitHub, e.g. `label:bug author:@me`, or `review-requested:@me -is:draft` for PRs. Results follow the Open/Closed tab, newest first, and the tabs show the number of matches. Press `esc` to clear.
+On the Issues or Pull Requests list, press `F` or click the filter bar, enter a GitHub query such as `label:bug author:@me` or `review-requested:@me -is:draft`, then press `enter`. Results follow the Open/Closed tab, newest first, and the tabs show the number of matches. Press `esc` to clear.
 
 Press `F` in the code tree or on a diff to filter files.
 

@@ -17,6 +17,7 @@ import type {
   PullContext,
   Repo,
   RepositoryDocument,
+  RunFilter,
   WorkflowRunSummary,
   WorkflowRunDetail,
   WorkflowJob,
@@ -91,6 +92,8 @@ export type IssueActionState = {
   retry?: Extract<IssueActionKind, "close" | "reopen">
 }
 
+export type FilterKind = "issues" | "pulls" | "actions"
+
 export type RepositoryData = {
   repo: Repo
   currentBranch: string
@@ -100,10 +103,10 @@ export type RepositoryData = {
   branches: ResourceState<Paginated<string>>
   commits: ResourceState<Paginated<CommitSummary>>
   commitCount: ResourceState<number>
-  workFinds?: Partial<Record<"issues" | "pulls", string>>
+  workFinds?: Partial<Record<FilterKind, string>>
   issues: Record<ListState, ResourceState<Paginated<IssueSummary>>>
   pulls: Record<ListState, ResourceState<Paginated<PullRequestSummary>>>
-  runs: ResourceState<Paginated<WorkflowRunSummary>>
+  runs: ResourceState<Paginated<WorkflowRunSummary> & { filter?: RunFilter }>
 }
 
 export type RepositoryOperations = {

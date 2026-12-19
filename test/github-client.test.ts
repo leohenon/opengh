@@ -1723,6 +1723,68 @@ test("workflow run pages map nullable fields and report further pages from the t
   expect(await client.runs("owner/empty")).toEqual({ items: [], hasMore: false })
 })
 
+test("Actions resolves a workflow name across pages, forwards supported filters and leaves free text local", async () => {
+  const client = createGitHubClient(
+    transport({
+      "repositories/123/actions/workflows?per_page=100&page=1": {
+        total_count: 101,
+        workflows: Array.from({ length: 100 }, (_, i) => ({ id: i + 1, name: "Other", path: `.github/workflows/${i}.yml` })),
+      },
+      "repositories/123/actions/workflows?per_page=100&page=2": {
+        total_count: 101,
+        workflows: [{ id: 101, name: "CI Build", path: ".github/workflows/build.yml" }],
+      },
+      "repositories/123/actions/workflows/101/runs?per_page=30&page=2&status=failure&branch=Fix%2Fa%26b&actor=hubot&event=push&created=%3E2026-01-01&head_sha=abcdef":
+        {
+          total_count: 61,
+          workflow_runs: [
+            {
+              id: 31,
+              name: "CI Build",
+              display_title: "Compile",
+              status: "completed",
+              conclusion: "failure",
+              created_at: "2026-10-02T00:00:00Z",
+            },
+          ],
+        },
+    }),
+  )
+  const filter = await client.runFilter(
+    repository,
+    'workflow:"ci build" STATUS:Failure branch:Fix/a&b actor:hubot event:push created:>2026-01-01 sha:abcdef Compile',
+  )
+  expect(filter.workflowId).toBe(101)
+  expect(filter.terms).toContain("compile")
+  expect(await client.runs(repository, 2, undefined, filter)).toMatchObject({ hasMore: true, items: [{ id: 31 }] })
+  expect((await client.runFilter(repository, "workflow:build.yml")).workflowId).toBe(101)
+  expect((await client.runFilter(repository, "workflow:101")).workflowId).toBe(101)
+  expect((await client.runFilter(repository, "workflow:Other status:fail")).terms).toEqual(["workflow:other", "status:fail"])
+  expect((await client.runFilter(repository, "workflow:missing")).terms).toEqual(["workflow:missing"])
+})
+
+test("Actions rejects malformed workflow definitions and respects the 1,000-result search limit", async () => {
+  const run = { name: "CI", display_title: "Compile", status: "completed", conclusion: "failure", created_at: "2026-10-02T00:00:00Z" }
+  const client = createGitHubClient(
+    transport({
+      "repositories/123/actions/workflows?per_page=100&page=1": {
+        total_count: 1,
+        workflows: [{ name: "CI", id: "../invalid", path: "ci.yml" }],
+      },
+      "repositories/123/actions/runs?per_page=30&page=34&status=failure": {
+        total_count: 1200,
+        workflow_runs: Array.from({ length: 30 }, (_, i) => ({ ...run, id: 991 + i })),
+      },
+    }),
+  )
+  await expect(client.runFilter(repository, "workflow:ci")).rejects.toThrow("invalid workflow")
+  const filter = await client.runFilter(repository, "status:failure")
+  const last = await client.runs(repository, 34, undefined, filter)
+  expect(last.items).toHaveLength(10)
+  expect(last.hasMore).toBe(false)
+  expect(await client.runs(repository, 35, undefined, filter)).toEqual({ items: [], hasMore: false })
+})
+
 test("a malformed workflow runs response fails instead of becoming an empty page", async () => {
   const path = "repos/owner/repo/actions/runs?per_page=30&page=1"
   const run = { id: 1, name: "CI", display_title: "Build", status: "completed", conclusion: null, created_at: "2026-04-14T09:02:00Z" }

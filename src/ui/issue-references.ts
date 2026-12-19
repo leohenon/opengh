@@ -1,4 +1,4 @@
-import type { IssuePullReference, IssueReference, ListState, PullRequestSummary } from "../models"
+import type { IssuePullReference, IssueReference, ListState, PullRequestSummary, WorkStatus } from "../models"
 import { unicodeIcons, type IconSet } from "./icons"
 import type { AppColors } from "../theme"
 
@@ -50,19 +50,21 @@ export function issueIcon(state: ListState, icons: IconSet = unicodeIcons) {
   return state === "closed" ? icons.issue.closed : icons.issue.open
 }
 
-export function referenceIcon(reference: IssueReference, icons: IconSet = unicodeIcons) {
+type ReferenceStatus = WorkStatus | { kind: "commit" }
+
+export function referenceIcon(reference: ReferenceStatus, icons: IconSet = unicodeIcons) {
   if (reference.kind === "commit") return icons.commit
   if (reference.kind === "issue") return issueIcon(reference.state, icons)
   return pullRequestIcon(reference, icons)
 }
 
-export function referenceState(reference: IssueReference) {
+export function referenceState(reference: ReferenceStatus) {
   if (reference.kind === "commit") return "Commit"
   if (reference.kind === "issue") return reference.state === "closed" ? "Closed" : "Open"
   return reference.merged ? "Merged" : reference.state === "closed" ? "Closed" : reference.draft ? "Draft" : "Open"
 }
 
-export function referenceColor(colors: AppColors, reference: IssueReference) {
+export function referenceColor(colors: AppColors, reference: ReferenceStatus) {
   if (reference.kind === "commit") return colors.blue
   if (reference.kind === "issue") return reference.state === "closed" ? colors.closedState : colors.openState
   return reference.merged ? colors.purple : reference.state === "closed" ? colors.red : reference.draft ? colors.muted : colors.openState

@@ -2670,6 +2670,158 @@ test("remapped interrupt cancels commands first, dismisses completed output, the
   expect(view.renderer.isDestroyed).toBe(true)
 })
 
+test("Inbox is lazy and returns to the repository page after cancelling the switcher", async () => {
+  let loads = 0
+  const view = await testRender(
+    () => (
+      <Root
+        cwd="/unused"
+        repositoryArgument="cli/cli"
+        initialPage="issues"
+        initialConfig={{ ...defaultConfig, keybindings: { "global.inbox": ["f2"] } }}
+        services={{
+          checkForUpdate: async () => undefined,
+          createPullReviewSession: createTestReviewSession,
+          createRepositorySession: readySession,
+          resolveRepository: async () => "cli/cli",
+          loadRecentRepositories: async () => [],
+          loadRepositoryTabPreferences: async () => ({}),
+          loadNotifications: async () => {
+            loads++
+            return { items: [], page: 1, hasMore: false }
+          },
+        }}
+      />
+    ),
+    { width: 110, height: 30 },
+  )
+  active.push(view)
+  await waitForText(view, "f2 Inbox")
+  expect(loads).toBe(0)
+  view.mockInput.pressKey("F2")
+  await waitForText(view, "You're all caught up!")
+  view.mockInput.pressKey("S")
+  await waitForText(view, "Switch repository")
+  view.mockInput.pressEscape()
+  await waitForText(view, "You're all caught up!")
+  expect(loads).toBe(1)
+  view.mockInput.pressEscape()
+  await waitForText(view, "Open (")
+  expect(view.captureCharFrame()).toContain("f2 Inbox")
+  view.mockInput.pressKey("S")
+  await waitForText(view, "Switch repository")
+  await view.mockInput.typeText("notifications")
+  view.mockInput.pressEnter()
+  await waitForText(view, "You're all caught up!")
+  view.mockInput.pressEscape()
+  await waitForText(view, "Open (")
+})
+
+test("Inbox opens without a checkout and removes the opened thread from Unread once its detail loads", async () => {
+  const marked: string[] = []
+  let discovery = 0
+  const requests: string[] = []
+  const opened: string[] = []
+  const urls: string[] = []
+  const session = readySession()
+  const [issue, setIssue] = createSignal<IssueDetailState>()
+  const view = await testRender(
+    () => (
+      <Root
+        cwd="/unused"
+        inbox
+        services={{
+          checkForUpdate: async () => undefined,
+          createPullReviewSession: createTestReviewSession,
+          resolveRepository: async () => {
+            discovery++
+            return "cli/cli"
+          },
+          loadRecentRepositories: async () => [],
+          loadRepositoryTabPreferences: async () => ({}),
+          loadConfig: async () => defaultConfig,
+          createRepositorySession: () => ({
+            ...session,
+            load: async (repository) => {
+              opened.push(repository)
+            },
+            issueDetail: issue,
+            loadIssue: async (number) => {
+              setIssue({
+                number,
+                resource: { status: "error", phase: "load", message: "Issue temporarily unavailable" },
+                comments: { status: "ready", value: { items: [], page: 1, hasMore: false } },
+                references: { status: "ready", value: [] },
+              })
+            },
+          }),
+          markNotificationRead: async (id) => {
+            marked.push(id)
+          },
+          loadNotifications: async (source, _page, _signal, options) => {
+            requests.push(options?.unread ? "unread" : source)
+            return {
+              page: 1,
+              hasMore: false,
+              items: ["Read notification", "First unread", "Second unread"].map((title, index) => ({
+                id: String(index),
+                repository: "cli/cli",
+                type: "Issue",
+                reason: "mention",
+                title,
+                detail: { kind: "issue" as const, number: index + 1 },
+                unread: index > 0,
+                updatedAt: "2026-11-01T00:00:00Z",
+                url: `https://github.com/cli/cli/issues/${index + 1}`,
+              })),
+            }
+          },
+          openUrl: async (url) => {
+            urls.push(url)
+          },
+        }}
+      />
+    ),
+    { width: 120, height: 30 },
+  )
+  active.push(view)
+  await waitForText(view, "Read notification")
+  expect(discovery).toBe(0)
+  expect(opened).toEqual([])
+  expect(view.captureCharFrame()).toContain("Unread (2)")
+  view.mockInput.pressTab()
+  await view.flush()
+  expect(view.captureCharFrame()).not.toContain("Read notification")
+  view.mockInput.pressKey("j")
+  view.mockInput.pressEnter()
+  await waitForText(view, "Issue temporarily unavailable")
+  expect(marked).toEqual([])
+  setIssue({
+    ...issue()!,
+    resource: { status: "ready", value: { ...issueDetailFixture, number: 3, title: "Opened from inbox" } },
+  })
+  await waitForText(view, "Opened from inbox")
+  expect(marked).toEqual(["2"])
+  expect(view.captureCharFrame()).toContain("[I]nbox")
+  expect(opened).toEqual(["cli/cli"])
+  expect(issue()?.number).toBe(3)
+  view.mockInput.pressEscape()
+  await waitForText(view, "Unread (1)")
+  expect(view.captureCharFrame()).not.toContain("Second unread")
+  expect(view.captureCharFrame()).not.toContain("Read notification")
+  view.mockInput.pressKey("o")
+  await waitForText(view, "No unread notifications")
+  expect(marked).toEqual(["2", "1"])
+  expect(urls).toEqual(["https://github.com/cli/cli/issues/2"])
+  expect(requests).toEqual(["inbox", "participating", "unread"])
+  view.mockInput.pressEscape()
+  await waitForText(view, "Open a GitHub repository")
+  expect(view.captureCharFrame()).not.toContain("Inbox")
+  await view.mockInput.typeText("inbox")
+  view.mockInput.pressEnter()
+  await waitForText(view, "Read notification")
+})
+
 test("mouse hyperlinks resolve entities and preserve Back across repositories and linked lists", async () => {
   const source = "owner/source"
   const destination = "owner/other"

@@ -11,6 +11,7 @@ export type LaunchRef = { name: string; view: "commit" | "commits"; url: string 
 export type UnsupportedLaunch = { url: string; title: string; closest: LaunchLocation }
 
 export type LaunchLocation = {
+  inbox?: boolean
   repositoryArgument?: string
   initialPage?: Page
   initialDetail?: LaunchDetail
@@ -35,6 +36,7 @@ export type LaunchOptions = LaunchLocation & {
 
 export const launchUsage = `Usage:
   opengh                                  Open the repository picker
+  opengh inbox                            Open your GitHub notifications inbox
   opengh --resume                         Restore the last repository and page
   opengh update                           Update using your installation method
   opengh <owner/repo|path>                Open a repository
@@ -54,6 +56,7 @@ Numbers automatically resolve to an issue or PR; use --commit for a digits-only 
 Commit hashes may be abbreviated (4–40 hexadecimal characters).
 
 Supported GitHub.com URLs:
+  /notifications
   /owner/repo
   /owner/repo/issues, /pulls, /commits, /actions
   /owner/repo/issues/123
@@ -67,7 +70,7 @@ Supported GitHub.com URLs:
   /owner/repo/actions/runs/123
 
 Other GitHub pages offer to open on GitHub or the closest page opengh supports.
-URLs also work without https://github.com/, e.g. owner/repo/pull/123.
+URLs also work without https://github.com/, e.g. notifications or owner/repo/pull/123.
 
 Comment anchors (#issuecomment-…) scroll to the comment, and diff file anchors (#diff-…)
 select a file. Query strings and other anchors are ignored.
@@ -114,11 +117,15 @@ function identifier(value: string): LaunchDetail {
   throw new Error(`Invalid target: “${value}”. Expected an issue/PR number or a commit hash.`)
 }
 
+const notificationsPath = /^notifications\/?(?:[?#]|$)/i
+
 function withGitHubHost(value: string): string {
-  return /^[a-z\d][a-z\d-]*\/[\w.-]+\/[^/?#]/i.test(value) ? `github.com/${value}` : value
+  if (value === "inbox") return "github.com/notifications"
+  const repositoryLink = /^[a-z\d][a-z\d-]*\/[\w.-]+(?:\/[^/?#]|\/?[?#])/i.test(value)
+  return notificationsPath.test(value) || repositoryLink ? `github.com/${value}` : value
 }
 
-function repositoryLocation(value: string): LaunchOptions | undefined {
+function launchLocation(value: string): LaunchLocation | undefined {
   if (isRepositoryPath(value)) return { repositoryArgument: value }
   const link = withGitHubHost(value)
   if (/^[a-z][a-z\d+.-]*:\/\//i.test(link) || /^github\.com(?:[/?#]|$)/i.test(link)) {
@@ -134,10 +141,11 @@ function repositoryLocation(value: string): LaunchOptions | undefined {
     }
     if (!["https:", "http:"].includes(url.protocol) || url.hostname !== "github.com" || url.port || url.username || url.password)
       throw new Error("Only GitHub.com URLs without credentials or custom ports are supported.")
+    if (notificationsPath.test(url.pathname.slice(1))) return { inbox: true }
     const [owner, name, ...path] = url.pathname.replace(/^\/+|\/+$/g, "").split("/")
     const repository = owner && name && normalizeRepository(`${owner}/${name}`)
     if (!repository) throw new Error(`Invalid GitHub repository URL: “${value}”.`)
-    const location: LaunchOptions = { repositoryArgument: repository }
+    const location: LaunchLocation = { repositoryArgument: repository }
     if (!path.length) return location
     return githubLinkLocation(location, path, url) ?? strictLocation(location, path, url)
   }
@@ -176,9 +184,9 @@ function inlineLocation(launch: LaunchLocation) {
 }
 
 export function parseGitHubLink(value: string): LaunchLocation | undefined {
-  const link = value.trim()
-  if (!/^(?:https?:\/\/)?github\.com(?:[/?#]|$)/i.test(withGitHubHost(link))) return undefined
-  return repositoryLocation(link)
+  const link = withGitHubHost(value.trim())
+  if (!/^(?:https?:\/\/)?github\.com(?:[/?#]|$)/i.test(link)) return undefined
+  return launchLocation(link)
 }
 
 function githubLinkLocation(location: LaunchLocation, path: string[], url: URL): LaunchLocation | undefined {
@@ -226,7 +234,7 @@ function closestLocation(location: LaunchLocation, path: readonly string[]): Lau
   return location
 }
 
-function strictLocation(location: LaunchOptions, path: string[], url: URL): LaunchOptions {
+function strictLocation(location: LaunchLocation, path: string[], url: URL): LaunchLocation {
   {
     const initialDiff = githubDiffTarget(path, url.hash)
     if (initialDiff) return { ...location, initialDetail: diffLocation(initialDiff).detail, initialDiff }
@@ -353,21 +361,27 @@ export function parseLaunchArguments(args: readonly string[]): LaunchOptions {
       throw new Error(`opengh ${page} selects a page; use --repo to select a repository and do not specify a target.`)
     return finish({ ...mode, repositoryArgument: explicitRepository ?? ".", initialPage: page })
   }
+  let location = page === undefined ? undefined : launchLocation(page)
+  if (location?.inbox) {
+    if (positional.length !== 1 || explicitRepository || explicitDetail || interactive || inlineMode)
+      throw new Error("The inbox is an interactive account page; do not specify a repository, target, --interactive or --inline.")
+    return finish({ ...mode, ...location })
+  }
   if (explicitRepository !== undefined) {
-    if (positional.some((value) => repositoryLocation(value)))
+    if (location || positional.slice(1).some(launchLocation))
       throw new Error("Specify a repository either positionally or with --repo, not both.")
     positional.unshift(explicitRepository)
+    location = { repositoryArgument: explicitRepository }
   }
   if (positional.length > 2) throw new Error("Expected at most a repository and one target.")
   if (interactive) {
     if (positional.length > 1) throw new Error("--interactive accepts only a repository, not a target.")
-    const location = positional.length ? repositoryLocation(positional[0]!) : { repositoryArgument: "." }
+    if (!positional.length) location = { repositoryArgument: "." }
     if (!location || selectsTarget(location)) throw new Error("--interactive accepts only a repository, not a page or detail target.")
     return finish({ ...mode, ...location })
   }
   if (!positional.length) return finish(explicitDetail ? { ...mode, repositoryArgument: ".", initialDetail: explicitDetail } : mode)
 
-  const location = repositoryLocation(positional[0]!)
   if (!location) {
     if (positional.length > 1 || explicitDetail)
       throw new Error(`Invalid repository: “${positional[0]}”. Expected owner/repo, a GitHub URL, or a local path.`)

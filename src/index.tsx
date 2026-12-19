@@ -148,6 +148,7 @@ try {
   await render(
     () => (
       <Root
+        inbox={launch.inbox}
         repositoryArgument={launch.repositoryArgument}
         initialPage={launch.initialPage}
         initialDetail={launch.initialDetail}

@@ -33,6 +33,15 @@ opengh owner/repo --pr 456
 opengh owner/repo --commit 1234567
 ```
 
+## Open your notifications inbox
+
+```sh
+opengh inbox
+opengh notifications
+```
+
+The [inbox](usage.md#notifications) doesn't require a repository and doesn't support `--inline`.
+
 ## Open a page or workflow run
 
 Uses the current repository unless `--repo` is specified:
@@ -55,9 +64,9 @@ opengh https://github.com/owner/repo/actions
 opengh https://github.com/owner/repo/actions/runs/789
 ```
 
-Only GitHub.com URLs are supported.`https://github.com/` can be omitted; `opengh owner/repo/actions/runs/789` works the same.
+You can omit `https://github.com/` from any supported GitHub URL.
 
-Links to files and folders, releases, discussions, the wiki, projects, packages, deployments, labels, milestones, security advisories, insights, settings, forks, stargazers, and watchers don't open in opengh yet. Pages outside a repository, such as profiles, aren't supported.
+Links to files and folders, releases, discussions, the wiki, projects, packages, deployments, labels, milestones, security advisories, insights, settings, forks, stargazers, and watchers don't open in opengh yet. Outside repositories, only the notifications inbox is supported.
 
 ## Open a diff
 

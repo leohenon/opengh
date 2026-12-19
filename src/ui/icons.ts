@@ -85,6 +85,7 @@ export type IconSet = {
     neutral: string
   }
   file: (name: string) => string
+  inbox: string
   user: string
   comment: string
   commit: string
@@ -110,6 +111,7 @@ export const nerdIcons: IconSet = {
     const dot = lower.lastIndexOf(".")
     return nerdFileIcons.get(lower) ?? nerdFileIcons.get(dot > 0 ? lower.slice(dot) : "") ?? "\uf4a5"
   },
+  inbox: "\uf01c",
   user: "\uf007",
   comment: "\uf075",
   commit: "\uf417",
@@ -139,6 +141,7 @@ export const unicodeIcons: IconSet = {
     neutral: "−",
   },
   file: () => "",
+  inbox: "↓",
   user: "@",
   comment: ">",
   commit: "◇",
@@ -161,6 +164,7 @@ export const noIcons: IconSet = {
     neutral: "",
   },
   file: () => "",
+  inbox: "",
   user: "",
   comment: "",
   commit: "",

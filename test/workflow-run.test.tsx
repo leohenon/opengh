@@ -12,6 +12,213 @@ import { ThemeProvider } from "../src/ui/theme"
 import { githubDataFixture, repositoryOperationsFixture } from "./fixtures/github-data"
 import { workflowJobFixture, workflowRunFixture } from "./fixtures/workflow-run"
 
+test("Actions filters on Enter or Search and keeps the filter when returning from a run", async () => {
+  const opened: number[] = []
+  const view = await testRender(
+    () => (
+      <App
+        data={githubDataFixture}
+        operations={repositoryOperationsFixture}
+        initialNavigation={{ page: "actions" }}
+        onLoadRun={async (id) => {
+          opened.push(id)
+        }}
+      />
+    ),
+    { width: 100, height: 26 },
+  )
+  const frame = view.captureCharFrame
+  const escape = async () => {
+    view.mockInput.pressEscape()
+    await Bun.sleep(30)
+    await view.flush()
+  }
+  try {
+    await view.flush()
+    expect(frame()).toMatch(/4 workflow runs +\[F\]ilter workflow runs/)
+    view.mockInput.pressKey("F")
+    await view.flush()
+    expect(frame()).toContain("workflow:CI status:failure")
+    expect(frame()).not.toContain("[esc]")
+    expect(frame()).toContain("↵ Search")
+    await view.mockInput.typeText("workflow:ci")
+    await view.flush()
+    expect(frame()).not.toContain("[esc]")
+    expect(frame()).toContain("Publish v0.4.5")
+    const lines = frame().split("\n")
+    const row = lines.findIndex((line) => line.includes("↵ Search"))
+    await view.mockMouse.click(lines[row]!.indexOf("Search"), row)
+    await view.flush()
+    expect(frame()).toContain("2 of 4 workflow runs")
+    expect(frame()).not.toContain("Publish v0.4.5")
+    view.mockInput.pressKey("F")
+    await view.flush()
+    await view.mockInput.typeText(" status:in_progress")
+    await view.flush()
+    expect(frame()).toContain("2 of 4 workflow runs")
+    expect(frame()).toContain("retain focused child")
+    view.mockInput.pressEnter()
+    await view.flush()
+    expect(frame()).toContain("1 of 4 workflow runs")
+    expect(frame()).toContain("high contrast theme")
+    expect(frame()).not.toContain("retain focused child")
+    expect(opened).toEqual([])
+    expect(frame()).toMatch(/Filter: workflow:ci status:in_progress +\[esc\] *$/m)
+    view.mockInput.pressEnter()
+    await view.flush()
+    expect(opened).toEqual([9801])
+    view.mockInput.pressKey("F")
+    await view.flush()
+    expect(view.renderer.root.findDescendantById("actions-query")).toBeUndefined()
+    await escape()
+    expect(frame()).toContain("Filter: workflow:ci status:in_progress")
+    view.mockInput.pressKey("F")
+    await view.flush()
+    await view.mockInput.typeText(" missing")
+    await view.flush()
+    expect(frame()).toContain("1 of 4 workflow runs")
+    expect(frame()).not.toContain("[esc]")
+    await escape()
+    expect(frame()).toContain("1 of 4 workflow runs")
+    await escape()
+    expect(frame()).toContain("[F]ilter workflow runs")
+    expect(frame()).toContain("Publish v0.4.5")
+  } finally {
+    view.renderer.destroy()
+  }
+})
+
+test("Actions submits remote qualifiers once and only applies remaining terms to the returned pages", async () => {
+  const [data, setData] = createSignal(structuredClone(githubDataFixture))
+  const queries: string[] = []
+  const view = await testRender(
+    () => (
+      <App
+        data={data}
+        operations={repositoryOperationsFixture}
+        initialPage="actions"
+        onWorkFindChange={(kind, query) => {
+          expect(kind).toBe("actions")
+          queries.push(query)
+          if (!query) return void setData(structuredClone(githubDataFixture))
+          const items = query === "branch:none" ? [] : [workflowRunFixture, { ...workflowRunFixture, title: "Other", id: 9813 }]
+          setData({
+            ...data(),
+            workFinds: { actions: query },
+            runs: {
+              status: "ready",
+              value: {
+                page: 1,
+                hasMore: false,
+                items,
+                filter: { params: { branch: "release" }, terms: ["terminal"] },
+              },
+            },
+          })
+        }}
+      />
+    ),
+    { width: 100, height: 26 },
+  )
+  try {
+    await view.flush()
+    view.mockInput.pressKey("F")
+    await view.flush()
+    await view.mockInput.typeText("branch:release terminal")
+    expect(queries).toEqual([])
+    view.mockInput.pressEnter()
+    await view.flush()
+    expect(queries).toEqual(["branch:release terminal"])
+    expect(view.captureCharFrame()).toContain("Build terminal UI")
+    expect(view.captureCharFrame()).toContain("1 of 2 workflow runs")
+    view.mockInput.pressEscape()
+    await Bun.sleep(30)
+    await view.flush()
+    expect(view.captureCharFrame()).toContain("Publish v0.4.5")
+    view.mockInput.pressKey("F")
+    await view.flush()
+    await view.mockInput.typeText("branch:none")
+    view.mockInput.pressEnter()
+    await view.flush()
+    expect(view.captureCharFrame()).toContain("No matching workflow runs")
+    expect(view.captureCharFrame()).toContain("Filter: branch:none")
+    expect(queries).toEqual(["branch:release terminal", "", "branch:none"])
+  } finally {
+    view.renderer.destroy()
+  }
+})
+
+test("filtered Actions page through empty and short results only on downward input", async () => {
+  const initial = structuredClone(githubDataFixture)
+  initial.runs.value!.hasMore = true
+  const [data, setData] = createSignal(initial)
+  let loads = 0
+  const view = await testRender(
+    () => (
+      <App
+        data={data}
+        operations={repositoryOperationsFixture}
+        initialNavigation={{ page: "actions" }}
+        config={{ ...defaultConfig, keybindings: { "actions.filter": ["alt+f"] } }}
+        onLoadMoreRuns={async () => {
+          loads++
+          const items = data().runs.value!.items
+          const next = { ...items[0]!, id: 9792 - loads, title: loads === 2 ? "Next release" : "Unrelated run" }
+          setData({ ...initial, runs: { status: "ready", value: { items: [...items, next], page: loads + 1, hasMore: loads < 3 } } })
+        }}
+      />
+    ),
+    { width: 42, height: 22 },
+  )
+  try {
+    await view.flush()
+    const lines = view.captureCharFrame().split("\n")
+    const row = lines.findIndex((line) => line.includes("alt+f Filter"))
+    expect(row).toBeGreaterThanOrEqual(0)
+    await view.mockMouse.click(lines[row]!.indexOf("Filter"), row)
+    await view.flush()
+    await view.mockInput.typeText("9790 release")
+    await view.flush()
+    expect(view.captureCharFrame()).not.toContain("No matching workflow runs")
+    view.mockInput.pressEnter()
+    await view.flush()
+    expect(view.captureCharFrame()).toContain("No matching workflow runs")
+    expect(view.captureCharFrame()).not.toContain("Load more")
+    await view.mockMouse.scroll(5, row + 2, "up")
+    await view.flush()
+    expect(loads).toBe(0)
+    await view.mockMouse.scroll(5, row + 2, "down")
+    await view.flush()
+    expect(loads).toBe(1)
+    expect(view.captureCharFrame()).toContain("No matching workflow runs")
+    view.mockInput.pressArrow("up")
+    await view.flush()
+    expect(loads).toBe(1)
+    view.mockInput.pressArrow("down")
+    await view.flush()
+    expect(loads).toBe(2)
+    expect(view.captureCharFrame()).toContain("1 of 6+ runs")
+    expect(view.captureCharFrame()).toContain("Next release")
+    view.resize(62, 24)
+    await view.flush()
+    expect(loads).toBe(2)
+    await view.mockMouse.scroll(5, row + 2, "down")
+    await view.flush()
+    expect(loads).toBe(3)
+    expect(view.captureCharFrame()).toContain("1 of 7 workflow runs")
+    view.mockInput.pressKey("j")
+    await view.flush()
+    expect(loads).toBe(3)
+    view.resize(20, 22)
+    view.mockInput.pressEscape()
+    await Bun.sleep(30)
+    await view.flush()
+    expect(view.captureCharFrame()).toContain("alt+f Filter")
+  } finally {
+    view.renderer.destroy()
+  }
+})
+
 test("Actions opens run details, retains them across tabs, and restores the selected run", async () => {
   const [detail, setDetail] = createSignal<RunDetailState>()
   const opened: number[] = []

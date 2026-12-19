@@ -1,4 +1,6 @@
 import { TextAttributes } from "@opentui/core"
+import { useTerminalDimensions } from "@opentui/solid"
+import { children, type JSX } from "solid-js"
 import type { IssueSummary, ListState, Paginated, PullRequestSummary } from "../../models"
 import type { ResourceState } from "../../repository-state"
 import { PageShell } from "../components/page-shell"
@@ -16,6 +18,7 @@ export function WorkScreen(props: {
   kind: "issue" | "pull"
   state: ListState
   find?: string
+  filterBar?: JSX.Element
   counts: { open: string; closed: string }
   resource: ResourceState<Paginated<IssueSummary | PullRequestSummary>>
   active: boolean
@@ -32,7 +35,13 @@ export function WorkScreen(props: {
   const { colors } = useTheme()
   const icons = useIcons()
   const dots = useLoadingDots(() => props.active && (props.counts.open === "…" || props.counts.closed === "…"))
-  const count = (value: string) => (value === "…" ? dots() : value)
+  const dimensions = useTerminalDimensions()
+  const filterBar = children(() => props.filterBar)
+  const showBothTabs = () => !filterBar() || dimensions().width >= 28
+  const count = (value: string) => {
+    if (filterBar() && dimensions().width < 46) return ""
+    return ` (${value === "…" ? dots() : value})`
+  }
   const merged = (entry: IssueSummary | PullRequestSummary) => props.kind === "pull" && "merged" in entry && entry.merged
   const entryColor = (entry: IssueSummary | PullRequestSummary) => {
     if (merged(entry)) return colors.purple
@@ -48,8 +57,11 @@ export function WorkScreen(props: {
   return (
     <PageShell
       header={
-        <box flexDirection="row" alignItems="center" gap={2}>
+        <box width="100%" height={1} flexDirection="row" alignItems="center" gap={2} overflow="hidden">
           <text
+            height={1}
+            flexShrink={0}
+            visible={showBothTabs() || props.state === "open"}
             fg={props.state === "open" ? colors.openState : colors.muted}
             attributes={props.state === "open" ? TextAttributes.BOLD : TextAttributes.NONE}
             selectable={false}
@@ -58,9 +70,12 @@ export function WorkScreen(props: {
               () => props.active && props.interactive && Boolean(props.onStateChange),
             )}
           >
-            Open ({count(props.counts.open)})
+            Open{count(props.counts.open)}
           </text>
           <text
+            height={1}
+            flexShrink={0}
+            visible={showBothTabs() || props.state === "closed"}
             fg={props.state === "closed" ? colors.closedState : colors.muted}
             attributes={props.state === "closed" ? TextAttributes.BOLD : TextAttributes.NONE}
             selectable={false}
@@ -69,8 +84,9 @@ export function WorkScreen(props: {
               () => props.active && props.interactive && Boolean(props.onStateChange),
             )}
           >
-            Closed ({count(props.counts.closed)})
+            Closed{count(props.counts.closed)}
           </text>
+          {filterBar()}
         </box>
       }
     >

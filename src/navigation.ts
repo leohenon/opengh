@@ -9,6 +9,7 @@ export type DetailTarget =
 export type InitialNavigation = {
   page?: Page
   detail?: DetailTarget
+  onDetailReady?: () => void
   diff?: DiffTarget
   comment?: number
   branch?: string

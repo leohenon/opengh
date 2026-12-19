@@ -96,8 +96,11 @@ describe("keybindings", () => {
     expect(() => normalizeKeybindings({ "diff.nextHunk": ["y"] })).not.toThrow()
   })
 
-  test("diff file filtering is distinct from sidebar toggling and repository switching", () => {
+  test("diff and inbox filtering are distinct from sidebar toggling and repository switching", () => {
     const bindings = resolveKeybindings()
+    expect(bindings["inbox.focusSidebar"]).toEqual(["left", "h"])
+    expect(bindings["inbox.focusList"]).toEqual(["right", "l"])
+    expect(bindings["inbox.toggleSidebar"]).toEqual(["s"])
     expect(bindings["diff.toggleFiles"]).toEqual(["s"])
     expect(bindings["diff.switchFocus"]).toEqual(["tab", "shift+tab"])
     expect(bindings["diff.filterFiles"]).toEqual(["F"])
@@ -110,6 +113,8 @@ describe("keybindings", () => {
       expect(keybindingContexts[scope]).toContain("diff.filterFiles")
       expect(keybindingContexts[scope]).toContain("diff.switchFocus")
     }
+    expect(() => normalizeKeybindings({ "actions.filter": ["/"] })).toThrow("search.start")
+    expect(() => normalizeKeybindings({ "inbox.filter": ["s"] })).toThrow("inbox.toggleSidebar")
     expect(() => normalizeKeybindings({ "diff.filterFiles": ["s"] })).toThrow("diff.toggleFiles")
     expect(() => normalizeKeybindings({ "diff.filterFiles": ["S"] })).toThrow("global.switchRepository")
     expect(() => normalizeKeybindings({ "diff.filterFiles": ["f"] })).toThrow("navigation.pageDown")
@@ -135,6 +140,7 @@ describe("keybindings", () => {
           "commits",
           "code",
           "work",
+          "inbox",
           "actions",
           "commit",
           "issue",
