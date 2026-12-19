@@ -1764,9 +1764,11 @@ test("automatic block fallback keeps the caption link without downloading the im
   }
 })
 
-test("a centered heading logo shows its alt text only when the image isn't displayed", async () => {
-  const url = "https://github.com/user-attachments/assets/123"
-  const content = `<h1><p align="center"><img src="${url}" alt="Logo" width="128"><br>Ghostty</h1>`
+test.each([
+  ["Logo", "https://github.com/user-attachments/assets/123"],
+  ["opengh", "https://raw.githubusercontent.com/owner/repo/main/docs/logo-dark-jetbrains.png"],
+])("a centered heading logo (%s) scales up and shows its caption only as a fallback", async (alt, url) => {
+  const content = `<h1><p align="center"><img src="${url}" alt="${alt}" width="128"><br>Ghostty</h1>`
   const [enabled, setEnabled] = createSignal(true)
   const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
     async () => new Response(redScreenshot, { headers: { "content-type": "image/png" } }),
@@ -1788,17 +1790,16 @@ test("a centered heading logo shows its alt text only when the image isn't displ
       expect(Math.abs(row.indexOf("Ghostty") - (width - 6) / 2)).toBeLessThanOrEqual(1)
       const descendants = (node: Renderable): Renderable[] => [node, ...node.getChildren().flatMap(descendants)]
       const image = descendants(view.renderer.root).find((node) => node instanceof ImageRenderable)!
-      // 128px in 8px cells, clamped to the pane on a narrow terminal.
-      expect(image.width).toBe(Math.min(16, width))
+      expect(image.width).toBe(Math.min(22, width))
       expect(Math.abs(image.x - (width - image.width) / 2)).toBeLessThanOrEqual(1)
     }
-    expect(view.captureCharFrame()).not.toContain("Logo")
+    expect(view.captureCharFrame()).not.toContain(alt)
     setEnabled(false)
     await settle(view)
     const rows = view.captureCharFrame().split("\n")
-    const y = rows.findIndex((row) => row.includes("Logo"))
+    const y = rows.findIndex((row) => row.includes(alt))
     expect(y).toBeGreaterThanOrEqual(0)
-    expect(view.renderer.getLinkAt(rows[y]!.indexOf("Logo"), y)).toBe(url)
+    expect(view.renderer.getLinkAt(rows[y]!.indexOf(alt), y)).toBe(url)
     expect(fetchImage).toHaveBeenCalledTimes(1)
   } finally {
     view.renderer.destroy()
@@ -1868,14 +1869,17 @@ Outro`
     expect(shown[1]!.x).toBe(shown[0]!.x + shown[0]!.width + 1)
     expect(shown[2]!.x).toBe(shown[1]!.x + shown[1]!.width + 1)
     expect(Math.abs((shown[0]!.x + shown[2]!.x + shown[2]!.width) / 2 - 30)).toBeLessThanOrEqual(2)
-    expect(rows().slice(0, 5)).toEqual(["Intro", "", expect.stringMatching(/^ +█+ █+ █+$/), "", "Outro"])
+    expect(rows().slice(0, 5)).toEqual(["Intro", "", expect.stringMatching(/^ +[█▀▄]+ [█▀▄]+ [█▀▄]+$/), "", "Outro"])
     expect(view.renderer.getLinkAt(shown[0]!.x, 2)).toBeFalsy()
-    // A natural-height PNG, a tall PNG and a short SVG all fit one row.
     expect(shown.map((image) => [image.width, image.height])).toEqual([
-      [5, 1],
+      [4, 1],
       [3, 1],
-      [5, 1],
+      [4, 1],
     ])
+    const firstBadge = shown[0]!.image!.raw()
+    expect(firstBadge.height).toBe(20)
+    expect(firstBadge.data[3]).toBe(0)
+    expect(firstBadge.data[2 * firstBadge.width * 4 + 3]).toBe(255)
     // An SVG keeps the pixels it was rasterized with, so the terminal doesn't enlarge a nominal-size copy.
     expect(shown.map((image) => image.image?.width)).toEqual([40, 160, 40])
     // Only GitHub's own hosts are contacted; the badge without a proxy is skipped.
@@ -1883,7 +1887,7 @@ Outro`
     expect(proxy).toHaveBeenCalledTimes(1)
     view.resize(10, 10)
     await settle(view)
-    expect(shown.map((image) => image.width)).toEqual([5, 3, 5])
+    expect(shown.map((image) => image.width)).toEqual([4, 3, 4])
     expect(shown[2]!.y).toBe(shown[0]!.y + 1)
     setEnabled(false)
     await settle(view)
@@ -1897,7 +1901,7 @@ Outro`
 
 test("standalone images inherit HTML alignment after wrapper removal without centering ordinary images", async () => {
   const url = "https://github.com/user-attachments/assets/123"
-  const img = `<img src="${url}" alt="Diagram">`
+  const img = `<img src="${url}" alt="Diagram" width="128">`
   const [content, setContent] = createSignal("")
   const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
     async () => new Response(redScreenshot, { headers: { "content-type": "image/png" } }),
@@ -1913,15 +1917,15 @@ test("standalone images inherit HTML alignment after wrapper removal without cen
       [`<div align="center">${img}</div>`, true],
       [`<center><a href="https://example.com/"><picture>${img}</picture></a></center>`, true],
       [`<div style="text-align: center"><p>${img}</p></div>`, true],
-      [`<img src="${url}" align="center" alt="Diagram">`, true],
-      [`<p align="center"><img src="${url}" style="text-align: left" alt="Diagram"></p>`, false],
+      [img.replace("<img ", '<img align="center" '), true],
+      [`<p align="center">${img.replace("<img ", '<img style="text-align: left" ')}</p>`, false],
       [`<center><div align="left">${img}</div></center>`, false],
       [img, false],
     ] as const) {
       setContent(html)
       await settle(view)
       const image = descendants(view.renderer.root).find((node) => node instanceof ImageRenderable)!
-      expect(image?.width).toBeGreaterThan(0)
+      expect(image?.width).toBe(16)
       expect(Math.abs(image.x - (view.renderer.width - image.width) / 2) <= 1).toBe(centered)
     }
   } finally {

@@ -23,7 +23,7 @@ import {
   type GitHubMarkdownContext,
 } from "../github-markdown"
 import { compactLinkChunks, compactMarkdownLinks } from "../markdown-links"
-import { fitImageFilename, imageWidthHint } from "../markdown-images"
+import { fitImageFilename, imageFilename, imageWidthHint } from "../markdown-images"
 import "../markdown-parsers"
 import { useTheme } from "../theme"
 import { useMarkdownImages, useMarkdownPreference } from "../markdown-preferences"
@@ -422,7 +422,7 @@ export function GitHubMarkdown(props: {
             (displayed) => (displayed ? shown.add(panel) : shown.delete(panel)),
             undefined,
             scheme,
-            true,
+            isBadgeImage(badge.href, badge.text) ? "badge" : "inline",
             imageWidthHint(badge.text),
             sign,
           )
@@ -452,6 +452,7 @@ export function GitHubMarkdown(props: {
             ? (signal: AbortSignal) => resolveProxy(image.href, signal)
             : undefined)
         const description = stripAnchorMarkers(image.text).trim()
+        const logo = /\b(?:logo|logotype|wordmark)\b/i.test(`${imageFilename(image.href).replaceAll("_", "-")} ${description}`)
         const filename = image.title || "open image"
         const linked = (text: string) => new StyledText([{ __isChunk: true, text, link: { url: link?.href ?? image.href } }])
         const caption = new TextRenderable(renderer, {
@@ -479,7 +480,7 @@ export function GitHubMarkdown(props: {
               },
               undefined,
               scheme,
-              false,
+              logo ? "logo" : "image",
               imageWidthHint(image.text),
               sign,
             )

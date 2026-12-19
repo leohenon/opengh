@@ -16,6 +16,8 @@ import { fetchMarkdownImage, ImageRequestError } from "../markdown-image-source"
 
 const MAX_CONCURRENT = 3
 const UPGRADE_DELAY = 180
+const LOGO_SCALE = 1.4
+const BADGE_SCALE = 0.8
 
 function isOnScreen(node: Renderable, renderer: CliRenderer) {
   let left = Math.max(0, node.x)
@@ -57,8 +59,7 @@ export class MarkdownImagePanel extends BoxRenderable {
     private onDisplay: (shown: boolean) => void,
     cache = rendererImageCache(renderer),
     private colorScheme: "dark" | "light" = "dark",
-    // An inline panel is as wide as its image and may use the width of its parent row.
-    private inline = false,
+    private kind: "image" | "logo" | "badge" | "inline" = "image",
     private widthHint?: ImageWidth,
     private authorize?: (url: URL, signal: AbortSignal) => Promise<URL | undefined>,
   ) {
@@ -84,6 +85,10 @@ export class MarkdownImagePanel extends BoxRenderable {
     return mode === "blocks" ? undefined : mode
   }
 
+  private get inline() {
+    return this.kind === "badge" || this.kind === "inline"
+  }
+
   private geometry(source: Size) {
     const r = this.renderer
     const cellHeight = (r.resolution && r.resolution.height / Math.max(1, r.terminalHeight)) || 16
@@ -91,16 +96,11 @@ export class MarkdownImagePanel extends BoxRenderable {
     const mode = this.previewMode()
     const gridLimit = mode === "tmux" ? TMUX_IMAGE_GRID_LIMIT : Infinity
     const available = this.inline ? (this.parent?.width ?? 0) : this.width
-    // Like max-width: 100%, shrink to fit but don't stretch small images.
-    // Standalone screenshots can scroll vertically; only inline badges need
-    // the compact row cap. Respect tmux's coordinate range on both axes.
     const authoredWidth =
       this.widthHint?.unit === "%" ? (Math.max(1, available) * cellWidth * this.widthHint.value) / 100 : this.widthHint?.value
+    const preferred = Math.min((authoredWidth ?? Infinity) / source.width, this.inline ? cellHeight / source.height : 1)
     const scale = Math.min(
-      (authoredWidth ?? Infinity) / source.width,
-      // Fit badges to one text row, keeping their aspect ratio and the existing
-      // readable size for short badges. Standalone images keep their native size.
-      this.inline ? cellHeight / source.height : 1,
+      preferred * (this.kind === "logo" ? LOGO_SCALE : this.kind === "badge" ? BADGE_SCALE : 1),
       (Math.min(gridLimit, Math.max(1, available)) * cellWidth) / source.width,
       (gridLimit * cellHeight) / source.height,
     )
@@ -250,7 +250,8 @@ export class MarkdownImagePanel extends BoxRenderable {
       const { width, height, box, pixels, target: fitted } = this.geometry(original)
       // An SVG is rasterized above its nominal size. Shrinking it back would leave the terminal to enlarge it.
       const target = svg ? previewRasterSize(raster.width, raster.height, pixels ? box : undefined) : fitted
-      const rgbaBytes = target.width * target.height * 4
+      const padding = this.kind === "badge" ? Math.round(target.height * (1 / BADGE_SCALE - 1)) : 0
+      const rgbaBytes = target.width * (target.height + padding) * 4
       // Include the retained tmux replay packet: worst-case deflate, base64,
       // and a DCS wrapper per 4 KiB. Most screenshots compress much smaller.
       const bytes = rgbaBytes + (hasTmuxImageSession(this.renderer) ? Math.ceil(rgbaBytes * 1.4) + 1024 : 0)
@@ -264,6 +265,12 @@ export class MarkdownImagePanel extends BoxRenderable {
         const scaled = raster.resize({ ...target, kernel: pixels ? "catmull-rom" : "area" })
         raster.dispose()
         raster = scaled
+      }
+      if (padding) {
+        const top = Math.floor(padding / 2)
+        const padded = raster.extend({ top, bottom: padding - top })
+        raster.dispose()
+        raster = padded
       }
       if (mode === "tmux") {
         node = createTmuxPreview(this.renderer, raster, width, height)
