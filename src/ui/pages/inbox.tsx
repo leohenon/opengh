@@ -358,7 +358,7 @@ export function InboxScreen(props: {
   const openUrl = async (item: NotificationThread) => {
     try {
       await props.onOpenUrl(item.url)
-      void session.opened(item)
+      if (!item.fallback) void session.opened(item)
     } catch (error) {
       if (props.active) setNotice({ title: "Could not open GitHub", message: error instanceof Error ? error.message : String(error) })
     }

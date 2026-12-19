@@ -19,6 +19,7 @@ export type NotificationThread = {
   unread: boolean
   updatedAt: string
   url: string
+  fallback?: true
   detail?: DetailTarget
   status?: WorkStatus
 }
@@ -33,7 +34,7 @@ type ThreadResponse = {
   updated_at?: unknown
 }
 
-function destination(repository: string, type: string, subjectUrl: unknown): Pick<NotificationThread, "url" | "detail"> {
+function destination(repository: string, type: string, subjectUrl: unknown): Pick<NotificationThread, "url" | "detail" | "fallback"> {
   const base = `https://github.com/${repository}`
   const prefix = `https://api.github.com/repos/${repository}/`
   const path =
@@ -48,8 +49,8 @@ function destination(repository: string, type: string, subjectUrl: unknown): Pic
   }
   const sha = /^commits\/([a-f\d]{40})$/i.exec(path)?.[1]
   if (type === "Commit" && sha) return { url: `${base}/commit/${sha}`, detail: { kind: "commit", sha } }
-  if (type === "Release") return { url: `${base}/releases` }
-  return { url: `https://github.com/notifications?query=repo%3A${encodeURIComponent(repository)}` }
+  if (type === "Release") return { url: `${base}/releases`, fallback: true }
+  return { url: `https://github.com/notifications?query=repo%3A${encodeURIComponent(repository)}`, fallback: true }
 }
 
 function validThreadId(id: unknown): id is string {

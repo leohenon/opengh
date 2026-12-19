@@ -104,6 +104,30 @@ test("only successfully opened unread notifications are marked, once, without bl
   }
 })
 
+test("a fallback page opens without marking the notification as read", async () => {
+  const marks: string[] = []
+  const urls: string[] = []
+  const release = { ...items[0]!, type: "Release", detail: undefined, status: undefined, url: "https://github.com/tmux/tmux/releases" }
+  const view = await renderInbox(async () => ({ items: [{ ...release, fallback: true as const }], page: 1, hasMore: false }), {
+    async markRead(id) {
+      marks.push(id)
+    },
+    async onOpenUrl(url) {
+      urls.push(url)
+    },
+  })
+  try {
+    await waitForText(view, "Unread (1)")
+    view.mockInput.pressEnter()
+    await view.flush()
+    expect(urls).toEqual([release.url])
+    expect(marks).toEqual([])
+    expect(view.captureCharFrame()).toContain("Unread (1)")
+  } finally {
+    view.renderer.destroy()
+  }
+})
+
 test("a late read confirmation does not hide newer activity on the same thread", async () => {
   const write = Promise.withResolvers<void>()
   let current = items[0]!

@@ -17,7 +17,7 @@ export function createInboxSession(load: typeof loadGitHubNotifications, markRea
   const [read, setRead] = createSignal(new Map<string, string>())
   const [readError, setReadError] = createSignal<{ id: string; message: string }>()
   const pending = new Set<string>()
-  const uncertain = new WeakSet<NotificationThread>()
+  const uncertain = new Set<string>()
   const resource = createMemo(() => {
     const current = loaded()
     if (!current.value || !read().size) return current
@@ -31,7 +31,7 @@ export function createInboxSession(load: typeof loadGitHubNotifications, markRea
   let countRequest: AbortController | undefined
 
   async function opened(item: NotificationThread) {
-    if (!item.unread || pending.has(item.id) || uncertain.has(item)) return
+    if (!item.unread || pending.has(item.id) || uncertain.has(item.id)) return
     const current = resource()
     if (current.status === "error" && current.phase === "load") return
     const latest = current.value?.items.find((thread) => thread.id === item.id)
@@ -42,17 +42,17 @@ export function createInboxSession(load: typeof loadGitHubNotifications, markRea
       if (request?.signal.aborted) return
       setRead((previous) => new Map(previous).set(item.id, item.updatedAt))
       if (readError()?.id === item.id) setReadError()
-      const loading = resource()
-      if (loading.status === "loading" && loading.phase === "pagination" && loading.value && scope().unread)
-        void fetchPage(loading.value.page + 1)
     } catch (error) {
       const rejected = isDefiniteRejection(error)
-      if (!rejected) uncertain.add(item)
+      if (!rejected) uncertain.add(item.id)
       const title = rejected ? "Could not mark notification as read" : "Read status unconfirmed"
       setReadError({ id: item.id, message: `${title}: ${error instanceof Error ? error.message : String(error)}` })
     } finally {
       pending.delete(item.id)
     }
+    const loading = resource()
+    if (!request?.signal.aborted && loading.status === "loading" && loading.phase === "pagination" && loading.value && scope().unread)
+      void fetchPage(loading.value.page + 1)
   }
 
   async function loadParticipatingCount() {
@@ -80,28 +80,36 @@ export function createInboxSession(load: typeof loadGitHubNotifications, markRea
     }
     const controller = (request = new AbortController())
     setResource({ status: "loading", phase, value: previous })
+    const reconciled = page === 1 ? [...uncertain] : []
     if (page === 1) {
       setReadError()
       if (!reset) setRead(new Map())
     }
     try {
       const items = new Map<string, NotificationThread>()
+      let listed = 0
       if (page > 1) {
-        for (const item of previous?.items ?? []) if (!filter.unread || item.unread) items.set(item.id, item)
+        for (const item of previous?.items ?? []) {
+          if (filter.unread && !item.unread) continue
+          items.set(item.id, item)
+          if (!uncertain.has(item.id)) listed++
+        }
       }
-      const before = items.size
       // Reading threads shifts later unread pages forward. Refill the partial page before advancing.
-      const shifted = page > 1 && filter.unread && before !== previous?.items.length
-      const next = shifted ? Math.floor(before / notificationPageSize) + 1 : page
+      const shifted = page > 1 && filter.unread && listed !== previous?.items.length
+      const next = shifted ? Math.floor(listed / notificationPageSize) + 1 : page
       let result = await load(source, next, controller.signal, filter)
       if (controller.signal.aborted) return
-      if (shifted && before % notificationPageSize && result.hasMore) {
+      if (shifted && listed % notificationPageSize && result.hasMore) {
         for (const item of result.items) items.set(item.id, item)
         result = await load(source, next + 1, controller.signal, filter)
         if (controller.signal.aborted) return
       }
+      // A read still in flight may have shifted this page. opened() reloads it once the read settles.
+      if (page > 1 && filter.unread && pending.size) return
       for (const item of result.items) items.set(item.id, item)
-      const hasMore = result.hasMore && items.size > before
+      for (const id of reconciled) uncertain.delete(id)
+      const hasMore = result.hasMore
       if (!scoped && (source === "participating" || (source === "inbox" && !items.size))) setParticipating({ count: items.size, hasMore })
       else if (page === 1 && ((!scoped && source === "inbox") || (typeof participating() === "string" && !countRequest)))
         void loadParticipatingCount()

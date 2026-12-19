@@ -160,6 +160,7 @@ test("notifications reject malformed data and never trust arbitrary subject URLs
   }))
   for (const item of (await inbox()).items) {
     expect(item.detail).toBeUndefined()
+    expect(item.fallback).toBe(true)
     expect(item.url).toStartWith("https://github.com/notifications?")
   }
 })
