@@ -403,12 +403,17 @@ export type WorkflowJob = {
   steps: WorkflowStep[]
 }
 
+export type CommitChecks = { state: "success" | "failure" | "pending"; passed: number; total: number } | { state: "unavailable" }
+
 export type CommitSummary = {
   sha: string
   message: string
   author: string
   date: string
   committedAt?: string
+  nodeId?: string
+  // Undefined until loaded; null means GitHub reported no checks.
+  checks?: CommitChecks | null
 }
 
 export type CommitFile = {

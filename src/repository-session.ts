@@ -9,6 +9,7 @@ import {
   loadGitHubBranches,
   loadGitHubCommit,
   loadGitHubCommits,
+  loadGitHubCommitChecks,
   loadGitHubCommitCount,
   loadGitHubDocument,
   loadGitHubDocuments,
@@ -70,6 +71,7 @@ import { assigneeChanges } from "./assignee-changes"
 import { reactionKey, reactionParent, validateReactionKind } from "./reactions"
 import type {
   AssignableUser,
+  CommitChecks,
   CommitDetail,
   DiffContent,
   DiffTarget,
@@ -155,6 +157,7 @@ export type RepositoryLoaders = {
   document(repository: RepositoryTarget, source: RepositoryDocument, options?: RequestOptions): Promise<string>
   branches(repository: RepositoryTarget, fallbackBranch: string, page?: number, options?: RequestOptions): Promise<Page<string>>
   commits(repository: RepositoryTarget, branch: string, page?: number, options?: RequestOptions): Promise<Page<CommitSummary>>
+  commitChecks?(items: readonly CommitSummary[], options?: RequestOptions): Promise<Map<string, CommitChecks | null>>
   commitCount(repository: RepositoryTarget, branch: string, options?: RequestOptions): Promise<number>
   commit(repository: RepositoryTarget, sha: string, page?: number, options?: RequestOptions): Promise<CommitDetail>
   issue(repository: RepositoryTarget, number: number, options?: RequestOptions): Promise<IssueDetail>
@@ -311,6 +314,7 @@ const defaultLoaders: RepositoryLoaders = {
   document: loadGitHubDocument,
   branches: loadGitHubBranches,
   commits: loadGitHubCommits,
+  commitChecks: loadGitHubCommitChecks,
   commitCount: loadGitHubCommitCount,
   commit: loadGitHubCommit,
   issue: loadGitHubIssue,
@@ -1212,6 +1216,36 @@ export function createRepositorySession(
     }
   }
 
+  const fetchCommitChecks = async (
+    repository: string,
+    branch: string,
+    request: number,
+    items: CommitSummary[],
+    options: RequestOptions,
+  ) => {
+    if (!loaders.commitChecks || !items.length || request !== repositoryGeneration || options.signal?.aborted) return
+    let checks: Map<string, CommitChecks | null> | undefined
+    try {
+      checks = await loaders.commitChecks(items, { ...options, background: () => visible !== "full" && visible !== "commits" })
+    } catch {
+      // A failed check lookup must not change the list's loading or error state.
+    }
+    if (options.signal?.aborted) return
+    // Match the actual loaded rows as well as their SHAs so a newer list cannot inherit an old result.
+    const loaded = new Set(items)
+    updateReady(setState, request, generation, repository, (current) => {
+      const commits = current.data.commits
+      const value = commits.value
+      if (current.data.currentBranch !== branch || !value?.items.some((item) => loaded.has(item))) return current
+      const items = value.items.map((item): CommitSummary => {
+        if (!loaded.has(item)) return item
+        const result = checks?.get(item.sha)
+        return { ...item, checks: result === undefined ? { state: "unavailable" } : result }
+      })
+      return { ...current, data: { ...current.data, commits: { ...commits, value: { ...value, items } } } }
+    })
+  }
+
   const fetchCommits = async (repository: string, branch: string, request: number, pageCount = 1, background?: () => boolean) => {
     const options = { ...branchReads(), background }
     try {
@@ -1227,6 +1261,7 @@ export function createRepositorySession(
           ? { ...current, data: { ...current.data, commits: { status: "ready", value: result } } }
           : current,
       )
+      void fetchCommitChecks(repository, branch, request, result.items, options)
     } catch (error) {
       updateReady(setState, request, generation, repository, (current) =>
         current.data.currentBranch === branch
@@ -3820,6 +3855,10 @@ export function createRepositorySession(
       repositoryIds.set(repository.toLowerCase(), data.repo.id)
       setState({ status: "ready", repository, data, operations: { refresh: revalidate ? loading() : idle(), branch: idle() } })
       if (!revalidate) {
+        if (data.commits.status === "ready") {
+          const pending = data.commits.value.items.filter((item) => item.checks === undefined)
+          void fetchCommitChecks(repository, target, request, pending, branchReads())
+        }
         await ensure(scope)
         return
       }
@@ -4140,6 +4179,7 @@ export function createRepositorySession(
     ++documentsGeneration
     const budget = createRequestBudget(documentsAbort.signal)
     const options = { signal: documentsAbort.signal, budget }
+    const commitOptions = branchReads()
     resetLinkedReads()
     setState({
       ...current,
@@ -4148,7 +4188,7 @@ export function createRepositorySession(
     })
     try {
       const [commits, documents] = await Promise.all([
-        loaders.commits(current.data.repo, branch, 1, branchReads()),
+        loaders.commits(current.data.repo, branch, 1, commitOptions),
         discoverDocuments(current.data.repo, branch, options).then((sources) => {
           if (sources.length > MAX_AUTOMATIC_PAGES)
             throw new RequestBudgetLimitError("The repository has too many overview documents to load automatically")
@@ -4185,6 +4225,7 @@ export function createRepositorySession(
         }
       })
       if (repositoryRequest === repositoryGeneration && request === branchGeneration) {
+        void fetchCommitChecks(repository, branch, repositoryRequest, commits.items, commitOptions)
         onSelected?.()
         await fetchCommitCount(repository, branch, repositoryRequest)
       }
@@ -4269,9 +4310,12 @@ export function createRepositorySession(
     const request = repositoryGeneration
     const branchRequest = branchGeneration
     const nextPage = value.page + 1
+    const options = branchReads()
     setState({ ...current, data: { ...current.data, commits: loadingResource(value, "pagination") } })
     try {
-      const result = await loaders.commits(current.data.repo, branch, nextPage, branchReads())
+      const result = await loaders.commits(current.data.repo, branch, nextPage, options)
+      const existing = new Set(value.items.map((commit) => commit.sha))
+      const added = result.items.filter((item) => !existing.has(item.sha))
       setState((latest) => {
         const latestValue = latest.status === "ready" ? latest.data.commits.value : undefined
         if (
@@ -4283,21 +4327,18 @@ export function createRepositorySession(
           latestValue?.page !== nextPage - 1
         )
           return latest
-        const existing = new Set(latestValue.items.map((commit) => commit.sha))
         return {
           ...latest,
           data: {
             ...latest.data,
             commits: {
               status: "ready",
-              value: page(
-                { items: [...latestValue.items, ...result.items.filter((item) => !existing.has(item.sha))], hasMore: result.hasMore },
-                nextPage,
-              ),
+              value: page({ items: [...latestValue.items, ...added], hasMore: result.hasMore }, nextPage),
             },
           },
         }
       })
+      void fetchCommitChecks(repository, branch, request, added, options)
     } catch (error) {
       updateReady(setState, request, generation, repository, (latest) =>
         latest.data.currentBranch === branch

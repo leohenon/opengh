@@ -146,6 +146,93 @@ describe("GitHub client", () => {
     expect(result.items[0]?.committedAt).toBe("2026-01-02T00:00:00Z")
   })
 
+  test("batches Actions and external CI rollups by commit ID on each page", async () => {
+    const commits = Array.from({ length: 33 }, (_, index) => ({
+      sha: index.toString(16).padStart(40, "0"),
+      node_id: `commit-${index}`,
+      author: null,
+      commit: { message: `Commit ${index}`, author: null },
+    }))
+    const base = `repositories/${repository.id}/commits?per_page=30&page=`
+    const batches: string[][] = []
+    const options = { signal: new AbortController().signal }
+    const client = createGitHubClient({
+      ...transport({ [`${base}1&sha=feature%2Fci`]: commits.slice(0, 30), [`${base}2&sha=feature%2Fci`]: commits.slice(30) }),
+      async graphql<T>(query: string, variables: Record<string, string>, requestOptions?: RequestOptions) {
+        expect(requestOptions).toBe(options)
+        expect(query).toContain("statusCheckRollup")
+        const ids = Object.values(variables)
+        batches.push(ids)
+        return {
+          data: {
+            nodes: ids.map((id) => {
+              const index = Number(id.split("-")[1])
+              const state = index === 0 ? "SUCCESS" : index === 1 ? "ERROR" : "EXPECTED"
+              const rollup = {
+                state,
+                contexts: {
+                  totalCount: 3,
+                  checkRunCountsByState: [{ state: "SKIPPED", count: 2 }],
+                  statusContextCountsByState: [{ state, count: 1 }],
+                },
+              }
+              return {
+                __typename: "Commit",
+                id,
+                oid: commits[index === 32 ? 31 : index]!.sha,
+                statusCheckRollup: index < 3 || index > 30 ? rollup : null,
+              }
+            }),
+          },
+        } as T
+      },
+    })
+    const first = await client.commits(repository, "feature/ci", 1, options)
+    const second = await client.commits(repository, "feature/ci", 2, options)
+    expect(batches).toEqual([])
+    expect(first.hasMore).toBe(true)
+    expect(second.hasMore).toBe(false)
+    const rows = [...first.items, ...second.items]
+    expect(rows.map((commit) => commit.sha)).toEqual(commits.map((commit) => commit.sha))
+    const checks = await client.commitChecks(rows, options)
+    expect(batches).toEqual([commits.slice(0, 30).map((commit) => commit.node_id), commits.slice(30).map((commit) => commit.node_id)])
+    expect(first.items.slice(0, 4).map((commit) => checks.get(commit.sha))).toEqual([
+      { state: "success", passed: 3, total: 3 },
+      { state: "failure", passed: 2, total: 3 },
+      { state: "pending", passed: 2, total: 3 },
+      null,
+    ])
+    expect(second.items.map((commit) => checks.get(commit.sha))).toEqual([
+      null,
+      { state: "pending", passed: 2, total: 3 },
+      { state: "unavailable" },
+    ])
+  })
+
+  test("keeps commit rows when GraphQL checks fail, but propagates cancellation", async () => {
+    const sha = "a".repeat(40)
+    const controller = new AbortController()
+    const options = { signal: controller.signal }
+    let cancel = false
+    const client = createGitHubClient({
+      ...transport({
+        "repos/owner/repo/commits?per_page=30&page=1": [{ sha, node_id: "commit", commit: { message: "Keep me", author: null } }],
+      }),
+      async graphql<T>() {
+        if (cancel) controller.abort()
+        return {
+          errors: [{ message: "Resource not accessible by token" }],
+          data: { nodes: [{ __typename: "Commit", id: "commit", oid: sha, statusCheckRollup: null }] },
+        } as T
+      },
+    })
+    const page = await client.commits("owner/repo", "", 1, options)
+    expect(page.items[0]).toMatchObject({ sha, message: "Keep me" })
+    expect((await client.commitChecks(page.items, options)).get(sha)).toEqual({ state: "unavailable" })
+    cancel = true
+    await expect(client.commitChecks(page.items, options)).rejects.toThrow("aborted")
+  })
+
   test("loads exact branch commit totals beyond page size using qualified heads, not colliding tags", async () => {
     const calls: { query: string; variables: Record<string, string> }[] = []
     const totals: Record<string, number> = {

@@ -1,5 +1,6 @@
 import type {
   AssignableUser,
+  CommitChecks,
   CommitDetail,
   CommitSummary,
   ForcePushCommit,
@@ -195,6 +196,7 @@ type PullDetailResponse = PullResponse & {
 
 type CommitResponse = {
   sha: string
+  node_id?: string
   author: UserResponse
   commit: {
     message: string
@@ -486,6 +488,50 @@ function commitSummary(item: CommitResponse): CommitSummary {
   }
 }
 
+const unavailableChecks = { state: "unavailable" } as const
+
+function parseCommitChecks(node: unknown, commit: CommitSummary): CommitChecks | null {
+  const result = record(node)
+  if (result?.__typename !== "Commit" || result.id !== commit.nodeId || result.oid !== commit.sha) return unavailableChecks
+  if (result.statusCheckRollup === null) return null
+  const rollup = record(result.statusCheckRollup)
+  const contexts = record(rollup?.contexts)
+  const total = contexts?.totalCount
+  if (typeof total !== "number" || !Number.isSafeInteger(total) || total < 0) return unavailableChecks
+  if (total === 0) return null
+
+  const state = rollup?.state
+  const status =
+    state === "SUCCESS"
+      ? "success"
+      : state === "FAILURE" || state === "ERROR"
+        ? "failure"
+        : state === "PENDING" || state === "EXPECTED"
+          ? "pending"
+          : undefined
+  if (!status) return unavailableChecks
+
+  let counted = 0
+  let passed = 0
+  for (const [groups, passing] of [
+    [contexts?.checkRunCountsByState, ["SUCCESS", "SKIPPED", "NEUTRAL"]],
+    [contexts?.statusContextCountsByState, ["SUCCESS"]],
+  ] as const) {
+    if (groups === null) continue
+    if (!Array.isArray(groups)) return unavailableChecks
+    for (const group of groups) {
+      const entry = record(group)
+      const count = entry?.count
+      if (typeof entry?.state !== "string" || typeof count !== "number" || !Number.isSafeInteger(count) || count < 0)
+        return unavailableChecks
+      counted += count
+      if (passing.some((state) => state === entry.state)) passed += count
+    }
+  }
+  if (counted !== total) return unavailableChecks
+  return { state: status, passed, total }
+}
+
 // Map endpoints into domain models here; transport owns execution/errors, the session owns async state.
 export function createGitHubClient(transport: GitHubTransport, commentStorage?: IssueCommentStorage) {
   const { documents, document } = createGitHubDocuments(transport)
@@ -604,7 +650,53 @@ export function createGitHubClient(transport: GitHubTransport, commentStorage?: 
       options,
     )
     options?.budget?.consumeItems(items.length)
-    return { items: items.map(commitSummary), hasMore: items.length === PAGE_SIZE }
+    return {
+      items: items.map((item) => ({
+        ...commitSummary(item),
+        ...(typeof item.node_id === "string" && item.node_id.trim() ? { nodeId: item.node_id } : {}),
+      })),
+      hasMore: items.length === PAGE_SIZE,
+    }
+  }
+
+  const commitChecks = async (items: readonly CommitSummary[], options?: RequestOptions): Promise<Map<string, CommitChecks | null>> => {
+    const results = new Map<string, CommitChecks | null>(items.map((item) => [item.sha, unavailableChecks]))
+    if (!transport.graphql) return results
+
+    // Use IDs from the loaded rows so a moving branch cannot shift the check results.
+    const commits = items.filter((item): item is CommitSummary & { nodeId: string } => !!item.nodeId)
+    for (let start = 0; start < commits.length; start += PAGE_SIZE) {
+      const batch = commits.slice(start, start + PAGE_SIZE)
+      const variables = Object.fromEntries(batch.map((item, index) => [`id${index}`, item.nodeId]))
+      const ids = Object.keys(variables).map((key) => `$${key}`)
+      try {
+        const response = record(
+          await transport.graphql<unknown>(
+            `query CommitChecks(${ids.map((id) => `${id}: ID!`).join(", ")}) {
+              nodes(ids: [${ids.join(", ")}]) { __typename id ... on Commit { oid statusCheckRollup {
+                state contexts(first: 1) { totalCount checkRunCountsByState { state count } statusContextCountsByState { state count } }
+              } } }
+            }`,
+            variables,
+            options,
+          ),
+        )
+        const nodes = record(response?.data)?.nodes
+        if (
+          (response?.errors != null && (!Array.isArray(response.errors) || response.errors.length > 0)) ||
+          !Array.isArray(nodes) ||
+          nodes.length !== batch.length
+        )
+          throw new Error("GitHub returned invalid commit checks")
+        options?.budget?.consumeItems(nodes.length)
+        batch.forEach((item, position) => results.set(item.sha, parseCommitChecks(nodes[position], item)))
+      } catch {
+        // An unavailable batch does not affect the other commit rows.
+        options?.budget?.signal.throwIfAborted()
+      }
+      options?.signal?.throwIfAborted()
+    }
+    return results
   }
 
   const commitCount = async (repository: RepositoryReference, branch: string, options?: RequestOptions): Promise<number> => {
@@ -2211,6 +2303,7 @@ export function createGitHubClient(transport: GitHubTransport, commentStorage?: 
     refCommit,
     tagExists,
     commits,
+    commitChecks,
     commitCount,
     commit,
     issues,
@@ -2264,6 +2357,7 @@ export const loadGitHubBranchHead = client.branchHead
 export const loadGitHubRefCommit = client.refCommit
 export const loadGitHubTagExists = client.tagExists
 export const loadGitHubCommits = client.commits
+export const loadGitHubCommitChecks = client.commitChecks
 export const loadGitHubCommitCount = client.commitCount
 export const loadGitHubCommit = client.commit
 export const loadGitHubIssues = client.issues

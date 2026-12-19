@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test"
 import type {
   AssignableUser,
   DiffContent,
+  CommitChecks,
   CommitDetail,
   CommitSummary,
   IssueDetail,
@@ -647,6 +648,74 @@ describe("repository session", () => {
     total = 1285
     await session.refresh()
     expect(ready(session).data.commitCount).toEqual({ status: "ready", value: 1285 })
+  })
+
+  test("commit rows and branch switches do not wait for checks, and late checks cannot replace newer results", async () => {
+    const initial = deferred<Map<string, CommitChecks | null>>()
+    const refreshing = deferred<Map<string, CommitChecks | null>>()
+    const calls: { shas: string[]; signal?: AbortSignal }[] = []
+    const passed = { state: "success", passed: 1, total: 1 } as const
+    const failed = { state: "failure", passed: 0, total: 1 } as const
+    const session = createRepositorySession(
+      loaders({
+        commits: async (_repository, branch, page = 1) => ({
+          items: [{ ...commitDetailFixture, sha: `sha-${page}`, message: `${branch} page ${page}` }],
+          hasMore: branch === "main" && page === 1,
+        }),
+        commitChecks: async (rows, options) => {
+          calls.push({ shas: rows.map((row) => row.sha), signal: options?.signal })
+          if (calls.length === 1) return initial.promise
+          if (calls.length === 3) return refreshing.promise
+          return new Map(rows.map((row) => [row.sha, passed]))
+        },
+      }),
+    )
+    const rows = () => ready(session).data.commits.value?.items
+    await session.load("owner/repo")
+    expect(rows()?.map((row) => row.checks)).toEqual([undefined])
+    await session.loadMoreCommits()
+    expect(rows()?.map((row) => row.checks)).toEqual([undefined, passed])
+    initial.resolve(new Map([["sha-1", failed]]))
+    await Bun.sleep(0)
+    expect(rows()?.map((row) => row.checks)).toEqual([failed, passed])
+
+    await session.refresh()
+    expect(rows()?.map((row) => row.checks)).toEqual([undefined, undefined])
+    await session.switchBranch("next")
+    expect(ready(session).data.currentBranch).toBe("next")
+    expect(calls.map(({ shas }) => shas)).toEqual([["sha-1"], ["sha-2"], ["sha-1", "sha-2"], ["sha-1"]])
+    expect(calls[2]?.signal?.aborted).toBe(true)
+    refreshing.resolve(new Map([["sha-1", failed]]))
+    await Bun.sleep(0)
+    expect(rows()?.map((row) => row.checks)).toEqual([passed])
+  })
+
+  test("resumes unfinished checks when reopening a fresh cached commit list", async () => {
+    const pending = deferred<Map<string, CommitChecks | null>>()
+    const requests: AbortSignal[] = []
+    let commitLists = 0
+    const session = createRepositorySession(
+      loaders({
+        commits: async (repo) => {
+          if (repo.nameWithOwner !== "owner/repo") return { items: [], hasMore: false }
+          commitLists++
+          return { items: [{ ...commitDetailFixture }], hasMore: false }
+        },
+        commitChecks: async (items, options) => {
+          requests.push(options!.signal!)
+          return requests.length === 1 ? pending.promise : new Map(items.map((item) => [item.sha, null]))
+        },
+      }),
+    )
+    await session.load("owner/repo")
+    await session.load("owner/other")
+    expect(requests[0]?.aborted).toBe(true)
+    await session.load("owner/repo")
+    expect(commitLists).toBe(1)
+    expect(requests).toHaveLength(2)
+    pending.resolve(new Map([[commitDetailFixture.sha, { state: "failure", passed: 0, total: 1 }]]))
+    await Bun.sleep(0)
+    expect(ready(session).data.commits.value?.items[0]?.checks).toBeNull()
   })
 
   test("clears the previous branch commit total and ignores late branch and repository counts", async () => {

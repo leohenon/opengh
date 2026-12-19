@@ -9,6 +9,7 @@ import { ListLine } from "../components/list-line"
 import { ResourceStateView } from "../components/resource-state"
 import { SelectableList } from "../components/selectable-list"
 import { ago, fitText } from "../format"
+import { useIcons } from "../icon-style"
 import { useTheme } from "../theme"
 import type { MousePosition } from "../mouse"
 
@@ -29,6 +30,13 @@ export function CommitsScreen(props: {
   onDiff?: (commit: CommitSummary) => void
 }) {
   const { colors } = useTheme()
+  const icons = useIcons()
+  const checkBadge = {
+    success: () => [icons().workflow.success || "passed", colors.green] as const,
+    failure: () => [icons().workflow.failure || "failed", colors.red] as const,
+    pending: () => [icons().workflow.clock || "pending", colors.yellow] as const,
+    unavailable: () => ["?", colors.muted] as const,
+  }
   const dimensions = useTerminalDimensions()
   const loadedCount = () => props.commits.value?.items.length ?? 0
   const countLabel = () => {
@@ -85,9 +93,33 @@ export function CommitsScreen(props: {
             {(commit, active) => (
               <>
                 <box height={2} flexGrow={1} flexBasis={0} minWidth={0} flexDirection="column" overflow="hidden">
-                  <ListLine fg={colors.text} attributes={active() ? TextAttributes.BOLD : TextAttributes.NONE}>
-                    {(width) => fitText(commit().message, width)}
-                  </ListLine>
+                  <box height={1} flexShrink={0} flexDirection="row" overflow="hidden">
+                    <text
+                      height={1}
+                      minWidth={0}
+                      flexShrink={1}
+                      wrapMode="none"
+                      truncate
+                      fg={colors.text}
+                      attributes={active() ? TextAttributes.BOLD : TextAttributes.NONE}
+                    >
+                      {commit().message}
+                    </text>
+                    <Show when={commit().checks}>
+                      {(checks) => {
+                        const badge = () => checkBadge[checks().state]()
+                        const label = () => {
+                          const result = checks()
+                          return result.state === "unavailable" ? "? CI" : `${badge()[0]} ${result.passed}/${result.total}`
+                        }
+                        return (
+                          <text height={1} marginLeft={1} flexShrink={0} wrapMode="none" fg={badge()[1]}>
+                            {label()}
+                          </text>
+                        )
+                      }}
+                    </Show>
+                  </box>
                   <ListLine fg={colors.muted}>{(width) => fitText(`${commit().author} committed ${ago(commit().date)}`, width)}</ListLine>
                 </box>
                 <Show when={dimensions().width >= 60}>

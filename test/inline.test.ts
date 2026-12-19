@@ -37,6 +37,25 @@ test("inline prints the full body and every comment page without UI controls", a
   expect(output).not.toContain("full app")
 })
 
+test("plain inline commits do not fetch CI results they cannot display", async () => {
+  let graphqlCalls = 0
+  const client = createGitHubClient({
+    async json<T>() {
+      return [{ sha: "a".repeat(40), node_id: "C_fixture", commit: { message: "Keep this commit", author: null } }] as T
+    },
+    async text() {
+      throw new Error("Unexpected text request")
+    },
+    async graphql<T>() {
+      graphqlCalls++
+      return {} as T
+    },
+  })
+  const output = await inlinePage("owner/repo", { initialPage: "commits" }, client)
+  expect(output).toContain("Keep this commit")
+  expect(graphqlCalls).toBe(0)
+})
+
 test("inline PR output includes its description, reviews, and review thread bodies", async () => {
   const output = await inlinePage(
     "owner/repo",

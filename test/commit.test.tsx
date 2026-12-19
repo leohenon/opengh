@@ -1,16 +1,67 @@
 import { afterEach, expect, test } from "bun:test"
 import { testRender } from "@opentui/solid"
 import { createSignal } from "solid-js"
+import type { CommitSummary } from "../src/models"
 import type { CommitDetailState } from "../src/repository-state"
 import { defaultConfig } from "../src/config"
 import { App } from "../src/ui/app"
+import { IconProvider } from "../src/ui/icon-style"
 import { CommitScreen } from "../src/ui/pages/commit"
+import { CommitsScreen } from "../src/ui/pages/commits"
 import { ThemeProvider } from "../src/ui/theme"
 import { commitDetailFixture, githubDataFixture, repositoryOperationsFixture } from "./fixtures/github-data"
 
 const active: Array<{ renderer: { destroy(): void; isDestroyed: boolean } }> = []
 afterEach(() => {
   for (const view of active.splice(0)) if (!view.renderer.isDestroyed) view.renderer.destroy()
+})
+
+test("the commits list shows CI results, keeps them on narrow screens, and updates them on refresh", async () => {
+  const [commits, setCommits] = createSignal<CommitSummary[]>([
+    { ...commitDetailFixture, sha: "a".repeat(40), message: "Passed commit", checks: { state: "success", passed: 3, total: 3 } },
+    { ...commitDetailFixture, sha: "b".repeat(40), message: "Failed commit", checks: { state: "failure", passed: 1, total: 3 } },
+    { ...commitDetailFixture, sha: "c".repeat(40), message: "Running commit", checks: { state: "pending", passed: 2, total: 3 } },
+    { ...commitDetailFixture, sha: "d".repeat(40), message: "Unavailable commit", checks: { state: "unavailable" } },
+    { ...commitDetailFixture, sha: "e".repeat(40), message: "No CI commit", checks: undefined },
+  ])
+  const [iconStyle, setIconStyle] = createSignal<"unicode" | "none">("unicode")
+  const view = await testRender(
+    () => (
+      <IconProvider style={iconStyle()}>
+        <CommitsScreen
+          commits={{ status: "ready", value: { items: commits(), page: 1, hasMore: false } }}
+          commitCount={{ status: "ready", value: commits().length }}
+          currentBranch="main"
+          active={false}
+          interactive={false}
+          showScrollbar={false}
+        />
+      </IconProvider>
+    ),
+    { width: 85, height: 22 },
+  )
+  active.push(view)
+  await view.flush()
+  const frame = view.captureCharFrame()
+  expect(frame).toContain("Passed commit ✓ 3/3")
+  expect(frame).toContain("Failed commit × 1/3")
+  expect(frame).toContain("Running commit ◷ 2/3")
+  expect(frame).toContain("Unavailable commit ? CI")
+  expect(frame).toMatch(/No CI commit +\n/)
+  expect(frame).toContain("ccccccc")
+
+  setIconStyle("none")
+  view.resize(45, 22)
+  setCommits((items) =>
+    items.map((item) => (item.sha.startsWith("c") ? { ...item, checks: { state: "success", passed: 3, total: 3 } } : item)),
+  )
+  await view.flush()
+  expect(view.captureCharFrame()).toContain("Running commit passed 3/3")
+  expect(view.captureCharFrame()).not.toContain("ccccccc")
+
+  setCommits(([first, ...rest]) => [{ ...first!, message: `Long commit ${"subject ".repeat(15)}` }, ...rest])
+  await view.flush()
+  expect(view.captureCharFrame()).toMatch(/Long commit .* passed 3\/3/)
 })
 
 test("abbreviated startup commits copy the resolved full SHA through remapped bindings", async () => {
