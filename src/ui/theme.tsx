@@ -45,7 +45,8 @@ export function ThemeProvider(props: ParentProps<{ name: string; mode?: ColorMod
   const [preview, setPreview] = createSignal<string>()
   const name = createMemo(() => preview() ?? (isConfiguredTheme(props.name, props.themes) ? props.name : defaultConfig.theme))
   const selected = createMemo<ThemeName>(() => baseThemeName(name(), props.themes))
-  const [terminalColors, setTerminalColors] = createSignal<TerminalColors>()
+  // Undefined while detection is pending; null if the probe failed.
+  const [terminalColors, setTerminalColors] = createSignal<TerminalColors | null>()
   const [systemMode, setSystemMode] = createSignal<ThemeMode | null>(renderer.themeMode)
   let paletteRequested = false
   let disposed = false
@@ -73,13 +74,23 @@ export function ThemeProvider(props: ParentProps<{ name: string; mode?: ColorMod
     void renderer
       .getPalette({ size: 16 })
       .then(updatePalette)
-      .catch(() => {})
+      .catch(() => {
+        if (!disposed) setTerminalColors((current) => current ?? null)
+      })
   })
   const mode = createMemo(() => (!props.mode || props.mode === "system" ? (systemMode() ?? "dark") : props.mode))
-  const resolved = createMemo(() => resolveTheme(name(), mode(), terminalColors(), props.themes), undefined, {
-    equals: (previous, next) =>
-      Object.keys(previous).length === Object.keys(next).length && Object.keys(next).every((key) => previous[key] === next[key]),
-  })
+  const resolved = createMemo(
+    () => {
+      const palette = terminalColors()
+      const transparentFallback = palette === undefined && (!props.mode || props.mode === "system")
+      return resolveTheme(name(), mode(), palette ?? undefined, props.themes, transparentFallback)
+    },
+    undefined,
+    {
+      equals: (previous, next) =>
+        Object.keys(previous).length === Object.keys(next).length && Object.keys(next).every((key) => previous[key] === next[key]),
+    },
+  )
   const resolvedColors = createMemo(() => appColors(resolved()))
   const colors = reactiveProxy(resolvedColors)
   const theme = reactiveProxy(resolved)

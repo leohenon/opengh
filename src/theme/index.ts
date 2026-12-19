@@ -341,7 +341,7 @@ function resolve(theme: ThemeJson, mode: Mode, palette?: (string | null)[]): Res
   return result
 }
 
-function terminalTheme(theme: ThemeJson, mode: Mode, colors?: TerminalThemeColors): ThemeJson {
+function terminalTheme(theme: ThemeJson, mode: Mode, colors: TerminalThemeColors | undefined, transparentFallback: boolean): ThemeJson {
   // Partial defaults cannot form a reliable contrasting pair, especially after inversion.
   const detected = colors?.defaultForeground && colors.defaultBackground ? colors : undefined
   let foreground = detected?.defaultForeground ?? (mode === "dark" ? "#c0c0c0" : "#1f2937")
@@ -364,7 +364,7 @@ function terminalTheme(theme: ThemeJson, mode: Mode, colors?: TerminalThemeColor
     defs: {
       foreground,
       // Leave the canvas unpainted so the terminal applies its own opacity.
-      background: detected && !inverted ? `${mix(0)}00` : background,
+      background: !inverted && (detected || transparentFallback) ? `${mix(0)}00` : background,
       muted: mix(0.6),
       panel: mix(0.08),
       hover: mix(0.16),
@@ -422,13 +422,14 @@ export function resolveTheme(
   mode: Mode = "dark",
   terminalColors?: TerminalThemeColors,
   customThemes?: CustomThemes,
+  transparentFallback = false,
 ): ResolvedTheme {
   const selected = baseThemeName(name, customThemes)
   const custom = !isThemeName(name) && customThemes && Object.hasOwn(customThemes, name) ? customThemes[name] : undefined
   const base = custom ? { ...themes[selected], theme: { ...themes[selected].theme, ...custom.colors } } : themes[selected]
   try {
     if (selected === "terminal-minimal" || selected === "terminal-native") {
-      return resolve(terminalTheme(base, mode, terminalColors), mode, terminalColors?.palette)
+      return resolve(terminalTheme(base, mode, terminalColors, transparentFallback), mode, terminalColors?.palette)
     }
     return resolve(base, mode)
   } catch (error) {
