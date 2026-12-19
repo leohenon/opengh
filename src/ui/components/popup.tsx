@@ -1,4 +1,4 @@
-import { MouseButton, RGBA } from "@opentui/core"
+import { MouseButton, parseColor, RGBA } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import type { JSX } from "solid-js"
 import { mouseSurface } from "../mouse"
@@ -53,7 +53,8 @@ export function Popup(props: {
       zIndex={props.zIndex ?? 100}
       alignItems="center"
       paddingTop={top()}
-      backgroundColor={RGBA.fromInts(0, 0, 0, 150)}
+      // Blending a dimmer over the terminal default would paint an opaque RGB background.
+      backgroundColor={parseColor(colors.canvas).a === 0 ? "transparent" : RGBA.fromInts(0, 0, 0, 150)}
       onMouse={(event) => {
         event.stopPropagation()
         if (event.type === "drag" || event.type === "scroll") dismissOnRelease = false

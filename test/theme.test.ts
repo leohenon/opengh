@@ -162,7 +162,9 @@ describe("themes", () => {
         palette: [null, "#cc3333", "#33aa55", "#ccaa33", "#5588ff", "#aa55cc", "#33aaaa", null, null, "#ff5555", "#55ff55"],
       })
       expect(theme.text).toBe(foreground!)
-      expect(theme.background).toBe(background!)
+      expect(theme.background).toBe(`${background}00`)
+      expect(theme.backgroundPanel).toBe(`${background}00`)
+      expect(theme.diffContextBg).toBe(`${background}00`)
       expect(theme.primary).toBe(foreground!)
       expect(theme.syntaxKeyword).toBe("#aa55cc")
       expect(theme.markdownHeading).toBe(foreground!)
@@ -170,7 +172,7 @@ describe("themes", () => {
       expect(theme.markdownCodeBlock).toBe("#33aa55")
       expect(theme.syntaxString).toBe("#33aa55")
       expect(theme.textMuted).not.toBe(foreground!)
-      expect(theme.backgroundElement).not.toBe(background!)
+      expect(theme.backgroundElement).toBe(mode === "dark" ? "#232323" : "#dcdcdc")
       expect(theme.error).toBe(mode === "dark" ? "#ff5555" : "#cc3333")
       expect(theme.diffAdded).toBe("#33aa55")
       expect(theme.warning).toBe(foreground!)
@@ -195,7 +197,7 @@ describe("themes", () => {
       // OpenTUI detects this mid-gray terminal as light; retain its native surfaces.
       expect(resolveTheme(name, "light", { ...colors, defaultForeground: "#111111", defaultBackground: "#909090" })).toMatchObject({
         text: "#111111",
-        background: "#909090",
+        background: "#90909000",
       })
       expect(resolveTheme(name, "light", colors)).toMatchObject({ text: "#111111", background: "#eeeeee" })
       expect(resolveTheme(name, "dark", { ...colors, defaultForeground: "#111111", defaultBackground: "#eeeeee" })).toMatchObject({
@@ -231,7 +233,7 @@ describe("themes", () => {
       palette,
     })
     expect(theme.text).toBe("#eeeeee")
-    expect(theme.background).toBe("#111111")
+    expect(theme.background).toBe("#11111100")
     expect(theme.primary).toBe(palette[4]!)
     expect(theme.accent).toBe(palette[6]!)
     expect(theme.warning).toBe(palette[3]!)

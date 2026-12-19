@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test"
-import type { RGBA } from "@opentui/core"
+import { CliRenderEvents, type RGBA } from "@opentui/core"
 import { createTestRenderer } from "@opentui/core/testing"
 import { render } from "@opentui/solid"
-import { normalizeCustomThemes, resolveTheme, themeNames, type CustomThemes } from "../src/theme"
+import { normalizeCustomThemes, resolveTheme, themeNames, type CustomThemes, type TerminalThemeColors } from "../src/theme"
 import { initializeHunk } from "../src/ui/hunk-host"
 import { hunkThemeColors } from "../src/ui/hunk-theme"
 import { DiffScreen } from "../src/ui/pages/diff"
@@ -34,7 +34,7 @@ const hex = (color: RGBA) =>
         )
         .join("")}`
 
-async function backgrounds(name: string, mode: "dark" | "light", themes?: CustomThemes) {
+async function backgrounds(name: string, mode: "dark" | "light", themes?: CustomThemes, terminalColors?: TerminalThemeColors) {
   const setup = await createTestRenderer({ width: 120, height: 12 })
   active.push(setup.renderer)
   initializeHunk(setup.renderer)
@@ -54,6 +54,7 @@ async function backgrounds(name: string, mode: "dark" | "light", themes?: Custom
     ),
     setup.renderer,
   )
+  if (terminalColors) setup.renderer.emit(CliRenderEvents.PALETTE, terminalColors)
   for (let pass = 0; pass < 6; pass++) {
     await Bun.sleep(30)
     await setup.flush()
@@ -117,6 +118,18 @@ test("transparent themes leave neutral diff cells transparent but keep changes d
   expect(colors.empty).toBe(colors.list)
   expect(colors.added).not.toBe(colors.context)
   expect(colors.removed).not.toBe(colors.context)
+  expect(colors.added).not.toBe(colors.removed)
+})
+
+test.each(["terminal-minimal", "terminal-native"])("%s inherits the terminal background on neutral diff cells", async (name) => {
+  const colors = await backgrounds(name, "dark", undefined, {
+    defaultForeground: "#ecd4b7",
+    defaultBackground: "#232f46",
+    palette: [],
+  })
+  expect(colors).toMatchObject({ list: "transparent", context: "transparent" })
+  expect(colors.added).not.toBe("transparent")
+  expect(colors.removed).not.toBe("transparent")
   expect(colors.added).not.toBe(colors.removed)
 })
 

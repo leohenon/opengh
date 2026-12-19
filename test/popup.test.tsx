@@ -13,7 +13,7 @@ afterEach(() => {
 })
 
 describe("Popup", () => {
-  test("uses an opaque background on transparent themes without changing opaque themes", async () => {
+  test("keeps the panel opaque but only dims opaque canvases", async () => {
     const [theme, setTheme] = createSignal("lucent-orng")
     const view = await testRender(
       () => (
@@ -31,12 +31,17 @@ describe("Popup", () => {
         .captureSpans()
         .lines.flatMap((line) => line.spans)
         .find((span) => span.text.includes("Panel content"))!.bg
+    const backdrop = () => view.captureSpans().lines[0]!.spans[0]!.bg
     await view.flush()
     expect(background().a).toBe(1)
+    expect(backdrop().a).toBe(0)
 
     setTheme("github")
     await view.flush()
-    expect(background()).toEqual(parseColor(appColors(resolveTheme("github")).panel))
+    const github = appColors(resolveTheme("github"))
+    expect(background()).toEqual(parseColor(github.panel))
+    expect(backdrop().a).toBe(1)
+    expect(backdrop()).not.toEqual(parseColor(github.canvas))
   })
 
   test("merge method rows keep their hover background on transparent themes", async () => {

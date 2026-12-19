@@ -15,16 +15,6 @@
 
 <p align="center">A terminal interface for GitHub to browse code, review pull requests and manage issues and Actions runs.</p>
 
-<picture>
-  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/screenshot-dark.png" />
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/screenshot-light.png" />
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-dark-animated.svg" type="image/svg+xml" />
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshot-light-animated.svg" type="image/svg+xml" />
-  <img src="docs/assets/screenshot-light.png" alt="opengh showing a split diff and inline review for OpenTUI PR #209" />
-</picture>
-
-> **Public beta:** Commands and config may change before v1.0. Please [report bugs](https://github.com/leohenon/opengh/issues).
-
 ## Install · [Guide](https://leohenon.github.io/opengh/docs/installation/)
 
 Available for macOS and Linux. The only requirement is a signed-in [GitHub CLI](https://leohenon.github.io/opengh/docs/installation/#authenticate).
@@ -69,6 +59,8 @@ npx skills add leohenon/opengh --skill opengh --global
 ## Documentation
 
 [Installation](https://leohenon.github.io/opengh/docs/installation/) · [Usage](https://leohenon.github.io/opengh/docs/usage/) · [CLI](https://leohenon.github.io/opengh/docs/cli/) · [Keybindings](https://leohenon.github.io/opengh/docs/keybindings/) · [Configuration](https://leohenon.github.io/opengh/docs/configuration/) · [Agent CLI](https://leohenon.github.io/opengh/docs/agent-cli/) · [Development](https://leohenon.github.io/opengh/docs/development/) · [Roadmap](ROADMAP.md)
+
+> **Public beta:** Commands and config may change before v1.0. Please [report bugs](https://github.com/leohenon/opengh/issues).
 
 ---
 

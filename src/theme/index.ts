@@ -347,7 +347,8 @@ function terminalTheme(theme: ThemeJson, mode: Mode, colors?: TerminalThemeColor
   let foreground = detected?.defaultForeground ?? (mode === "dark" ? "#c0c0c0" : "#1f2937")
   let background = detected?.defaultBackground ?? (mode === "dark" ? "#000000" : "#ffffff")
   // Keep the terminal's colors, but reverse its surfaces when forcing the opposite mode.
-  if (backgroundMode(background) !== mode) [foreground, background] = [background, foreground]
+  const inverted = backgroundMode(background) !== mode
+  if (inverted) [foreground, background] = [background, foreground]
   const fg = rgb(foreground)!
   const bg = rgb(background)!
   const mix = (amount: number) =>
@@ -360,7 +361,15 @@ function terminalTheme(theme: ThemeJson, mode: Mode, colors?: TerminalThemeColor
       .join("")}`
   return {
     ...theme,
-    defs: { foreground, background, muted: mix(0.6), panel: mix(0.08), hover: mix(0.16), border: mix(0.35) },
+    defs: {
+      foreground,
+      // Leave the canvas unpainted so the terminal applies its own opacity.
+      background: detected && !inverted ? `${mix(0)}00` : background,
+      muted: mix(0.6),
+      panel: mix(0.08),
+      hover: mix(0.16),
+      border: mix(0.35),
+    },
   }
 }
 
