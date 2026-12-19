@@ -1,8 +1,40 @@
 diff --git a/chunk-bun-6qjat6qa.js b/chunk-bun-6qjat6qa.js
-index f19fdead13463e5f0aabd55910cefef6a2fb7165..61f60377c1666ff844159bb16b5598c86f15dec5 100644
+index f19fdead13463e5f0aabd55910cefef6a2fb7165..b96c7ee78d55024b0a649f458212b3eba6992050 100644
 --- a/chunk-bun-6qjat6qa.js
 +++ b/chunk-bun-6qjat6qa.js
-@@ -14646,6 +14646,66 @@ class TextBufferRenderable2 extends Renderable2 {
+@@ -8909,29 +8909,14 @@ class TerminalPalette2 {
+   }
+   async detect(options) {
+     const { timeout = 5000, size = 16 } = options || {};
+-    const supported = await this.detectOSCSupport();
+-    if (!supported) {
+-      return {
+-        palette: Array(size).fill(null),
+-        defaultForeground: null,
+-        defaultBackground: null,
+-        cursorColor: null,
+-        mouseForeground: null,
+-        mouseBackground: null,
+-        tekForeground: null,
+-        tekBackground: null,
+-        highlightBackground: null,
+-        highlightForeground: null
+-      };
+-    }
+     const indicesToQuery = [...Array(size).keys()];
+     const idleTimeout = env2.OTUI_PALETTE_IDLE_TIMEOUT_MS;
+     const [paletteResults, specialColors] = await Promise.all([
+-      this.queryPalette(indicesToQuery, timeout, idleTimeout),
++      this.detectOSCSupport().then((supported) => supported ? this.queryPalette(indicesToQuery, timeout, idleTimeout) : null),
+       this.querySpecialColors(timeout, idleTimeout)
+     ]);
+     return {
+-      palette: [...Array(size).keys()].map((i) => paletteResults.get(i) ?? null),
++      palette: [...Array(size).keys()].map((i) => paletteResults?.get(i) ?? null),
+       defaultForeground: specialColors[10],
+       defaultBackground: specialColors[11],
+       cursorColor: specialColors[12],
+@@ -14646,6 +14631,66 @@ class TextBufferRenderable2 extends Renderable2 {
        }
      }
    }
@@ -69,7 +101,7 @@ index f19fdead13463e5f0aabd55910cefef6a2fb7165..61f60377c1666ff844159bb16b5598c8
    get lineInfo() {
      if (this.nativeTextScene)
        return this.nativeTextScene.getTextLineInfo(this);
-@@ -15063,9 +15123,9 @@ class CodeRenderable2 extends TextBufferRenderable2 {
+@@ -15063,9 +15108,9 @@ class CodeRenderable2 extends TextBufferRenderable2 {
        this._onChunks = options.onChunks;
        if (this._content.length > 0) {
          if (this._initialStyledText && this._drawUnstyledText) {
@@ -81,7 +113,7 @@ index f19fdead13463e5f0aabd55910cefef6a2fb7165..61f60377c1666ff844159bb16b5598c8
          }
          this.updateTextInfo();
          this.setShouldRenderTextBuffer(this._drawUnstyledText || !this._filetype);
-@@ -15075,6 +15135,9 @@ class CodeRenderable2 extends TextBufferRenderable2 {
+@@ -15075,6 +15120,9 @@ class CodeRenderable2 extends TextBufferRenderable2 {
        this.rollbackConstruction(error);
      }
    }
@@ -91,7 +123,7 @@ index f19fdead13463e5f0aabd55910cefef6a2fb7165..61f60377c1666ff844159bb16b5598c8
    get content() {
      return this._content;
    }
-@@ -15107,9 +15170,9 @@ class CodeRenderable2 extends TextBufferRenderable2 {
+@@ -15107,9 +15155,9 @@ class CodeRenderable2 extends TextBufferRenderable2 {
          return;
        }
        if (value && this._initialStyledText && this._drawUnstyledText) {
@@ -103,7 +135,7 @@ index f19fdead13463e5f0aabd55910cefef6a2fb7165..61f60377c1666ff844159bb16b5598c8
        }
        this._content = value;
        this.invalidateHighlights();
-@@ -15121,7 +15184,7 @@ class CodeRenderable2 extends TextBufferRenderable2 {
+@@ -15121,7 +15169,7 @@ class CodeRenderable2 extends TextBufferRenderable2 {
      this._content = content;
      this._initialStyledText = initialStyledText;
      this.invalidateHighlights();
@@ -112,7 +144,7 @@ index f19fdead13463e5f0aabd55910cefef6a2fb7165..61f60377c1666ff844159bb16b5598c8
      this.setRenderedLineSources(undefined);
      this.updateTextInfo();
    }
-@@ -15275,9 +15338,9 @@ class CodeRenderable2 extends TextBufferRenderable2 {
+@@ -15275,9 +15323,9 @@ class CodeRenderable2 extends TextBufferRenderable2 {
        this.setShouldRenderTextBuffer(true);
      } else if (shouldDrawUnstyledNow) {
        if (this._initialStyledText) {
@@ -124,7 +156,7 @@ index f19fdead13463e5f0aabd55910cefef6a2fb7165..61f60377c1666ff844159bb16b5598c8
        }
        this.setRenderedLineSources(undefined);
        this.setShouldRenderTextBuffer(true);
-@@ -15345,10 +15408,10 @@ class CodeRenderable2 extends TextBufferRenderable2 {
+@@ -15345,10 +15393,10 @@ class CodeRenderable2 extends TextBufferRenderable2 {
          if (this.isDestroyed)
            return;
          const styledText = new StyledText2(chunks);
@@ -137,7 +169,7 @@ index f19fdead13463e5f0aabd55910cefef6a2fb7165..61f60377c1666ff844159bb16b5598c8
          this.setRenderedLineSources(undefined);
        }
        this.setShouldRenderTextBuffer(true);
-@@ -15364,7 +15427,7 @@ class CodeRenderable2 extends TextBufferRenderable2 {
+@@ -15364,7 +15412,7 @@ class CodeRenderable2 extends TextBufferRenderable2 {
        console.warn("Code highlighting failed, falling back to plain text:", error);
        if (this.isDestroyed)
          return;
@@ -146,7 +178,7 @@ index f19fdead13463e5f0aabd55910cefef6a2fb7165..61f60377c1666ff844159bb16b5598c8
        this.setRenderedLineSources(undefined);
        this.setShouldRenderTextBuffer(true);
        this._isHighlighting = false;
-@@ -15496,7 +15559,7 @@ class CodeRenderable2 extends TextBufferRenderable2 {
+@@ -15496,7 +15544,7 @@ class CodeRenderable2 extends TextBufferRenderable2 {
        this.setHighlightsDirty(false);
        this.clearPendingHighlight();
        if (hasContent) {
@@ -155,7 +187,7 @@ index f19fdead13463e5f0aabd55910cefef6a2fb7165..61f60377c1666ff844159bb16b5598c8
          this.setRenderedLineSources(undefined);
          this.updateTextInfo();
        }
-@@ -16780,7 +16843,7 @@ class TextRenderable2 extends TextBufferRenderable2 {
+@@ -16780,7 +16828,7 @@ class TextRenderable2 extends TextBufferRenderable2 {
        this._ctx.nativeScene.lifecyclePasses.refresh(this);
        return;
      }
@@ -164,7 +196,7 @@ index f19fdead13463e5f0aabd55910cefef6a2fb7165..61f60377c1666ff844159bb16b5598c8
      this._text = value;
      this._hasManualStyledText = true;
      this._ctx.nativeScene.lifecyclePasses.refresh(this);
-@@ -16797,7 +16860,7 @@ class TextRenderable2 extends TextBufferRenderable2 {
+@@ -16797,7 +16845,7 @@ class TextRenderable2 extends TextBufferRenderable2 {
          link: undefined
        };
        const prepared = this.rootTextNode.prepareWithInheritedStyle(style);
@@ -173,7 +205,7 @@ index f19fdead13463e5f0aabd55910cefef6a2fb7165..61f60377c1666ff844159bb16b5598c8
        prepared.acknowledge();
        this._ctx.nativeScene.lifecyclePasses.refresh(this);
        this.refreshLocalSelection();
-@@ -16831,7 +16894,7 @@ class TextRenderable2 extends TextBufferRenderable2 {
+@@ -16831,7 +16879,7 @@ class TextRenderable2 extends TextBufferRenderable2 {
      return this.rootTextNode?.getChildren() ?? [];
    }
    clear() {
@@ -182,11 +214,101 @@ index f19fdead13463e5f0aabd55910cefef6a2fb7165..61f60377c1666ff844159bb16b5598c8
      this._text = stringToStyledText2("");
      this.rootTextNode?.clear();
      this.requestRender();
+@@ -20653,6 +20701,7 @@ class RendererThemeMode {
+   themeQueryPending = true;
+   themeOscForeground = null;
+   themeOscBackground = null;
++  lastThemeColors = null;
+   themeRefreshTimeoutId = null;
+   waiters = new Set;
+   constructor(host, clock) {
+@@ -20702,7 +20751,7 @@ class RendererThemeMode {
+   handleSequence(sequence) {
+     if (sequence === "\x1B[?997;1n" || sequence === "\x1B[?997;2n") {
+       this.requestThemeOscColors();
+-      return { handled: true, changedMode: null };
++      return { handled: true, changedMode: null, changedColors: false };
+     }
+     let handledOscThemeResponse = false;
+     let match;
+@@ -20717,18 +20766,21 @@ class RendererThemeMode {
+       }
+     }
+     if (!handledOscThemeResponse) {
+-      return { handled: false, changedMode: null };
++      return { handled: false, changedMode: null, changedColors: false };
+     }
+     if (!this.themeQueryPending) {
+-      return { handled: true, changedMode: null };
++      return { handled: true, changedMode: null, changedColors: false };
+     }
+     if (!this.themeOscForeground || !this.themeOscBackground) {
+-      return { handled: true, changedMode: null };
++      return { handled: true, changedMode: null, changedColors: false };
+     }
+     const nextMode = inferThemeModeFromBackgroundColor(this.themeOscBackground);
+     const changedMode = this.applyThemeMode(nextMode);
++    const colors = `${this.themeOscForeground}:${this.themeOscBackground}`;
++    const changedColors = this.lastThemeColors !== colors;
++    this.lastThemeColors = colors;
+     this.completeThemeQuery();
+-    return { handled: true, changedMode };
++    return { handled: true, changedMode, changedColors };
+   }
+   clearThemeRefreshTimeout() {
+     if (this.themeRefreshTimeoutId === null) {
+@@ -21574,11 +21626,13 @@ Captured external output:
+       }, this.clock);
+       this.themeModeHandler = (sequence) => {
+         const result = this.themeModeState.handleSequence(sequence);
+-        if (result.changedMode) {
++        if (result.changedColors) {
+           this.clearPaletteCache();
+           if (this.shouldSyncNativePaletteState() || this.listenerCount("palette" /* PALETTE */) > 0) {
+             this.refreshPalette();
+           }
++        }
++        if (result.changedMode) {
+           this.emit("theme_mode" /* THEME_MODE */, result.changedMode);
+         }
+         return result.handled;
 diff --git a/chunk-node-2rg7pskw.js b/chunk-node-2rg7pskw.js
-index f2b77652fe2ee3d9dc41f49ed7570a2ea1d50715..98b5dfc3d33ee2d5c3df4af7350d38f39d2cc886 100644
+index f2b77652fe2ee3d9dc41f49ed7570a2ea1d50715..3eec14d821285763790c9a539b3abcc73fe9ee53 100644
 --- a/chunk-node-2rg7pskw.js
 +++ b/chunk-node-2rg7pskw.js
-@@ -14645,6 +14645,66 @@ class TextBufferRenderable2 extends Renderable2 {
+@@ -8908,29 +8908,14 @@ class TerminalPalette2 {
+   }
+   async detect(options) {
+     const { timeout = 5000, size = 16 } = options || {};
+-    const supported = await this.detectOSCSupport();
+-    if (!supported) {
+-      return {
+-        palette: Array(size).fill(null),
+-        defaultForeground: null,
+-        defaultBackground: null,
+-        cursorColor: null,
+-        mouseForeground: null,
+-        mouseBackground: null,
+-        tekForeground: null,
+-        tekBackground: null,
+-        highlightBackground: null,
+-        highlightForeground: null
+-      };
+-    }
+     const indicesToQuery = [...Array(size).keys()];
+     const idleTimeout = env2.OTUI_PALETTE_IDLE_TIMEOUT_MS;
+     const [paletteResults, specialColors] = await Promise.all([
+-      this.queryPalette(indicesToQuery, timeout, idleTimeout),
++      this.detectOSCSupport().then((supported) => supported ? this.queryPalette(indicesToQuery, timeout, idleTimeout) : null),
+       this.querySpecialColors(timeout, idleTimeout)
+     ]);
+     return {
+-      palette: [...Array(size).keys()].map((i) => paletteResults.get(i) ?? null),
++      palette: [...Array(size).keys()].map((i) => paletteResults?.get(i) ?? null),
+       defaultForeground: specialColors[10],
+       defaultBackground: specialColors[11],
+       cursorColor: specialColors[12],
+@@ -14645,6 +14630,66 @@ class TextBufferRenderable2 extends Renderable2 {
        }
      }
    }
@@ -253,7 +375,7 @@ index f2b77652fe2ee3d9dc41f49ed7570a2ea1d50715..98b5dfc3d33ee2d5c3df4af7350d38f3
    get lineInfo() {
      if (this.nativeTextScene)
        return this.nativeTextScene.getTextLineInfo(this);
-@@ -15062,9 +15122,9 @@ class CodeRenderable2 extends TextBufferRenderable2 {
+@@ -15062,9 +15107,9 @@ class CodeRenderable2 extends TextBufferRenderable2 {
        this._onChunks = options.onChunks;
        if (this._content.length > 0) {
          if (this._initialStyledText && this._drawUnstyledText) {
@@ -265,7 +387,7 @@ index f2b77652fe2ee3d9dc41f49ed7570a2ea1d50715..98b5dfc3d33ee2d5c3df4af7350d38f3
          }
          this.updateTextInfo();
          this.setShouldRenderTextBuffer(this._drawUnstyledText || !this._filetype);
-@@ -15074,6 +15134,9 @@ class CodeRenderable2 extends TextBufferRenderable2 {
+@@ -15074,6 +15119,9 @@ class CodeRenderable2 extends TextBufferRenderable2 {
        this.rollbackConstruction(error);
      }
    }
@@ -275,7 +397,7 @@ index f2b77652fe2ee3d9dc41f49ed7570a2ea1d50715..98b5dfc3d33ee2d5c3df4af7350d38f3
    get content() {
      return this._content;
    }
-@@ -15106,9 +15169,9 @@ class CodeRenderable2 extends TextBufferRenderable2 {
+@@ -15106,9 +15154,9 @@ class CodeRenderable2 extends TextBufferRenderable2 {
          return;
        }
        if (value && this._initialStyledText && this._drawUnstyledText) {
@@ -287,7 +409,7 @@ index f2b77652fe2ee3d9dc41f49ed7570a2ea1d50715..98b5dfc3d33ee2d5c3df4af7350d38f3
        }
        this._content = value;
        this.invalidateHighlights();
-@@ -15120,7 +15183,7 @@ class CodeRenderable2 extends TextBufferRenderable2 {
+@@ -15120,7 +15168,7 @@ class CodeRenderable2 extends TextBufferRenderable2 {
      this._content = content;
      this._initialStyledText = initialStyledText;
      this.invalidateHighlights();
@@ -296,7 +418,7 @@ index f2b77652fe2ee3d9dc41f49ed7570a2ea1d50715..98b5dfc3d33ee2d5c3df4af7350d38f3
      this.setRenderedLineSources(undefined);
      this.updateTextInfo();
    }
-@@ -15274,9 +15337,9 @@ class CodeRenderable2 extends TextBufferRenderable2 {
+@@ -15274,9 +15322,9 @@ class CodeRenderable2 extends TextBufferRenderable2 {
        this.setShouldRenderTextBuffer(true);
      } else if (shouldDrawUnstyledNow) {
        if (this._initialStyledText) {
@@ -308,7 +430,7 @@ index f2b77652fe2ee3d9dc41f49ed7570a2ea1d50715..98b5dfc3d33ee2d5c3df4af7350d38f3
        }
        this.setRenderedLineSources(undefined);
        this.setShouldRenderTextBuffer(true);
-@@ -15344,10 +15407,10 @@ class CodeRenderable2 extends TextBufferRenderable2 {
+@@ -15344,10 +15392,10 @@ class CodeRenderable2 extends TextBufferRenderable2 {
          if (this.isDestroyed)
            return;
          const styledText = new StyledText2(chunks);
@@ -321,7 +443,7 @@ index f2b77652fe2ee3d9dc41f49ed7570a2ea1d50715..98b5dfc3d33ee2d5c3df4af7350d38f3
          this.setRenderedLineSources(undefined);
        }
        this.setShouldRenderTextBuffer(true);
-@@ -15363,7 +15426,7 @@ class CodeRenderable2 extends TextBufferRenderable2 {
+@@ -15363,7 +15411,7 @@ class CodeRenderable2 extends TextBufferRenderable2 {
        console.warn("Code highlighting failed, falling back to plain text:", error);
        if (this.isDestroyed)
          return;
@@ -330,7 +452,7 @@ index f2b77652fe2ee3d9dc41f49ed7570a2ea1d50715..98b5dfc3d33ee2d5c3df4af7350d38f3
        this.setRenderedLineSources(undefined);
        this.setShouldRenderTextBuffer(true);
        this._isHighlighting = false;
-@@ -15495,7 +15558,7 @@ class CodeRenderable2 extends TextBufferRenderable2 {
+@@ -15495,7 +15543,7 @@ class CodeRenderable2 extends TextBufferRenderable2 {
        this.setHighlightsDirty(false);
        this.clearPendingHighlight();
        if (hasContent) {
@@ -339,7 +461,7 @@ index f2b77652fe2ee3d9dc41f49ed7570a2ea1d50715..98b5dfc3d33ee2d5c3df4af7350d38f3
          this.setRenderedLineSources(undefined);
          this.updateTextInfo();
        }
-@@ -16779,7 +16842,7 @@ class TextRenderable2 extends TextBufferRenderable2 {
+@@ -16779,7 +16827,7 @@ class TextRenderable2 extends TextBufferRenderable2 {
        this._ctx.nativeScene.lifecyclePasses.refresh(this);
        return;
      }
@@ -348,7 +470,7 @@ index f2b77652fe2ee3d9dc41f49ed7570a2ea1d50715..98b5dfc3d33ee2d5c3df4af7350d38f3
      this._text = value;
      this._hasManualStyledText = true;
      this._ctx.nativeScene.lifecyclePasses.refresh(this);
-@@ -16796,7 +16859,7 @@ class TextRenderable2 extends TextBufferRenderable2 {
+@@ -16796,7 +16844,7 @@ class TextRenderable2 extends TextBufferRenderable2 {
          link: undefined
        };
        const prepared = this.rootTextNode.prepareWithInheritedStyle(style);
@@ -357,7 +479,7 @@ index f2b77652fe2ee3d9dc41f49ed7570a2ea1d50715..98b5dfc3d33ee2d5c3df4af7350d38f3
        prepared.acknowledge();
        this._ctx.nativeScene.lifecyclePasses.refresh(this);
        this.refreshLocalSelection();
-@@ -16830,7 +16893,7 @@ class TextRenderable2 extends TextBufferRenderable2 {
+@@ -16830,7 +16878,7 @@ class TextRenderable2 extends TextBufferRenderable2 {
      return this.rootTextNode?.getChildren() ?? [];
    }
    clear() {
@@ -366,6 +488,64 @@ index f2b77652fe2ee3d9dc41f49ed7570a2ea1d50715..98b5dfc3d33ee2d5c3df4af7350d38f3
      this._text = stringToStyledText2("");
      this.rootTextNode?.clear();
      this.requestRender();
+@@ -20652,6 +20700,7 @@ class RendererThemeMode {
+   themeQueryPending = true;
+   themeOscForeground = null;
+   themeOscBackground = null;
++  lastThemeColors = null;
+   themeRefreshTimeoutId = null;
+   waiters = new Set;
+   constructor(host, clock) {
+@@ -20701,7 +20750,7 @@ class RendererThemeMode {
+   handleSequence(sequence) {
+     if (sequence === "\x1B[?997;1n" || sequence === "\x1B[?997;2n") {
+       this.requestThemeOscColors();
+-      return { handled: true, changedMode: null };
++      return { handled: true, changedMode: null, changedColors: false };
+     }
+     let handledOscThemeResponse = false;
+     let match;
+@@ -20716,18 +20765,21 @@ class RendererThemeMode {
+       }
+     }
+     if (!handledOscThemeResponse) {
+-      return { handled: false, changedMode: null };
++      return { handled: false, changedMode: null, changedColors: false };
+     }
+     if (!this.themeQueryPending) {
+-      return { handled: true, changedMode: null };
++      return { handled: true, changedMode: null, changedColors: false };
+     }
+     if (!this.themeOscForeground || !this.themeOscBackground) {
+-      return { handled: true, changedMode: null };
++      return { handled: true, changedMode: null, changedColors: false };
+     }
+     const nextMode = inferThemeModeFromBackgroundColor(this.themeOscBackground);
+     const changedMode = this.applyThemeMode(nextMode);
++    const colors = `${this.themeOscForeground}:${this.themeOscBackground}`;
++    const changedColors = this.lastThemeColors !== colors;
++    this.lastThemeColors = colors;
+     this.completeThemeQuery();
+-    return { handled: true, changedMode };
++    return { handled: true, changedMode, changedColors };
+   }
+   clearThemeRefreshTimeout() {
+     if (this.themeRefreshTimeoutId === null) {
+@@ -21573,11 +21625,13 @@ Captured external output:
+       }, this.clock);
+       this.themeModeHandler = (sequence) => {
+         const result = this.themeModeState.handleSequence(sequence);
+-        if (result.changedMode) {
++        if (result.changedColors) {
+           this.clearPaletteCache();
+           if (this.shouldSyncNativePaletteState() || this.listenerCount("palette" /* PALETTE */) > 0) {
+             this.refreshPalette();
+           }
++        }
++        if (result.changedMode) {
+           this.emit("theme_mode" /* THEME_MODE */, result.changedMode);
+         }
+         return result.handled;
 diff --git a/index.bun.js b/index.bun.js
 index 7b7ab4029fc44bb9984e05d365d0e314cb680f94..8da8cbc7e09ec58a18358f62049ecac091fa0330 100644
 --- a/index.bun.js
@@ -498,3 +678,23 @@ index 10952babfd007393c116b052dd387d3a7d7cedc9..afd690071aa32a7a1c7fc9e535683606
      get content(): TextTableContent;
      set content(value: TextTableContent);
      get wrapMode(): "none" | "char" | "word";
+diff --git a/renderer-theme-mode.d.ts b/renderer-theme-mode.d.ts
+index 5e2677ec5d04836cf7a0d1f472f3bda8fea5c2c5..769369f3a4e93a3759b7de4d572ca0512ba7a5af 100644
+--- a/renderer-theme-mode.d.ts
++++ b/renderer-theme-mode.d.ts
+@@ -11,6 +11,7 @@ export declare class RendererThemeMode {
+     private themeQueryPending;
+     private themeOscForeground;
+     private themeOscBackground;
++    private lastThemeColors;
+     private themeRefreshTimeoutId;
+     private waiters;
+     constructor(host: RendererThemeModeHost, clock: Clock);
+@@ -21,6 +22,7 @@ export declare class RendererThemeMode {
+     handleSequence(sequence: string): {
+         handled: boolean;
+         changedMode: ThemeMode | null;
++        changedColors: boolean;
+     };
+     private clearThemeRefreshTimeout;
+     private completeThemeQuery;
