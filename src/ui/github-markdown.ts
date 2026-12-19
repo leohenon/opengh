@@ -12,7 +12,7 @@ import remarkStringify from "remark-stringify"
 import { unified } from "unified"
 import { SKIP, visit } from "unist-util-visit"
 import { referenceLinkChunks } from "./reference-links"
-import { imageFilename, imageWidthMarker } from "./markdown-images"
+import { imageFilename, imageWidthMarker, isLogoImage } from "./markdown-images"
 import { isGitHubAttachmentPath } from "./markdown-image-source"
 import { anchorMarker, sourceLineAnchor, type MarkdownCodeSource, type MarkdownSourceMap } from "./markdown-anchors"
 
@@ -441,6 +441,7 @@ function headingImageLines() {
 
 function terminalMedia(options: { preserveImages?: boolean } = {}) {
   return (tree: Root, file: { data: Record<string, unknown> }) => {
+    const renderImages = file.data.renderImages !== false
     visit(tree, "comment", (_node, index, parent) => {
       if (index === undefined || !parent) return
       parent.children.splice(index, 1)
@@ -478,11 +479,19 @@ function terminalMedia(options: { preserveImages?: boolean } = {}) {
       return true
     }
     const widthHint = (image: Element) => (file.data.layoutHints ? imageWidthMarker(property(image, "width")) : "")
-    const caption = (image: Element, label: string, source: string, element = image, href = ""): ElementContent => {
-      const target = href || source
-      const src = safeTarget(source)
-      if (!isBadgeImage(property(image, "src"), label) && standalone(element) && src) {
-        const description = property(image, "alt").trim() || property(image, "title").trim()
+    const caption = (image: Element, label: string, element = image, href = ""): ElementContent => {
+      const src = safeTarget(property(image, "src"))
+      const target = href || src
+      const filename = imageFilename(src).toLowerCase()
+      const description = [property(image, "alt"), property(image, "title")]
+        .map((text) => text.trim())
+        .find(
+          (text) =>
+            text && !/^image$|^\S+\.(?:avif|bmp|gif|ico|jpe?g|png|svgz?|tiff?|webp)$/i.test(text) && text.toLowerCase() !== filename,
+        )
+      const logo = isLogoImage(src, description ?? label)
+      // Keep standalone logos as tokens so the renderer can collapse them without losing their source anchors.
+      if (!isBadgeImage(src, label) && src && (renderImages || description || logo) && standalone(element)) {
         // A linked picture can lose its wrappers during conversion. Keep the
         // nearest alignment on the replacement image so inner overrides survive.
         let align = ""
@@ -496,15 +505,18 @@ function terminalMedia(options: { preserveImages?: boolean } = {}) {
           properties: {
             src,
             ...(align ? { align } : {}),
-            alt: widthHint(image) + description,
-            // A linked image opens its enclosing link, but its filename comes from the image source.
-            ...(!description ? { title: imageFilename(property(image, "src") || target) || "open image" } : {}),
+            alt: widthHint(image) + (description ?? (logo ? label : "")),
           },
           children: [],
         }
         return href ? { type: "element", tagName: "a", properties: { href }, children: [picture] } : picture
       }
-      return imageCaption(label, target)
+      if (logo || (!renderImages && !description)) return { type: "text", value: "" }
+      const text = description ?? (target ? "Open image" : "")
+      for (let parent = parents.get(element); parent?.type === "element"; parent = parents.get(parent)) {
+        if (parent.tagName === "a") return { type: "text", value: text }
+      }
+      return renderImages && description ? imageCaption(text, target) : replacement(text, target)
     }
     const presentationGroups = new WeakSet<Element>()
     visit(tree, "element", (element) => {
@@ -516,7 +528,10 @@ function terminalMedia(options: { preserveImages?: boolean } = {}) {
     // row. Badges inside prose, headings, lists and tables stay hidden.
     const badgeRows = new WeakSet<Element>()
     const imageLabel = (image: Element) => property(image, "alt") || property(image, "title") || "image"
-    if (!options.preserveImages)
+    // In discussions, a description like "Coverage" alone does not make an attachment a badge.
+    const handleAsBadge = (image: Element, label: string) =>
+      options.preserveImages ? !renderImages && isBadgeImage(property(image, "src"), "") : isBadgeImage(property(image, "src"), label)
+    if (renderImages && !options.preserveImages)
       visit(tree, "element", (block) => {
         if (!["p", "div", "center"].includes(block.tagName)) return
         for (let parent = parents.get(block); parent?.type === "element"; parent = parents.get(parent))
@@ -560,13 +575,13 @@ function terminalMedia(options: { preserveImages?: boolean } = {}) {
       if (tag === "a") {
         const href = safeTarget(property(element, "href"))
         const image = firstDescendant(element, "img")
-        if (image) {
+        if (image && !textContent(element).trim()) {
           const label = imageLabel(image)
-          if (!options.preserveImages && isBadgeImage(property(image, "src"), label)) {
+          if (handleAsBadge(image, label)) {
             parent.children[index] = badge(image, element.position)
             return SKIP
           }
-          const link = { ...caption(image, label, property(image, "src"), element, href), position: element.position }
+          const link = { ...caption(image, label, element, href), position: element.position }
           parent.children[index] =
             parent.type === "element" && presentationGroups.has(parent)
               ? { type: "element", tagName: "p", properties: {}, children: [link], position: element.position }
@@ -586,11 +601,11 @@ function terminalMedia(options: { preserveImages?: boolean } = {}) {
 
       if (tag === "img") {
         const label = imageLabel(element)
-        if (!options.preserveImages && isBadgeImage(property(element, "src"), label)) {
+        if (handleAsBadge(element, label)) {
           parent.children[index] = badge(element, element.position)
           return
         }
-        parent.children[index] = { ...caption(element, label, property(element, "src")), position: element.position }
+        parent.children[index] = { ...caption(element, label), position: element.position }
         return SKIP
       }
 
@@ -1068,6 +1083,7 @@ export function normalizeGitHubMarkdown(
   value: string,
   options: {
     preserveImages?: boolean
+    renderImages?: boolean
     colorScheme?: "dark" | "light"
     lineBreaks?: "all" | "unwrapped"
     codePanels?: boolean
@@ -1097,6 +1113,7 @@ export function normalizeGitHubMarkdown(
       value,
       data: {
         layoutHints: options.layoutHints,
+        renderImages: options.renderImages,
         colorScheme: options.colorScheme,
         documentAnchors: options.anchors,
         sourceMap: options.sourceMap,

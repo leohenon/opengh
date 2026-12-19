@@ -337,11 +337,11 @@ test("references, image captions, nested fences, and plain-text documents keep t
       const frame = view.captureCharFrame()
       expect(frame).toContain("#11126")
       expect(frame).not.toContain("\\#11126")
-      expect(frame).toContain("│ image")
-      expect(frame).toContain("│ Screenshot")
+      expect(frame).not.toContain("│ image")
+      expect(frame).toContain("Screenshot")
       const imageAnchor = await resolveAnchor?.("L3")
       expect(imageAnchor).toBeDefined()
-      expect(imageAnchor!.node.y + imageAnchor!.row).toBe(frame.split("\n").findIndex((row) => row.includes("│ image")))
+      expect(imageAnchor!.node.y + imageAnchor!.row).toBe(frame.split("\n").findIndex((row) => row.includes("Screenshot")))
       expect(frame).not.toContain("Image:")
       expect(frame).not.toContain("```")
       const codes = codeBlocks(view.renderer.root)
@@ -356,9 +356,8 @@ test("references, image captions, nested fences, and plain-text documents keep t
       const reference = spans.find((span) => span.text.includes("#11126"))!
       const link = spans.find((span) => span.text === "the guide")!
       expect(reference.fg.equals(link.fg)).toBe(true)
-      const marker = spans.find((span) => span.text.trim() === "image")!
-      const caption = spans.find((span) => span.text === "Screenshot")!
-      expect(marker.fg.equals(caption.fg)).toBe(false)
+      const caption = spans.find((span) => span.text.trim() === "Screenshot")!
+      expect(link.fg.equals(caption.fg)).toBe(true)
       const inline = spans.find((span) => span.text.trim() === "nested")!
       const prose = spans.find((span) => span.text.includes("option links"))!
       expect(inline.fg.equals(prose.fg)).toBe(true)
@@ -789,8 +788,7 @@ test("minimal Markdown switches live without losing structure, links, or literal
     await settle(view)
     expect(json().screenY - json().parent!.screenY).toBe(2)
     expect(view.captureCharFrame()).toContain("─")
-    for (const text of ["Completed task", "Pending task", "│ Screenshot", "Static form text"])
-      expect(view.captureCharFrame()).toContain(text)
+    for (const text of ["Completed task", "Pending task", "Screenshot", "Static form text"]) expect(view.captureCharFrame()).toContain(text)
     expect(view.captureCharFrame()).not.toContain("Hidden control")
     setStyle("minimal")
     for (const appearance of ["dark", "light"] as const) {
@@ -808,7 +806,7 @@ test("minimal Markdown switches live without losing structure, links, or literal
         "## Literal heading",
       ])
         expect(frame).toContain(text)
-      for (const text of ["Completed task", "Pending task", "│ Screenshot", "Static form text"]) expect(frame).toContain(text)
+      for (const text of ["Completed task", "Pending task", "Screenshot", "Static form text"]) expect(frame).toContain(text)
       expect(frame).not.toContain("Hidden control")
       expect(frame).not.toContain("local-file")
       expect(codeBlocks(view.renderer.root).find((block) => block.filetype === "html")?.plainText).toBe(
@@ -816,13 +814,6 @@ test("minimal Markdown switches live without losing structure, links, or literal
       )
       expect(frame).not.toContain("https://example.com")
       expect(frame).not.toMatch(/[─┌└]/)
-      // Image borders identify media even when decorative Markdown borders are off.
-      expect(
-        frame
-          .split("\n")
-          .filter((row) => row.includes("│"))
-          .map((row) => row.trim()),
-      ).toEqual(["│ image", "│ Screenshot"])
       expect(frame.split("\n").some((row) => row.trim() === "json")).toBe(false)
       expect(json().screenY - json().parent!.screenY).toBe(0)
       expect(json().plainText).toBe('{\n  "enabled": true, "count": 12\n}')
@@ -1345,7 +1336,7 @@ test("unavailable images keep clickable captions and no preview space", async ()
   const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
     async () => new Response(null, { status: 404 }),
   )
-  const view = await testRender(() => <MarkdownSample content={`![Unavailable](${unavailable})\n\n![External](${external})`} />, {
+  const view = await testRender(() => <MarkdownSample content={`![](${unavailable})\n\n![External](${external})`} />, {
     width: 40,
     height: 12,
     environment: { OPENTUI_IMAGE_PROTOCOL: "blocks" },
@@ -1355,11 +1346,11 @@ test("unavailable images keep clickable captions and no preview space", async ()
     expect(fetchImage.mock.calls.map(([url]) => String(url))).toEqual([unavailable])
     const rows = view.captureCharFrame().split("\n")
     for (const [caption, url] of [
-      ["Unavailable", unavailable],
+      ["Open image", unavailable],
       ["External", external],
     ] as const) {
       const y = rows.findIndex((line) => line.includes(caption))
-      expect(rows[y - 1]).toContain("│ image")
+      expect(rows[y]!.trim()).toBe(caption)
       expect(view.renderer.getLinkAt(rows[y]!.indexOf(caption), y)).toBe(url)
     }
   } finally {
@@ -1405,7 +1396,7 @@ test("the image preference switches live between preview and linked caption with
   const view = await testRender(
     () => (
       <MarkdownProvider style="rich" renderImages={enabled()}>
-        <MarkdownSample content={`![Screenshot](${url})`} />
+        <MarkdownSample content={`![Screenshot](${url})\n\n![hidden.png](hidden.png)\n\nAfter`} anchorRef={() => {}} />
       </MarkdownProvider>
     ),
     { width: 40, height: 12, environment: { OPENTUI_IMAGE_PROTOCOL: "blocks" } },
@@ -1418,7 +1409,14 @@ test("the image preference switches live between preview and linked caption with
   try {
     await settle(view)
     const off = captionRow()
-    expect(off).toBeGreaterThanOrEqual(0)
+    expect(off).toBe(0)
+    expect(
+      view
+        .captureCharFrame()
+        .split("\n")
+        .slice(0, 3)
+        .map((row) => row.trimEnd()),
+    ).toEqual(["Screenshot", "", "After"])
     expect(fetchImage).not.toHaveBeenCalled()
     setEnabled(true)
     await settle(view)
@@ -1767,7 +1765,7 @@ test("automatic block fallback keeps the caption link without downloading the im
 test.each([
   ["Logo", "https://github.com/user-attachments/assets/123"],
   ["opengh", "https://raw.githubusercontent.com/owner/repo/main/docs/logo-dark-jetbrains.png"],
-])("a centered heading logo (%s) scales up and shows its caption only as a fallback", async (alt, url) => {
+])("a centered heading logo (%s) scales up and is hidden when previews are off", async (alt, url) => {
   const content = `<h1><p align="center"><img src="${url}" alt="${alt}" width="128"><br>Ghostty</h1>`
   const [enabled, setEnabled] = createSignal(true)
   const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
@@ -1796,11 +1794,37 @@ test.each([
     expect(view.captureCharFrame()).not.toContain(alt)
     setEnabled(false)
     await settle(view)
-    const rows = view.captureCharFrame().split("\n")
-    const y = rows.findIndex((row) => row.includes(alt))
-    expect(y).toBeGreaterThanOrEqual(0)
-    expect(view.renderer.getLinkAt(rows[y]!.indexOf(alt), y)).toBe(url)
+    const frame = view.captureCharFrame()
+    expect(frame).not.toContain(alt)
+    expect(frame).not.toContain("Open image")
+    expect(frame.split("\n")[0]!.trim()).toBe("Ghostty")
     expect(fetchImage).toHaveBeenCalledTimes(1)
+  } finally {
+    view.renderer.destroy()
+    fetchImage.mockRestore()
+  }
+})
+
+test("a failed logo preview leaves no placeholder or blank paragraph", async () => {
+  const url = "https://raw.githubusercontent.com/owner/repo/main/logo.png"
+  const fetchImage = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => Promise<Response> }, "fetch").mockImplementation(
+    async () => new Response(null, { status: 404 }),
+  )
+  const view = await testRender(() => <MarkdownSample content={`Intro\n\n[![Project name](${url})](https://example.com)\n\nOutro`} />, {
+    width: 40,
+    height: 12,
+    environment: { OPENTUI_IMAGE_PROTOCOL: "blocks" },
+  })
+  try {
+    await settle(view)
+    expect(fetchImage.mock.calls.map(([source]) => String(source))).toEqual([url])
+    expect(
+      view
+        .captureCharFrame()
+        .split("\n")
+        .slice(0, 4)
+        .map((row) => row.trimEnd()),
+    ).toEqual(["Intro", "", "Outro", ""])
   } finally {
     view.renderer.destroy()
     fetchImage.mockRestore()

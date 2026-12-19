@@ -2,7 +2,6 @@ import {
   BoxRenderable,
   CodeRenderable,
   MarkdownRenderable,
-  measureEditText,
   StyledText,
   TextRenderable,
   TextTableRenderable,
@@ -23,7 +22,7 @@ import {
   type GitHubMarkdownContext,
 } from "../github-markdown"
 import { compactLinkChunks, compactMarkdownLinks } from "../markdown-links"
-import { fitImageFilename, imageFilename, imageWidthHint } from "../markdown-images"
+import { imageWidthHint, isLogoImage } from "../markdown-images"
 import "../markdown-parsers"
 import { useTheme } from "../theme"
 import { useMarkdownImages, useMarkdownPreference } from "../markdown-preferences"
@@ -68,6 +67,7 @@ export function GitHubMarkdown(props: {
   const { colors, theme, mode } = useTheme()
   const preference = useMarkdownPreference()
   const images = useMarkdownImages()
+  const renderImages = createMemo(() => images() && props.renderImages !== false)
   const icons = useIcons()
   const minimal = () => preference() === "minimal"
   const proxies = createMemo(() => documentImageProxies(props.context))
@@ -89,6 +89,7 @@ export function GitHubMarkdown(props: {
           ? props.content
           : normalizeGitHubMarkdown(props.content, {
               preserveImages: props.preserveImages,
+              renderImages: renderImages(),
               colorScheme: colorScheme(),
               lineBreaks: props.lineBreaks,
               codePanels: props.codePanels,
@@ -205,8 +206,11 @@ export function GitHubMarkdown(props: {
     const anchorTargets = targets
     const proseNodes = prose
     const simple = minimal()
-    const renderImages = images() && props.renderImages !== false
-    const resolveProxy = renderImages ? proxies() : undefined
+    const previews = renderImages()
+    const resolveProxy = previews ? proxies() : undefined
+    const imageSource = (href: string, allowProxy = /^https:\/\/[^?#]+\.svg(?:[?#]|$)/i.test(href)) =>
+      (previews ? markdownImageURL(href) : undefined) ??
+      (allowProxy && resolveProxy ? (signal: AbortSignal) => resolveProxy(href, signal) : undefined)
     const sign = signer()
     const scheme = colorScheme()
     const marker = imageMarker(icons())
@@ -400,30 +404,35 @@ export function GitHubMarkdown(props: {
         (images.length > 1 || isBadgeImage(images[0]!.href, images[0]!.text))
           ? images
           : undefined
-      if (badges) {
-        // A badge is an image or nothing: the row takes no space until one is displayed.
+      const logo = image && isLogoImage(image.href, stripAnchorMarkers(image.text).trim()) ? image : undefined
+      const decorativeImages = badges ?? (logo ? [logo] : undefined)
+      if (decorativeImages) {
+        // Logos and badges take no space until a preview is displayed.
         const row = new BoxRenderable(renderer, {
           width: "100%",
           height: 0,
           flexShrink: 0,
-          flexDirection: "row",
-          flexWrap: "wrap",
-          columnGap: 1,
-          justifyContent: centered ? "center" : "flex-start",
+          ...(badges ? { flexDirection: "row", flexWrap: "wrap", columnGap: 1, justifyContent: centered ? "center" : "flex-start" } : {}),
         })
         const shown = new Set<Renderable>()
-        for (const badge of renderImages ? badges : []) {
-          const url = markdownImageURL(badge.href) ?? (resolveProxy && ((signal: AbortSignal) => resolveProxy(badge.href, signal)))
+        for (const media of decorativeImages) {
+          const url = imageSource(media.href, badges ? true : undefined)
           if (!url) continue
+          const options: BoxOptions = { minWidth: 1, minHeight: 1, flexShrink: 0 }
+          if (!badges) {
+            options.width = "100%"
+            if (centered) options.alignItems = "center"
+          }
+          const kind = badges ? (isBadgeImage(media.href, media.text) ? "badge" : "inline") : "logo"
           const panel: MarkdownImagePanel = new MarkdownImagePanel(
             renderer,
-            { minWidth: 1, minHeight: 1, flexShrink: 0 },
+            options,
             url,
             (displayed) => (displayed ? shown.add(panel) : shown.delete(panel)),
             undefined,
             scheme,
-            isBadgeImage(badge.href, badge.text) ? "badge" : "inline",
-            imageWidthHint(badge.text),
+            kind,
+            imageWidthHint(media.text),
             sign,
           )
           row.add(panel)
@@ -443,58 +452,33 @@ export function GitHubMarkdown(props: {
           minWidth: 0,
           flexShrink: 0,
           flexDirection: "column",
-          ...(centered ? { alignItems: "center" } : { border: ["left"], borderColor: border, paddingLeft: 1 }),
+          ...(centered ? { alignItems: "center" } : {}),
         }
-        const direct = renderImages ? markdownImageURL(image.href) : undefined
-        const url =
-          direct ??
-          (resolveProxy && /^https:\/\/[^?#]+\.svg(?:[?#]|$)/i.test(image.href)
-            ? (signal: AbortSignal) => resolveProxy(image.href, signal)
-            : undefined)
+        const url = imageSource(image.href)
         const description = stripAnchorMarkers(image.text).trim()
-        const logo = /\b(?:logo|logotype|wordmark)\b/i.test(`${imageFilename(image.href).replaceAll("_", "-")} ${description}`)
-        const filename = image.title || "open image"
-        const linked = (text: string) => new StyledText([{ __isChunk: true, text, link: { url: link?.href ?? image.href } }])
         const caption = new TextRenderable(renderer, {
-          content: linked(description || filename),
+          content: new StyledText([{ __isChunk: true, text: description || "Open image", link: { url: link?.href ?? image.href } }]),
           textAlign: centered ? "center" : "left",
-          fg: foreground,
-          wrapMode: description ? "word" : "none",
+          fg: syntaxStyle.mergeStyles("markup.link").fg ?? foreground,
+          wrapMode: "word",
           width: "100%",
           minWidth: 0,
           flexShrink: 0,
-          ...(!description ? { height: 1 } : {}),
         })
-        const label = new TextRenderable(renderer, { content: "image", fg: muted, height: 1 })
-        const panel: BoxRenderable = url
+        const panel = url
           ? new MarkdownImagePanel(
               renderer,
               options,
               url,
-              (shown) => {
-                label.visible = !shown
-                caption.visible = !shown
-                if (centered) return
-                panel.border = shown ? false : ["left"]
-                panel.paddingLeft = shown ? 0 : 1
-              },
+              (shown) => (caption.visible = !shown),
               undefined,
               scheme,
-              logo ? "logo" : "image",
+              "image",
               imageWidthHint(image.text),
               sign,
             )
           : new BoxRenderable(renderer, options)
-        panel.add(label)
-        if (!description)
-          panel.onSizeChange = () => {
-            caption.content = linked(
-              fitImageFilename(filename, Math.max(0, panel.width - 2), (text) =>
-                measureEditText(text, { widthMethod: renderer.widthMethod }),
-              ),
-            )
-          }
-        if (description) wrapAtWhitespace(renderer, caption)
+        wrapAtWhitespace(renderer, caption)
         panel.add(caption)
         for (const { id } of markers) anchorTargets.set(id, { node: panel })
         block = panel
@@ -562,7 +546,7 @@ export function GitHubMarkdown(props: {
         ...(section && !simple ? { border: ["bottom"], borderColor: border } : {}),
       })
       if (token.type === "heading") headings.add(wrapper)
-      if (token.type === "paragraph" && !badges) {
+      if (token.type === "paragraph" && !decorativeImages) {
         paragraphs.add(wrapper)
         wrapper.onLifecyclePass = () => {
           // Core applies margins after renderNode. Settle the whole parent once,

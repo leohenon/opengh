@@ -2,7 +2,6 @@ import { expect, spyOn, test } from "bun:test"
 import {
   CodeRenderable,
   getTreeSitterClient,
-  measureEditText,
   NativeSession,
   RGBA,
   ScrollBoxRenderable,
@@ -29,7 +28,6 @@ import { defaultConfig } from "../src/config"
 import { App } from "../src/ui/app"
 import { mouseClick } from "../src/ui/mouse"
 import { waitForText } from "./fixtures/wait"
-import { fitImageFilename } from "../src/ui/markdown-images"
 import { githubDataFixture, repositoryOperationsFixture } from "./fixtures/github-data"
 
 type View = Awaited<ReturnType<typeof testRender>>
@@ -100,7 +98,7 @@ function MarkdownSample(props: { content: string }) {
   )
 }
 
-test("standalone image blocks wrap neutral clickable captions in rich and minimal Markdown", async () => {
+test("standalone image blocks wrap clickable captions in rich and minimal Markdown", async () => {
   const url = "https://example.com/screenshot.png"
   const opened: string[] = []
   const [style, setStyle] = createSignal<MarkdownStyle>("rich")
@@ -132,7 +130,7 @@ test("standalone image blocks wrap neutral clickable captions in rich and minima
         view.resize(width, 20)
         await settleMarkdown(view)
         const frame = view.captureCharFrame()
-        expect(frame).toContain("│ image")
+        expect(frame).not.toContain("│ image")
         expect(frame).toContain("A & B [screenshot]")
         expect(frame).not.toContain("▧")
         expect(frame).not.toContain(url)
@@ -140,7 +138,7 @@ test("standalone image blocks wrap neutral clickable captions in rich and minima
         if (width === 28) expect(new Set(cells.map((cell) => cell.y)).size).toBeGreaterThan(1)
         const caption = styleAt(view, cells[0]!)
         expect(caption.attributes & TextAttributes.UNDERLINE).toBe(0)
-        expect(caption.fg).toEqual(RGBA.fromHex(resolveTheme("github").text))
+        expect(caption.fg).toEqual(RGBA.fromHex(resolveTheme("github", "dark").markdownLink))
         const continuation = cells.at(-1)!
         await view.mockMouse.click(continuation.x, continuation.y)
         expect(opened.at(-1)).toBe(url)
@@ -151,47 +149,36 @@ test("standalone image blocks wrap neutral clickable captions in rich and minima
   }
 })
 
-test("image filename fallbacks truncate to one line and retain full clickable destinations after resizing", async () => {
-  const [content, setContent] = createSignal("")
+test("the Open image fallback opens the enclosing link without exposing the filename", async () => {
   const opened: string[] = []
+  const source = "https://example.com/images/long-filename.png?token=secret#preview"
+  const target = "https://example.com/view"
   const view = await testRender(
     () => (
       <ThemeProvider name="github">
         <HyperlinkProvider
-          identity="filename"
+          identity="image-fallback"
           onOpen={(url) => {
             opened.push(url)
           }}
         >
           <HyperlinkSurface>
-            <MarkdownSample content={content()} />
+            <MarkdownSample content={`[![](${source})](${target})`} />
           </HyperlinkSurface>
         </HyperlinkProvider>
       </ThemeProvider>
     ),
-    { width: 80, height: 12 },
+    { width: 28, height: 12 },
   )
   try {
-    for (const name of ["a-very-long-unbroken-screenshot-filename-for-review.png", "界".repeat(20) + ".png", "👩‍💻".repeat(10) + ".png"]) {
-      const url = `https://example.com/images/${encodeURIComponent(name)}?token=secret#preview`
-      setContent(`![](${url})`)
-      for (const width of [80, 28, 12, 80]) {
-        view.resize(width, 12)
-        await settleMarkdown(view)
-        const cells = linkCells(view, url)
-        expect(new Set(cells.map(({ y }) => y)).size).toBe(1)
-        const caption = view.captureCharFrame().split("\n")[cells[0]!.y]!.trim().replace(/^│ /, "")
-        expect(caption).toBe(fitImageFilename(name, width - 2, (text) => measureEditText(text, { widthMethod: view.renderer.widthMethod })))
-        expect(caption.endsWith(".png")).toBe(true)
-        expect(view.captureCharFrame()).not.toContain("secret")
-        await view.mockMouse.click(cells[0]!.x, cells[0]!.y)
-        expect(opened.at(-1)).toBe(url)
-      }
-    }
-    setContent("![](https://example.com/)")
     await settleMarkdown(view)
-    expect(view.captureCharFrame()).toContain("│ open image")
-    linkCells(view, "https://example.com/")
+    const frame = view.captureCharFrame()
+    expect(frame.split("\n")[0]!.trim()).toBe("Open image")
+    expect(frame).not.toContain("long-filename")
+    expect(frame).not.toContain("secret")
+    const [cell] = linkCells(view, target)
+    await view.mockMouse.click(cell!.x, cell!.y)
+    expect(opened).toEqual([target])
   } finally {
     view.renderer.destroy()
   }

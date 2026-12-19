@@ -130,7 +130,7 @@ describe("GitHub Markdown normalization", () => {
       for (const target of ["//[", "https://[", "//example.com:bad", "https://%zz/"]) {
         const source = `[broken](${target}) [reference][bad] <a href="${target}">HTML</a> ![image](${target})` + `\n\n[bad]: ${target}`
         const markdown = normalizeGitHubMarkdown(source, { context })
-        expect(markdown).toBe("broken reference HTML ▧ image")
+        expect(markdown).toBe("broken reference HTML")
         const links: unknown[] = []
         visit(unified().use(remarkParse).parse(markdown), ["link", "definition", "linkReference"], (node) => {
           links.push(node)
@@ -450,15 +450,25 @@ other/repo@abc1234 @hidden
     )
   })
 
-  test("standalone images keep descriptions separate from filename fallbacks", () => {
-    expect(normalizeGitHubMarkdown("![](images/screen%20shot.png?token=secret)")).toBe(
-      '![](images/screen%20shot.png?token=secret "screen shot.png")',
-    )
+  test("standalone images keep descriptions without inventing filename captions", () => {
+    expect(normalizeGitHubMarkdown("![](images/screen%20shot.png?token=secret)")).toBe("![](images/screen%20shot.png?token=secret)")
     expect(normalizeGitHubMarkdown("[![](images/screen.png)](https://example.com/view)")).toBe(
-      '[![](images/screen.png "screen.png")](https://example.com/view)',
+      "[![](images/screen.png)](https://example.com/view)",
     )
-    expect(normalizeGitHubMarkdown("![](https://example.com/)")).toBe('![](https://example.com/ "open image")')
     expect(normalizeGitHubMarkdown('<img alt=" " title="Useful description" src="screen.png">')).toBe("![Useful description](screen.png)")
+  })
+
+  test("disabling images keeps descriptions and drops badges and filename-only placeholders", () => {
+    const options = { renderImages: false, preserveImages: true }
+    expect(normalizeGitHubMarkdown("[![Failing build log](shot.png)](details.md)", options)).toBe(
+      "[![Failing build log](shot.png)](details.md)",
+    )
+    expect(normalizeGitHubMarkdown("See ![the failing step](shot.png) here.", options)).toBe("See [the failing step](shot.png) here.")
+    expect(normalizeGitHubMarkdown('<a href="details.md"><img src="shot.png">Details</a>', options)).toBe("[Details](details.md)")
+    expect(normalizeGitHubMarkdown("![Coverage report screenshot](shot.png)", options)).toBe("[Coverage report screenshot](shot.png)")
+    expect(
+      normalizeGitHubMarkdown("![](shot.png)\n\n![capture.png](assets/123)\n\n![image](shot.png)\n\n![CI](ci/badge.svg)", options),
+    ).toBe("")
   })
 
   test("lifts a Ghostty-style heading logo without losing the title or link", () => {
@@ -509,7 +519,7 @@ other/repo@abc1234 @hidden
     expect(normalizeGitHubMarkdown("```\nplain log output\n```", { codePanels: true })).toBe("```text\nplain log output\n```")
   })
 
-  test("preserves standalone and linked logos but filters README badges", () => {
+  test("preserves standalone logos and filters inline logo and badge placeholders", () => {
     const markdown = normalizeGitHubMarkdown(`
 <p align="center"><picture><img alt="Qdrant" src="https://example.com/docs/logo.svg"></picture></p>
 <div>
@@ -522,7 +532,7 @@ other/repo@abc1234 @hidden
 `)
 
     expect(markdown).toContain("![Qdrant](https://example.com/docs/logo.svg)")
-    expect(markdown).toContain("[OpenTUI logo](https://opentui.com)")
+    expect(markdown).not.toContain("OpenTUI logo")
     expect(markdown).not.toContain("npm version")
     expect(markdown).not.toContain("Core build status")
     expect(markdown).toContain("[![Architecture diagram](architecture.png)](https://example.com/architecture)")
