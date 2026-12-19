@@ -70,7 +70,7 @@ test("narrow status bars retain primary and recovery actions in a stable order",
       view.resize(32, 30)
       await view.flush()
       expect(footer()).toStartWith("enter open ·")
-      expect(footer()).toBe(fitStatusHints(wide, 32))
+      expect(footer()).toBe(fitStatusHints(wide, 31))
       view.resize(120, 30)
       await view.flush()
       expect(footer()).toBe(wide)

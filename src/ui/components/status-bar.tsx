@@ -24,6 +24,8 @@ export type StatusKind =
   | "marking-duplicate"
   | "updating-issue"
 
+const leftInset = 1
+
 const loadingMessages: Record<StatusKind, string> = {
   refreshing: "Refreshing…",
   "switching-branch": "Switching branch…",
@@ -76,13 +78,14 @@ export function StatusBar(props: {
 }) {
   const { colors } = useTheme()
   const dimensions = useTerminalDimensions()
+  const contentWidth = () => dimensions().width - leftInset
   const notices = useStatusNotices()
   const notice = () => props.notifications && !props.error && !loadingMessage() && notices.current()
   const showLoading = createLoadingVisibility(() => !!props.kind && !props.error)
   const hint = () => {
     if (!props.error && loadingMessage()) return ""
     const message = props.error ? `× ${props.error}` : context()
-    const available = dimensions().width - (message ? Bun.stringWidth(message) + 3 : 0)
+    const available = contentWidth() - (message ? Bun.stringWidth(message) + 3 : 0)
     return fitStatusHints(props.hint, available)
   }
   const context = () => (props.error || loadingMessage() ? undefined : props.context)
@@ -94,7 +97,7 @@ export function StatusBar(props: {
 
   const visibleTip = createMemo<string | undefined>((previous) => {
     const tip = props.tip
-    if (!tip || props.error || loadingMessage() || context() || Bun.stringWidth(tip) > dimensions().width) return undefined
+    if (!tip || props.error || loadingMessage() || context() || Bun.stringWidth(tip) > contentWidth()) return undefined
     return !props.kind || previous === tip ? tip : undefined
   })
   const updateLabel = () => (props.updateNotice ? `↑ v${props.updateNotice.latestVersion} available` : "")
@@ -102,7 +105,7 @@ export function StatusBar(props: {
     if (!props.updateNotice || props.error || loadingMessage()) return false
     const used =
       Bun.stringWidth(visibleTip() ?? "") || Bun.stringWidth(context() ?? "") + Bun.stringWidth(hint()) + (context() && hint() ? 3 : 0)
-    return used + (used ? 2 : 0) + Bun.stringWidth(updateLabel()) <= dimensions().width
+    return used + (used ? 2 : 0) + Bun.stringWidth(updateLabel()) <= contentWidth()
   }
 
   // Keep the footer row even with hints off, so loading feedback never resizes
@@ -112,6 +115,7 @@ export function StatusBar(props: {
       height={1}
       flexShrink={0}
       flexDirection="row"
+      paddingLeft={leftInset}
       overflow="hidden"
       zIndex={notice() ? 350 : (props.zIndex ?? 0)}
       backgroundColor={colors.canvas}
@@ -124,13 +128,13 @@ export function StatusBar(props: {
             <Show when={props.error}>
               {(message) => (
                 <text height={1} flexShrink={1} minWidth={0} wrapMode="none" fg={colors.red}>
-                  {fitText(`× ${message()}`, dimensions().width)}
+                  {fitText(`× ${message()}`, contentWidth())}
                 </text>
               )}
             </Show>
             <Show when={!props.error && loadingMessage()}>
               {(message) => (
-                <box width={Math.min(Bun.stringWidth(message()) + 2, dimensions().width)} height={1} flexShrink={0} overflow="hidden">
+                <box width={Math.min(Bun.stringWidth(message()) + 2, contentWidth())} height={1} flexShrink={0} overflow="hidden">
                   <LoadingLabel text={message()} />
                 </box>
               )}
@@ -138,7 +142,7 @@ export function StatusBar(props: {
             <Show when={context()}>
               {(label) => (
                 <text id="status-context" height={1} flexShrink={1} minWidth={0} wrapMode="none" fg={colors.blue}>
-                  {fitText(label(), dimensions().width)}
+                  {fitText(label(), contentWidth())}
                 </text>
               )}
             </Show>
@@ -172,7 +176,7 @@ export function StatusBar(props: {
           </>
         }
       >
-        {(current) => <StatusNotice notice={current} />}
+        {(current) => <StatusNotice notice={current} width={contentWidth()} />}
       </Show>
     </box>
   )

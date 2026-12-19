@@ -26,12 +26,15 @@ describe("Toast", () => {
       { width: 80, height: 24 },
     )
     active.push(view)
-    for (const width of [80, 18]) {
+    for (const [width, label] of [
+      [80, " Config reloaded"],
+      [15, " Config relo..."],
+    ] as const) {
       view.resize(width, 12)
       await view.flush()
       const rows = view.captureCharFrame().trimEnd().split("\n")
-      expect(rows.at(-1)).toBe("Config reloaded")
-      expect(rows[0]).toContain("Underlying content")
+      expect(rows.at(-1)).toBe(label)
+      expect(rows[0]).toStartWith("Underlying")
       expect(view.captureCharFrame()).not.toContain("q quit")
     }
   })

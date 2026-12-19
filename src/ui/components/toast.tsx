@@ -1,5 +1,5 @@
 import type { CliRenderer } from "@opentui/core"
-import { useRenderer, useTerminalDimensions } from "@opentui/solid"
+import { useRenderer } from "@opentui/solid"
 import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import { fitText } from "../format"
 import { useKeyActions } from "../keybindings"
@@ -64,12 +64,11 @@ export function Toast(props: Notice) {
   )
 }
 
-export function StatusNotice(props: { notice: Notice & { openDetails(): void } }) {
+export function StatusNotice(props: { notice: Notice & { openDetails(): void }; width: number }) {
   const { colors } = useTheme()
-  const dimensions = useTerminalDimensions()
   const content = () => props.notice.title + (props.notice.message ? `: ${props.notice.message}` : "")
   const label = () => {
-    const width = dimensions().width
+    const width = props.width
     const hint = props.notice.hint ? ` · ${props.notice.hint}` : ""
     const suffix = Bun.stringWidth(hint) + 8 <= width ? hint : ""
     return fitText((isError(props.notice) ? "× " : "") + content().replace(/\s+/g, " "), width - Bun.stringWidth(suffix)) + suffix
