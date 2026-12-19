@@ -83,10 +83,13 @@ describe("GitHub client", () => {
           forks_count: 1,
           subscribers_count: 3,
           open_issues_count: 4,
+          has_issues: false,
+          permissions: { admin: true },
           language: null,
           license: null,
           updated_at: "2026-01-01T00:00:00Z",
         },
+        "repositories/123/actions/permissions": { enabled: false },
       }),
     )
     const repo = await client.metadata("owner/repo")
@@ -96,6 +99,26 @@ describe("GitHub client", () => {
     expect(repo.url).toBe("https://github.com/owner/repo")
     expect(repo.description).toBe("No description provided.")
     expect(repo.language).toBe("Unknown")
+    expect(repo.issuesEnabled).toBe(false)
+    expect(repo.actionsEnabled).toBe(false)
+  })
+
+  test("leaves Actions availability unknown when its permissions are unreadable", async () => {
+    const client = createGitHubClient(
+      transport({
+        "repos/owner/repo": { id: 123, node_id: "R_fixture_123", permissions: { admin: true } },
+        "repositories/123/actions/permissions": new Error("Forbidden"),
+      }),
+    )
+    expect((await client.metadata("owner/repo")).actionsEnabled).toBeUndefined()
+  })
+
+  test("checks for configured workflows without loading the full list", async () => {
+    const path = "repositories/123/actions/workflows?per_page=1"
+    const check = (response: unknown) => createGitHubClient(transport({ [path]: response })).hasWorkflows(repository)
+    expect(await check({ total_count: 0, workflows: [] })).toBe(false)
+    expect(await check({ total_count: 3, workflows: [{ id: 1 }] })).toBe(true)
+    await expect(check({ total_count: 0 })).rejects.toThrow("invalid workflows response")
   })
 
   test("preserves complete commit SHAs and distinguishes authored and committed dates", async () => {

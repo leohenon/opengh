@@ -276,7 +276,7 @@ describe("opengh TUI", () => {
     expect(loaded).toEqual([target])
   })
 
-  test("a saved Actions tab keeps foreground priority while availability is pending", async () => {
+  test("a saved Actions tab loads in the foreground", async () => {
     const scopes: string[] = []
     const view = await testRender(
       () => (
@@ -1248,68 +1248,55 @@ describe("opengh TUI", () => {
     expect(view.captureCharFrame()).toContain("avoid duplicate key events")
   })
 
-  test("keeps work tabs visible while loading and when empty, and hides unavailable Actions", async () => {
+  test("keeps empty work tabs visible and hides Issues or Actions only when disabled", async () => {
     const empty = { status: "ready" as const, value: { items: [], page: 1, hasMore: false } }
     const [data, setData] = createSignal<RepositoryData>({
       ...githubDataFixture,
       runs: { status: "loading", phase: "load" },
     })
-    const [operations, setOperations] = createSignal(repositoryOperationsFixture)
-    const view = await testRender(() => <App data={data} operations={operations} />, { width: 120, height: 32 })
+    const view = await testRender(
+      () => <App data={data} operations={repositoryOperationsFixture} onCreateIssue={async () => issueDetailFixture} />,
+      { width: 120, height: 32 },
+    )
     active.push(view)
     const header = () => view.captureCharFrame().split("\n").slice(0, 5).join("\n")
     await view.flush()
-    expect(header()).toContain("Overview")
-    expect(header()).toContain("Commits")
-    expect(header()).not.toContain("Actions")
     expect(header()).toContain("3 Issues (61)")
     expect(header()).toContain("4 Pull requests (24)")
-    view.mockInput.pressKey("3")
-    await view.flush()
-    expect(view.captureCharFrame()).toContain("Open (")
-
-    setData((current) => ({ ...current, runs: empty }))
-    await view.flush()
-    expect(header()).toContain("3 Issues")
-    expect(header()).toContain("4 Pull requests")
-    expect(header()).not.toContain("Actions")
-    view.mockInput.pressKey("3")
-    await view.flush()
-    setOperations((current) => ({ ...current, refresh: { status: "loading" } }))
-    setData((current) => ({ ...current, issues: { open: empty, closed: empty }, pulls: { open: empty, closed: empty } }))
-    await view.flush()
-    expect(header()).toContain("3 Issues")
-    expect(header()).toContain("4 Pull requests")
-    setOperations(repositoryOperationsFixture)
-    await view.flush()
-    expect(header()).toContain("3 Issues (61)")
-    expect(header()).toContain("4 Pull requests (24)")
-    expect(header()).not.toContain("Actions")
-    expect(view.captureCharFrame()).toContain("No open issues")
-
-    setData((current) => ({ ...current, runs: { status: "error", phase: "load", message: "Actions unavailable" } }))
-    await view.flush()
     expect(header()).toContain("5 Actions")
+
+    setData((current) => ({
+      ...current,
+      issues: { open: empty, closed: empty },
+      pulls: { open: empty, closed: empty },
+      workCounts: { status: "ready", value: { issues: 0, pulls: 0 } },
+      runs: { ...empty, value: { ...empty.value, hasWorkflows: false } },
+    }))
+    view.mockInput.pressKey("3")
+    await view.flush()
+    expect(view.captureCharFrame()).toContain("No issues yet · c to create one")
+    view.mockInput.pressKey("4")
+    await view.flush()
+    expect(view.captureCharFrame()).toContain("No pull requests yet")
     view.mockInput.pressKey("5")
     await view.flush()
-    expect(view.captureCharFrame()).toContain("Actions unavailable")
-    setData((current) => ({
-      ...current,
-      runs: empty,
-      issues: { open: empty, closed: githubDataFixture.issues.closed },
-      pulls: { open: empty, closed: githubDataFixture.pulls.closed },
-    }))
+    expect(view.captureCharFrame()).toContain("No workflows configured")
+
+    setData((current) => ({ ...current, runs: { ...empty, value: { ...empty.value, hasWorkflows: true } } }))
     await view.flush()
-    expect(header()).toContain("Issues")
-    expect(header()).toContain("Pull requests")
+    expect(view.captureCharFrame()).toContain("No workflow runs yet")
+    setData((current) => ({ ...current, runs: { status: "error", phase: "load", message: "Couldn't load Actions" } }))
+    await view.flush()
+    expect(header()).toContain("5 Actions")
+    expect(view.captureCharFrame()).toContain("Couldn't load Actions")
+
+    setData((current) => ({ ...current, repo: { ...current.repo, actionsEnabled: false, issuesEnabled: false } }))
+    await view.flush()
+    expect(header()).not.toContain("Actions")
+    expect(header()).not.toContain("Issues")
+    expect(header()).toContain("3 Pull requests")
     expect(view.captureCharFrame()).toContain("anomalyco/opentui")
-    setData((current) => ({
-      ...current,
-      issues: { open: { status: "ready", value: { items: [], page: 1, hasMore: true } }, closed: empty },
-      pulls: { open: empty, closed: empty },
-    }))
-    await view.flush()
-    expect(header()).toContain("Issues") // A partial page is not proof that a section is empty.
+    expect(view.captureCharFrame()).not.toContain("Couldn't load Actions")
   })
 
   test("loads more commits and workflow runs near list ends", async () => {
@@ -2538,7 +2525,9 @@ test.each(["available", "empty", "error", "user-navigated", "user-clicked-overvi
           data={data}
           operations={repositoryOperationsFixture}
           initialPage="actions"
-          onNavigationChange={({ page }) => pages.push(page)}
+          onNavigationChange={({ page }) => {
+            if (pages.at(-1) !== page) pages.push(page)
+          }}
         />
       ),
       { width: 120, height: 32 },
@@ -2548,11 +2537,11 @@ test.each(["available", "empty", "error", "user-navigated", "user-clicked-overvi
     const frame = () => view.captureCharFrame()
     expect(frame()).not.toContain("stars")
     expect(frame()).not.toContain("README")
-    expect(pages).toEqual([])
+    expect(pages).toEqual(["actions"])
     if (outcome === "available") {
       await Bun.sleep(230)
       await view.flush()
-      expect(frame()).toContain("Loading Actions")
+      expect(frame()).toContain("Loading workflow runs")
       expect(frame()).not.toContain("stars")
     }
     if (outcome === "user-navigated") {
@@ -2576,16 +2565,18 @@ test.each(["available", "empty", "error", "user-navigated", "user-clicked-overvi
             : githubDataFixture.runs,
     }))
     await view.flush()
-    expect(frame()).not.toContain("Loading Actions")
-    if (outcome === "available" || outcome === "error") {
-      expect(frame()).toContain(outcome === "available" ? "Publish v0.4.5" : "Could not load workflow runs")
+    expect(frame()).not.toContain("Loading workflow runs")
+    if (outcome === "available" || outcome === "error" || outcome === "empty") {
+      const content =
+        outcome === "available" ? "Publish v0.4.5" : outcome === "empty" ? "No workflow runs yet" : "Could not load workflow runs"
+      expect(frame()).toContain(content)
       expect(pages).toEqual(["actions"])
-    } else if (outcome === "empty" || outcome === "user-clicked-overview") {
+    } else if (outcome === "user-clicked-overview") {
       expect(frame()).toContain("stars")
-      expect(pages).toEqual(["overview"])
+      expect(pages).toEqual(["actions", "overview"])
     } else {
       expect(frame()).toContain("ScrollBox loses focus")
-      expect(pages).toEqual(["issues"])
+      expect(pages).toEqual(["actions", "issues"])
     }
   },
 )

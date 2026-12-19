@@ -7,6 +7,8 @@ export type Repo = {
   description: string
   visibility: string
   defaultBranch: string
+  issuesEnabled?: boolean
+  actionsEnabled?: boolean
   stars: number
   forks: number
   watchers: number

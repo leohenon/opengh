@@ -114,7 +114,6 @@ import { TemplatePicker } from "./components/template-picker"
 import { NewPullDialog, pullHeadRef, type PullPush, type PullSides } from "./components/new-pull-dialog"
 import { pullMergeBlocker } from "../pull-merge"
 import { Help } from "./components/help"
-import { LoadingText } from "./components/loading-text"
 import { Settings } from "./components/settings"
 import { StatusBar, type StatusKind } from "./components/status-bar"
 import type { UpdateNotice } from "../update-check"
@@ -335,8 +334,7 @@ function AppContent(props: AppProps) {
   const { colors } = useTheme()
   const dimensions = useTerminalDimensions()
   // Startup intent and preferences are sampled once; later writes must not navigate.
-  const focusLaunch = props.focus ?? false
-  const [focus, setFocus] = createSignal(focusLaunch)
+  const [focus, setFocus] = createSignal(props.focus ?? false)
   const openFullApp = () => {
     if (!focus()) return false
     setFocus(false)
@@ -348,15 +346,7 @@ function AppContent(props: AppProps) {
   const homePage: Page = props.code ? "code" : "overview"
   const resolvePage = (page: Page) => (page === "overview" ? homePage : page)
   const initialPage = resolvePage(initialNavigation?.page ?? props.initialPage ?? homePage)
-  const requestedActions =
-    props.initialState?.page === "actions" ||
-    !!props.initialState?.details?.actions ||
-    initialNavigation?.page === "actions" ||
-    initialDetail?.kind === "run"
-  const [initialPagePending, setInitialPagePending] = createSignal(
-    !focus() && !props.initialState && !initialNavigation && initialPage === "actions",
-  )
-  const initialState: NavigationState = { page: initialPagePending() ? homePage : initialPage }
+  const initialState: NavigationState = { page: initialPage }
   let startingState = props.initialState ?? (initialDetail ? openDetail(initialState, initialDetail) : initialState)
   if (startingState.page !== resolvePage(startingState.page)) startingState = { ...startingState, page: resolvePage(startingState.page) }
   if (initialNavigation?.diff) startingState = openDiff(startingState, initialNavigation.diff)
@@ -507,8 +497,8 @@ function AppContent(props: AppProps) {
     return path ? { path, branch: branch() } : restoringCodeFile()
   })
   createEffect(
-    on([navigation, initialPagePending, codeFileLocation], ([state, pending, codeFile]) => {
-      if (!pending) props.onNavigationChange?.(state.page === "code" ? { ...state, codeFile } : state)
+    on([navigation, codeFileLocation], ([state, codeFile]) => {
+      props.onNavigationChange?.(state.page === "code" ? { ...state, codeFile } : state)
     }),
   )
   const diffTarget = () => navigation().diffs?.[page()]
@@ -517,7 +507,6 @@ function AppContent(props: AppProps) {
     return layout === "auto" ? undefined : layout
   }
   const visibleScope = createMemo<RepositoryScope>(() => {
-    if (initialPagePending()) return initialPage
     const current = navigation()
     return current.details?.[current.page] || current.diffs?.[current.page] ? "detail" : resolvePage(current.page)
   })
@@ -1782,43 +1771,23 @@ function AppContent(props: AppProps) {
   const pullSummary = createMemo(() => listed([data().pulls.open, data().pulls.closed], (item) => item.number === pullNumber()))
   const commitSummary = createMemo(() => listed([data().commits], (item) => item.sha === commitSha()))
   const runSummary = createMemo(() => listed([data().runs], (item) => item.id === runId()))
-  const supportedTabs = () => tabs.filter((tab) => tab.page !== (props.code ? "overview" : "code"))
-  const baseTabs = requestedActions || focus() ? supportedTabs() : supportedTabs().filter((tab) => tab.page !== "actions")
-  const sectionAvailable = (...resources: ResourceState<{ items: readonly unknown[]; hasMore: boolean }>[]) =>
-    resources.some(
-      (resource) => resource.status === "error" || Boolean(resource.value && (resource.value.items.length > 0 || resource.value.hasMore)),
+  const visibleTabs = createMemo(() => {
+    const { issuesEnabled, actionsEnabled } = data().repo
+    return tabs.filter(
+      (tab) =>
+        tab.page !== (props.code ? "overview" : "code") &&
+        (tab.page !== "issues" || issuesEnabled !== false) &&
+        (tab.page !== "actions" || actionsEnabled !== false),
     )
-  const navigationTabs = createMemo<{ repository: string; tabs: typeof tabs; resolved: boolean }>(
-    (previous) => {
-      const current = data()
-      const repository = current.repo.nameWithOwner
-      const conditional = [current.issues.open, current.issues.closed, current.pulls.open, current.pulls.closed, current.runs]
-      const pending = operations().refresh.status === "loading" || conditional.some((resource) => resource.status === "loading")
-      // Freeze availability across partial refresh responses; unknown initial tabs stay hidden until availability is known.
-      if (pending && previous.repository === repository && previous.resolved) return previous
-      if (pending && conditional.some((resource) => resource.value === undefined)) return { repository, tabs: baseTabs, resolved: false }
-      const available = supportedTabs().filter((tab) => {
-        if (tab.page === "actions")
-          return (
-            requestedActions ||
-            !!current.workFinds?.actions ||
-            (focusLaunch && navigation().page === "actions") ||
-            sectionAvailable(current.runs)
-          )
-        return true
-      })
-      if (
-        previous.repository === repository &&
-        previous.resolved &&
-        available.length === previous.tabs.length &&
-        available.every((tab, index) => tab.page === previous.tabs[index]?.page)
-      )
-        return previous
-      return { repository, tabs: available, resolved: true }
-    },
-    { repository: "", tabs: baseTabs, resolved: false },
-  )
-  const visibleTabs = () => navigationTabs().tabs
+  })
+  const workEmpty = (kind: "issues" | "pulls") => {
+    const current = data()
+    const { open, closed } = current[kind]
+    return (
+      !current.workFinds?.[kind] &&
+      [open, closed].every((resource) => resource.status === "ready" && !resource.value.items.length && !resource.value.hasMore)
+    )
+  }
   const overviewDocuments = () => data().documents.value ?? []
   const viewableOverviewDocuments = () => [...overviewDocuments(), ...(data().linkedDocuments ?? [])]
   const currentOverviewDocument = createMemo(
@@ -2061,18 +2030,10 @@ function AppContent(props: AppProps) {
     }
   })
 
-  createEffect(() => {
-    if (!initialPagePending() || !navigationTabs().resolved) return
-    batch(() => {
-      if (visibleTabs().some((tab) => tab.page === initialPage)) setNavigation((state) => navigate(state, initialPage))
-      setInitialPagePending(false)
-    })
-  })
-
   createEffect(on(page, (current) => props.onPageChange?.(current), { defer: true }))
 
   createEffect(() => {
-    if (visibleTabs().some((tab) => tab.page === page())) return
+    if (navigation().details?.[page()] || diffTarget() || visibleTabs().some((tab) => tab.page === page())) return
     setNavigation((state) => navigate(back(state), homePage))
     if (
       overlay() === "issue-references" ||
@@ -2155,11 +2116,7 @@ function AppContent(props: AppProps) {
         if (!loaded || !sameDiff(loaded, diff)) void props.onLoadDiff?.(diff)
       }
     })
-  const selectPage = (next: Page) =>
-    batch(() => {
-      setInitialPagePending(false)
-      restoreNavigation(navigate(navigation(), next))
-    })
+  const selectPage = (next: Page) => restoreNavigation(navigate(navigation(), next))
   const atEntry = () => !!props.onReturnToRepository && atRepositoryEntry(navigation(), repositoryEntry)
   const canGoBack = () =>
     Boolean(diffTarget() || codeBack() || atEntry() || navigation().details?.[page()] || navigation().pageOrigin?.page === page())
@@ -2176,7 +2133,7 @@ function AppContent(props: AppProps) {
     else restoreNavigation(back(navigation()))
   }
   const selectHeaderPage = (next: Page) => {
-    if (initialPagePending() || next !== page()) return selectPage(next)
+    if (next !== page()) return selectPage(next)
     goBack()
   }
   const movePage = (delta: number) => {
@@ -2197,7 +2154,7 @@ function AppContent(props: AppProps) {
     void props.onRefreshRecentRepositories?.().catch(() => {})
   }
   const filterKind = (): FilterKind | undefined => {
-    if (diffTarget() || activeIssueNumber() || activePullNumber() || activeRunId() || initialPagePending()) return
+    if (diffTarget() || activeIssueNumber() || activePullNumber() || activeRunId()) return
     const current = page()
     if (current === "actions") return current
     if (props.onWorkFindChange && (current === "issues" || current === "pulls")) return current
@@ -2221,7 +2178,7 @@ function AppContent(props: AppProps) {
     if (overlay() !== undefined || !kind) return false
     setFindDraft({ kind, query: filterQuery(kind) })
   }
-  const canOpenNewIssue = () => page() === "issues" && !diffTarget() && !activeIssueNumber()
+  const canOpenNewIssue = () => page() === "issues" && data().repo.issuesEnabled !== false && !diffTarget() && !activeIssueNumber()
   const newIssueDrafts = props.newIssueDrafts ?? createComposeDrafts({ storage: false })
   const [newIssueDraft, setNewIssueDraft] = createSignal<ComposeDraft>()
   const [newIssueTemplates, setNewIssueTemplates] = createSignal<IssueTemplate[]>()
@@ -2678,7 +2635,6 @@ function AppContent(props: AppProps) {
       shortcutTipDismissed() ||
       config().showStatusBarHints ||
       overlay() !== undefined ||
-      initialPagePending() ||
       activeResource()?.status !== "ready"
     )
       return undefined
@@ -3157,7 +3113,6 @@ function AppContent(props: AppProps) {
       }
       if (documentId) {
         batch(() => {
-          setInitialPagePending(false)
           setOverlay()
           if (props.code) {
             void props.code.root()
@@ -3224,7 +3179,6 @@ function AppContent(props: AppProps) {
         return
       }
       batch(() => {
-        setInitialPagePending(false)
         setOverlay()
         const detail = initial.detail
         if (detail?.kind === "commit") openCommit(detail.sha)
@@ -3391,7 +3345,7 @@ function AppContent(props: AppProps) {
                       <Show when={!focus() && !props.tabBarHidden && !(config().diffFullscreen && diffTarget())}>
                         <Header
                           repo={data().repo}
-                          page={initialPagePending() ? undefined : page()}
+                          page={page()}
                           tabs={visibleTabs()}
                           workCounts={data().workCounts}
                           compact={config().compactHeader}
@@ -3423,13 +3377,8 @@ function AppContent(props: AppProps) {
                         )}
                       </Show>
                       <box {...pageMouse} flexGrow={1} minHeight={0} flexDirection="column">
-                        <Show when={initialPagePending()}>
-                          <box flexGrow={1} alignItems="center" justifyContent="center">
-                            <LoadingText text="Loading Actions…" />
-                          </box>
-                        </Show>
-                        <SearchSurface active={!diffTarget() && !initialPagePending()} searchActive={page() !== "code"}>
-                          <Show when={!props.code && !initialPagePending() && mountList("overview")}>
+                        <SearchSurface active={!diffTarget()} searchActive={page() !== "code"}>
+                          <Show when={!props.code && mountList("overview")}>
                             <RetainedPane visible={page() === "overview"}>
                               <RepositoryOverview />
                             </RetainedPane>
@@ -3508,6 +3457,8 @@ function AppContent(props: AppProps) {
                                 kind="issue"
                                 state={issueState()}
                                 find={data().workFinds?.issues}
+                                emptyRepository={workEmpty("issues")}
+                                createShortcut={props.onCreateIssue && canOpenNewIssue() ? keys.key("work.create") : undefined}
                                 filterBar={<ListFilter kind="issues" subject="issues" placeholder="label:bug author:@me assignee:@me" />}
                                 onStateChange={setIssueState}
                                 counts={issueCounts()}
@@ -3532,6 +3483,8 @@ function AppContent(props: AppProps) {
                                 kind="pull"
                                 state={pullState()}
                                 find={data().workFinds?.pulls}
+                                emptyRepository={workEmpty("pulls")}
+                                createShortcut={props.onCreatePull && canOpenNewPull() ? keys.key("work.create") : undefined}
                                 filterBar={
                                   <ListFilter kind="pulls" subject="pull requests" placeholder="label:bug review-requested:@me -is:draft" />
                                 }

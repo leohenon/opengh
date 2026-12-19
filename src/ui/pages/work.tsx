@@ -18,6 +18,8 @@ export function WorkScreen(props: {
   kind: "issue" | "pull"
   state: ListState
   find?: string
+  emptyRepository?: boolean
+  createShortcut?: string
   filterBar?: JSX.Element
   counts: { open: string; closed: string }
   resource: ResourceState<Paginated<IssueSummary | PullRequestSummary>>
@@ -43,6 +45,7 @@ export function WorkScreen(props: {
     return ` (${value === "…" ? dots() : value})`
   }
   const merged = (entry: IssueSummary | PullRequestSummary) => props.kind === "pull" && "merged" in entry && entry.merged
+  const subject = () => (props.kind === "issue" ? "issues" : "pull requests")
   const entryColor = (entry: IssueSummary | PullRequestSummary) => {
     if (merged(entry)) return colors.purple
     if (props.kind === "pull" && "merged" in entry && entry.draft && entry.state === "open") return colors.muted
@@ -90,7 +93,7 @@ export function WorkScreen(props: {
         </box>
       }
     >
-      <ResourceStateView resource={props.resource} loadingLabel={`Loading ${props.kind === "pull" ? "pull requests" : "issues"}…`}>
+      <ResourceStateView resource={props.resource} loadingLabel={`Loading ${subject()}…`}>
         {(page) => (
           <SelectableList
             items={page().items}
@@ -98,7 +101,11 @@ export function WorkScreen(props: {
             active={props.active && props.interactive}
             showScrollbar={props.showScrollbar}
             resetKey={`${props.state}:${props.find ?? ""}`}
-            empty={`No ${props.state} ${props.kind === "issue" ? "issues" : "pull requests"}${props.find ? " found" : page().hasMore ? " loaded yet" : ""}`}
+            empty={
+              props.emptyRepository
+                ? `No ${subject()} yet${props.createShortcut ? ` · ${props.createShortcut} to create one` : ""}`
+                : `No ${props.state} ${subject()}${props.find ? " found" : page().hasMore ? " loaded yet" : ""}`
+            }
             onEndReached={props.onEndReached}
             onContextMenu={props.onContextMenu}
             onActivate={props.onOpen}

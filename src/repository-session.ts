@@ -27,6 +27,7 @@ import {
   loadGitHubPulls,
   loadGitHubRunFilter,
   loadGitHubRuns,
+  loadGitHubHasWorkflows,
   loadGitHubRun,
   loadGitHubRunJobs,
   createGitHubIssue,
@@ -211,6 +212,7 @@ export type RepositoryLoaders = {
   runJobs?(repository: RepositoryTarget, id: number, attempt: number, page?: number, options?: RequestOptions): Promise<Page<WorkflowJob>>
   runFilter?: typeof loadGitHubRunFilter
   runs(repository: RepositoryTarget, page?: number, options?: RequestOptions, filter?: RunFilter): Promise<Page<WorkflowRunSummary>>
+  hasWorkflows?(repository: RepositoryTarget, options?: RequestOptions): Promise<boolean>
 }
 
 export type RepositorySession = {
@@ -344,6 +346,7 @@ const defaultLoaders: RepositoryLoaders = {
   pulls: loadGitHubPulls,
   runFilter: loadGitHubRunFilter,
   runs: loadGitHubRuns,
+  hasWorkflows: loadGitHubHasWorkflows,
   run: loadGitHubRun,
   runJobs: loadGitHubRunJobs,
 }
@@ -1343,6 +1346,10 @@ export function createRepositorySession(
               options,
             )
       if (options.signal?.aborted) return
+      // Only an unfiltered empty runs list needs workflow discovery. Failure leaves workflow setup unknown.
+      const hasWorkflows =
+        !query && !result.items.length && !result.hasMore ? await loaders.hasWorkflows?.(target, options).catch(() => undefined) : undefined
+      if (options.signal?.aborted) return
       updateReady(setState, request, generation, repository, (current) => {
         const latest = new Map(current.data.runs.value?.items.map((run) => [run.id, run]))
         // Detail responses received during this request are newer than its list snapshot.
@@ -1350,7 +1357,7 @@ export function createRepositorySession(
           const updated = latest.get(run.id)
           return updated && updated !== summaries.get(run.id) ? updated : run
         })
-        return { ...current, data: { ...current.data, runs: { status: "ready", value: { ...result, items, filter } } } }
+        return { ...current, data: { ...current.data, runs: { status: "ready", value: { ...result, items, filter, hasWorkflows } } } }
       })
     } catch (error) {
       if (options.signal?.aborted) return

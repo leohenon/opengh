@@ -2882,6 +2882,27 @@ describe("mentionable user search", () => {
 })
 
 describe("GitHub-backed work find", () => {
+  test("only checks workflow setup for an unfiltered empty run list", async () => {
+    let checks = 0
+    const session = createRepositorySession(
+      loaders({
+        runs: async () => ({ items: [], hasMore: false }),
+        hasWorkflows: async () => {
+          if (++checks === 1) throw new Error("Workflow listing unavailable")
+          return false
+        },
+      }),
+    )
+    await session.load("owner/repo", "actions")
+    expect(ready(session).data.runs.status).toBe("ready")
+    expect(ready(session).data.runs.value?.hasWorkflows).toBeUndefined()
+    await session.setWorkFind!("actions", "branch:main")
+    expect(checks).toBe(1)
+    expect(ready(session).data.runs.value?.hasWorkflows).toBeUndefined()
+    await session.setWorkFind!("actions", "")
+    expect(ready(session).data.runs.value?.hasWorkflows).toBe(false)
+  })
+
   test("Actions resolves once per search, reuses filters for paging and retry, and scopes refresh by repository", async () => {
     const calls: [number, number | undefined][] = []
     const queries: string[] = []

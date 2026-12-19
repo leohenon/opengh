@@ -32,7 +32,7 @@ export function filterRuns(runs: WorkflowRunSummary[], terms: string[]) {
 }
 
 export function ActionsScreen(props: {
-  runs: ResourceState<Paginated<WorkflowRunSummary>>
+  runs: ResourceState<Paginated<WorkflowRunSummary> & { hasWorkflows?: boolean }>
   filterBar?: JSX.Element
   filter?: { query: string; items: WorkflowRunSummary[] }
   active: boolean
@@ -86,11 +86,13 @@ export function ActionsScreen(props: {
             active={props.active && props.interactive}
             showScrollbar={props.showScrollbar}
             empty={
-              !props.filter
-                ? "No workflow runs"
-                : runs().hasMore
+              props.filter
+                ? runs().hasMore
                   ? "No matching workflow runs yet. Scroll for more."
                   : "No matching workflow runs"
+                : runs().hasWorkflows === false
+                  ? "No workflows configured"
+                  : "No workflow runs yet"
             }
             onEndReached={props.onEndReached}
             endOnInputOnly={!!props.filter}

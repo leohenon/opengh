@@ -93,6 +93,8 @@ type RepositoryResponse = {
   forks_count: number
   subscribers_count: number
   open_issues_count: number
+  has_issues?: boolean
+  permissions?: { admin?: boolean }
   language: string | null
   license: { spdx_id: string | null } | null
   updated_at: string
@@ -495,6 +497,15 @@ export function createGitHubClient(transport: GitHubTransport, commentStorage?: 
     options?.budget?.consumeItems(1)
     if (!Number.isSafeInteger(repo.id) || repo.id <= 0) throw new Error("Repository ID must be a positive safe integer.")
     if (typeof repo.node_id !== "string" || !repo.node_id.trim()) throw new Error("Repository node ID must not be blank.")
+    // The Actions policy endpoint requires token access to repository administration settings.
+    let actionsEnabled: boolean | undefined
+    if (repo.permissions?.admin === true) {
+      const policy = await transport
+        .json<{ enabled?: unknown }>(`repositories/${repo.id}/actions/permissions`, options)
+        .catch(() => undefined)
+      options?.signal?.throwIfAborted()
+      if (typeof policy?.enabled === "boolean") actionsEnabled = policy.enabled
+    }
     return {
       id: repo.id,
       nodeId: repo.node_id,
@@ -504,6 +515,8 @@ export function createGitHubClient(transport: GitHubTransport, commentStorage?: 
       description: repo.description ?? "No description provided.",
       visibility: repo.visibility?.toUpperCase() ?? "PUBLIC",
       defaultBranch: repo.default_branch,
+      ...(typeof repo.has_issues === "boolean" ? { issuesEnabled: repo.has_issues } : {}),
+      ...(actionsEnabled === undefined ? {} : { actionsEnabled }),
       stars: repo.stargazers_count,
       forks: repo.forks_count,
       watchers: repo.subscribers_count,
@@ -2098,6 +2111,22 @@ export function createGitHubClient(transport: GitHubTransport, commentStorage?: 
   const runFilter = (repository: RepositoryReference, query: string, options?: RequestOptions) =>
     resolveRunFilter(transport, repository, query, options)
 
+  const hasWorkflows = async (repository: RepositoryReference, options?: RequestOptions): Promise<boolean> => {
+    const response = await transport.json<{ total_count: number; workflows: unknown[] }>(
+      `${repositoryPath(repository)}/actions/workflows?per_page=1`,
+      options,
+    )
+    const total = response?.total_count
+    if (
+      !Array.isArray(response?.workflows) ||
+      !Number.isSafeInteger(total) ||
+      total < 0 ||
+      response.workflows.length !== Math.min(total, 1)
+    )
+      throw new Error("GitHub returned an invalid workflows response.")
+    return total > 0
+  }
+
   const runs = async (
     repository: RepositoryReference,
     page = 1,
@@ -2218,6 +2247,7 @@ export function createGitHubClient(transport: GitHubTransport, commentStorage?: 
     pullContext,
     pullMergeability,
     runFilter,
+    hasWorkflows,
     runs,
     run,
     runJobs,
@@ -2268,6 +2298,7 @@ export const loadGitHubPullContext = client.pullContext
 export const loadGitHubPullMergeability = client.pullMergeability
 export const loadGitHubPulls = client.pulls
 export const loadGitHubRunFilter = client.runFilter
+export const loadGitHubHasWorkflows = client.hasWorkflows
 export const loadGitHubRuns = client.runs
 
 export const loadGitHubRun = client.run

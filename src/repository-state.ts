@@ -106,7 +106,7 @@ export type RepositoryData = {
   workFinds?: Partial<Record<FilterKind, string>>
   issues: Record<ListState, ResourceState<Paginated<IssueSummary>>>
   pulls: Record<ListState, ResourceState<Paginated<PullRequestSummary>>>
-  runs: ResourceState<Paginated<WorkflowRunSummary> & { filter?: RunFilter }>
+  runs: ResourceState<Paginated<WorkflowRunSummary> & { filter?: RunFilter; hasWorkflows?: boolean }>
 }
 
 export type RepositoryOperations = {
