@@ -332,7 +332,7 @@ test("row context menus use the clicked subject, preserve left clicks, and rejec
     await right(run.title)
     expect(runLoads).toEqual([])
     expect(view.captureCharFrame()).not.toContain("View diff")
-    expect(view.renderer.root.findDescendantById("context-menu-row-3")).toBeUndefined()
+    expect(view.captureCharFrame()).toContain("Filter…")
     await clickControl(view, "context-menu-row-1")
     expect(copied.at(-1)).toBe(`https://github.com/anomalyco/opentui/actions/runs/${run.id}`)
     await right(run.title)
