@@ -124,7 +124,6 @@ function fileStatusLabel(file: { status: string }) {
 
 export function DiffScreen(props: {
   target: DiffTarget
-  hideHeader?: boolean
   onTotalsChange?: (totals: { additions: number; deletions: number } | undefined) => void
   onPathsChange?: (paths: ReadonlySet<string> | undefined) => void
   resource: ResourceState<DiffContent>
@@ -269,14 +268,6 @@ export function DiffScreen(props: {
         ? props.target.pullNumber === undefined
           ? `${props.target.base}...${props.target.head}`
           : `PR #${props.target.pullNumber} ${props.target.base}..${props.target.head}`
-        : `PR #${props.target.number}`
-  const label = () =>
-    props.target.kind === "commit"
-      ? props.target.sha.slice(0, 7)
-      : props.target.kind === "compare"
-        ? props.target.pullNumber === undefined
-          ? `${props.target.base}...${props.target.head}`
-          : `PR #${props.target.pullNumber} ${props.target.base.slice(0, 7)}..${props.target.head.slice(0, 7)}`
         : `PR #${props.target.number}`
   const error = () => (props.resource.status === "error" ? props.resource.message : parsed().error)
   const renderFile = () => (selected()?.message ? undefined : selected()?.body)
@@ -1553,32 +1544,6 @@ export function DiffScreen(props: {
       flexDirection="column"
       backgroundColor={colors.canvas}
     >
-      <Show when={!props.hideHeader}>
-        <box height={1} flexShrink={0} flexDirection="row" backgroundColor={colors.header} overflow="hidden">
-          <text flexShrink={0} maxWidth="50%" height={1} wrapMode="none" truncate fg={colors.blue}>
-            {label()}{" "}
-          </text>
-          <box height={1} flexGrow={1} flexBasis={0} flexShrink={1} minWidth={0}>
-            <ListLine fg={colors.text}>
-              {(width) => {
-                const file = selected()
-                if (!file) return "Diff"
-                return file.previousPath ? fitRename(file.previousPath, file.path, width) : fitDiffPath(file.path, width)
-              }}
-            </ListLine>
-          </box>
-          <Show when={selected()}>
-            <text flexShrink={0} fg={colors.green}>
-              {" "}
-              +{selected()?.additions ?? 0}
-            </text>
-            <text flexShrink={0} fg={colors.red}>
-              {" "}
-              −{selected()?.deletions ?? 0}
-            </text>
-          </Show>
-        </box>
-      </Show>
       <Show when={error()}>
         <text width="100%" flexShrink={0} fg={colors.red}>
           {error()}

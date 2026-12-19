@@ -67,11 +67,11 @@ export function ReviewHeader(props: {
           ? `${props.target.base}...${props.target.head}`
           : `PR #${props.target.pullNumber} ${props.target.base.slice(0, 7)}..${props.target.head.slice(0, 7)}`
         : `${dimensions().width < 45 ? "" : "Commit "}${props.target.sha.slice(0, 7)}`
-  const totalsWidth = () => (props.totals ? Bun.stringWidth(` +${props.totals.additions} −${props.totals.deletions} `) : 0)
-  const sideWidth = () => Math.max(0, Math.floor((dimensions().width - totalsWidth()) / 2))
+  const totalsLabel = () => (props.totals ? ` (+${props.totals.additions} −${props.totals.deletions})` : undefined)
+  const repositoryMaxWidth = () => Math.max(0, Math.floor((dimensions().width - Bun.stringWidth(totalsLabel() ?? "") - 1) / 2))
   return (
-    <box height={1} flexShrink={0} minWidth={0} flexDirection="row" backgroundColor={colors.header} overflow="hidden">
-      <box height={1} width={sideWidth()} flexShrink={0} minWidth={0} flexDirection="row" overflow="hidden" gap={1}>
+    <box height={1} flexShrink={0} minWidth={0} flexDirection="row" backgroundColor={colors.header} overflow="hidden" gap={1}>
+      <box height={1} maxWidth={repositoryMaxWidth()} flexShrink={0} minWidth={0} flexDirection="row" overflow="hidden">
         <text
           id="review-repository-back"
           height={1}
@@ -86,13 +86,6 @@ export function ReviewHeader(props: {
           {dimensions().width < 60 ? props.repo.nameWithOwner.split("/").at(-1) : props.repo.nameWithOwner}
         </text>
       </box>
-      <Show when={props.totals}>
-        {(totals) => (
-          <text id="review-totals" height={1} width={totalsWidth()} flexShrink={0} wrapMode="none" fg={colors.muted}>
-            {` +${totals().additions} −${totals().deletions} `}
-          </text>
-        )}
-      </Show>
       <box
         height={1}
         flexGrow={1}
@@ -106,6 +99,13 @@ export function ReviewHeader(props: {
         <text height={1} flexShrink={1} minWidth={0} wrapMode="none" truncate fg={colors.text} attributes={TextAttributes.BOLD}>
           {label()}
         </text>
+        <Show when={totalsLabel()}>
+          {(totals) => (
+            <text id="review-totals" height={1} flexShrink={0} wrapMode="none" fg={colors.muted}>
+              {totals()}
+            </text>
+          )}
+        </Show>
       </box>
     </box>
   )

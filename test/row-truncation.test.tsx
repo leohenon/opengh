@@ -95,7 +95,7 @@ test("picker rows truncate names and keep their markers", async () => {
   }
 })
 
-test("review headers keep both ends of a compare label and space the totals", async () => {
+test("review headers group totals with the compare label while keeping both branch ends", async () => {
   for (const width of [164, 80, 56]) {
     const [header] = await rows(width, 2, () => (
       <ReviewHeader
@@ -108,8 +108,8 @@ test("review headers keep both ends of a compare label and space the totals", as
         totals={{ additions: 10, deletions: 10 }}
       />
     ))
-    expect(header).toEndWith(width > 56 ? "notifications" : "tifications")
-    expect(header).toContain(" +10 −10 ")
+    expect(header).toContain(" release/")
+    expect(header).toEndWith("notifications (+10 −10)")
   }
 })
 

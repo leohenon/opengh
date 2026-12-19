@@ -614,12 +614,8 @@ test.each([120, 35])(
       setup.mockInput.pressKey("D")
       await settle()
       expect(frame()).toContain(githubDataFixture.repo.nameWithOwner.split("/").at(-1)!)
-      expect(frame()).toContain(`${width < 45 ? "" : "Commit "}${target.sha.slice(0, 7)}`)
+      expect(frame().split("\n")[0]).toEndWith(`${width < 45 ? "" : "Commit "}${target.sha.slice(0, 7)} (+1 −1)`)
       expect(setup.renderer.root.findDescendantById("review-back")).toBeUndefined()
-      expect(setup.renderer.root.findDescendantById("review-totals")).toBeDefined()
-      expect(frame().split("\n")[0]).toContain("+1 −1")
-      const totals = setup.renderer.root.findDescendantById("review-totals")!
-      expect(Math.abs(totals.x + totals.width / 2 - width / 2)).toBeLessThanOrEqual(1)
       expect(frame()).not.toContain("2 Commits")
       expect(setup.renderer.root.findDescendantById("diff-body-scroll")!.y).toBe(1)
       setup.mockInput.pressKey("F")
@@ -659,7 +655,7 @@ test.each([
   [false, false],
   [true, false],
   [false, true],
-])("diffFullscreen changes headers without remounting the stream (compact: %s, focus: %s)", async (compactHeader, focus) => {
+])("diffFullscreen toggles tabs without remounting the review header or stream (compact: %s, focus: %s)", async (compactHeader, focus) => {
   const setup = await createTestRenderer({ width: 120, height: 20 })
   initializeHunk(setup.renderer)
   const target = { kind: "commit" as const, sha: commitDetailFixture.sha }
@@ -690,9 +686,15 @@ test.each([
   const totals = () => setup.renderer.root.findDescendantById("review-totals")
   try {
     await settle()
-    expect(totals()).toBeUndefined()
     expect(frame().includes("2 Commits")).toBe(!focus)
+    const reviewTotals = totals()!
+    const reviewRow = () => frame().split("\n")[reviewTotals.y]!
+    const summary = `Commit ${target.sha.slice(0, 7)} (+41 −41)`
+    expect(reviewRow()).toEndWith(summary)
+    expect(reviewRow()).not.toContain("example.ts")
+    expect(frame().match(/\+1 −1/g)).toHaveLength(1)
     const body = setup.renderer.root.findDescendantById("diff-body-scroll") as ScrollBoxRenderable
+    expect(body.y).toBe(reviewTotals.y + 1)
     const header = setup.renderer.root.findDescendantById("diff-file-header:second.ts")!
     expect(header).toBeDefined()
     expect(setup.renderer.root.findDescendantById("diff-file-header:example.ts")).toBeDefined()
@@ -704,7 +706,9 @@ test.each([
       setConfig((current) => ({ ...current, diffFullscreen }))
       await settle()
       expect(frame().includes("2 Commits")).toBe(!focus && !diffFullscreen)
-      expect(!!totals()).toBe(diffFullscreen)
+      expect(totals()).toBe(reviewTotals)
+      expect(reviewRow()).toEndWith(summary)
+      expect(body.y).toBe(reviewTotals.y + 1)
       expect(setup.renderer.root.findDescendantById("diff-body-scroll")).toBe(body)
       expect(setup.renderer.root.findDescendantById("diff-file-header:second.ts")).toBe(header)
       expect(body.scrollTop).toBe(top)
@@ -1062,6 +1066,7 @@ test("D embeds diffs from commit and PR lists/details without losing their origi
     input.pressKey("D")
     await settle()
     expect(requested.at(-1)).toEqual({ kind: "pull", number: secondPull.number })
+    expect(setup.captureCharFrame().split("\n")[0]).toEndWith(`PR #${secondPull.number} (+1 −1)`)
     input.pressKey("o")
     await settle()
     expect(opened.at(-1)).toEqual({ target: secondPull.number, view: "diff" })

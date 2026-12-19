@@ -3331,36 +3331,29 @@ function AppContent(props: AppProps) {
                                   : undefined,
                       ])}
                     >
+                      <Show when={!focus() && !props.tabBarHidden && !(config().diffFullscreen && diffTarget())}>
+                        <Header
+                          repo={data().repo}
+                          page={initialPagePending() ? undefined : page()}
+                          tabs={visibleTabs()}
+                          workCounts={data().workCounts}
+                          compact={config().compactHeader}
+                          showTabCounts={config().showTabCounts}
+                          showTabShortcuts={config().showTabShortcuts}
+                          interactive={overlay() === undefined}
+                          onSelect={selectHeaderPage}
+                          onOpenRepository={props.onSwitchRepository ? openRepositoryPicker : undefined}
+                        />
+                      </Show>
                       <Show
-                        when={config().diffFullscreen ? diffTarget() : undefined}
-                        keyed
-                        fallback={
-                          <>
-                            <Show when={!focus() && !props.tabBarHidden}>
-                              <Header
-                                repo={data().repo}
-                                page={initialPagePending() ? undefined : page()}
-                                tabs={visibleTabs()}
-                                workCounts={data().workCounts}
-                                compact={config().compactHeader}
-                                showTabCounts={config().showTabCounts}
-                                showTabShortcuts={config().showTabShortcuts}
-                                interactive={overlay() === undefined}
-                                onSelect={selectHeaderPage}
-                                onOpenRepository={props.onSwitchRepository ? openRepositoryPicker : undefined}
-                              />
-                            </Show>
-                            <Show
-                              when={
-                                page() === "code" ||
-                                (!focus() && !detailPage() && (!props.tabBarHidden || (page() !== "overview" && !diffTarget())))
-                              }
-                            >
-                              <box height={1} flexShrink={0} backgroundColor={colors.canvas} />
-                            </Show>
-                          </>
+                        when={
+                          !diffTarget() &&
+                          (page() === "code" || (!focus() && !detailPage() && (!props.tabBarHidden || page() !== "overview")))
                         }
                       >
+                        <box height={1} flexShrink={0} backgroundColor={colors.canvas} />
+                      </Show>
+                      <Show when={diffTarget()} keyed>
                         {(target) => (
                           <ReviewHeader
                             repo={data().repo}
@@ -3625,7 +3618,6 @@ function AppContent(props: AppProps) {
                                     target={target}
                                     resource={resourceForDiff(target)}
                                     active={page() === owner}
-                                    hideHeader={config().diffFullscreen}
                                     defaultLayout={configuredDiffLayout()}
                                     defaultWrap={config().diffWrap}
                                     review={reviewForDiff(target)}

@@ -23,7 +23,7 @@ test("stream budget counts all visible source lines and files", () => {
 })
 
 test("stacked file headers and source rows share one scrollbox; navigation crosses files", async () => {
-  const setup = await createTestRenderer({ width: 100, height: 6 })
+  const setup = await createTestRenderer({ width: 100, height: 5 })
   initializeHunk(setup.renderer)
   const files = parseDiff({ kind: "patch", patch: patch("a.ts") + patch("b.ts") }).files
   await render(
@@ -94,7 +94,6 @@ test("file headers separate only subsequent files and align styled per-file stat
         <box width="100%" height="100%" flexDirection="column">
           <DiffScreen
             target={{ kind: "commit", sha: "headers" }}
-            hideHeader
             onTotalsChange={(value) => {
               if (value) totals.push(value)
             }}

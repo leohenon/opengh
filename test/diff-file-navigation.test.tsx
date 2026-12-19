@@ -17,6 +17,7 @@ const patches = ["alpha.ts", "beta.ts", "review.ts", "settings.ts"].map((name) =
   return `diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n@@ -1 +1,10 @@\n-old\n${lines}@@ -30 +39,10 @@\n-old\n${lines.replaceAll("-line-", "-later-line-")}`
 })
 const patch = patches.join("")
+const selectedFile = (frame: string) => frame.match(/^▌ (.*?)\s+│/m)?.[1]
 
 test.each(["late patch", "wrapped mount", "hidden before paint"] as const)(
   "file and hunk reveals paint the requested source without an intermediate jump (%s)",
@@ -74,7 +75,7 @@ test.each(["late patch", "wrapped mount", "hidden before paint"] as const)(
         }
       }
       await expectSource("review.ts-line-0")
-      expect(setup.captureCharFrame().split("\n")[0]).toContain("review.ts")
+      expect(selectedFile(setup.captureCharFrame())).toBe("review.ts")
       await press(",", "beta.ts-line-0")
       await press("]", "beta.ts-later-line-0")
       await press("]", "review.ts-line-0")
@@ -168,7 +169,7 @@ test.each([".", "]"])("a pending %s jump survives a refresh that still shows its
       .split("\n")
       .find((line) => line.includes("-line-"))
     expect(first).toContain("refreshed-line-0")
-    expect(view.captureCharFrame().split("\n")[0]).toContain(key === "." ? "beta.ts" : "alpha.ts")
+    expect(selectedFile(view.captureCharFrame())).toBe(key === "." ? "beta.ts" : "alpha.ts")
   } finally {
     await view.dispose()
   }
@@ -193,7 +194,7 @@ test("a refreshed-away file jump does not resume when its path returns", async (
     view.setSource(patch)
     await view.settle()
     expect(view.scroll.scrollTop).toBe(top)
-    expect(view.captureCharFrame().split("\n")[0]).toContain("alpha.ts")
+    expect(selectedFile(view.captureCharFrame())).toBe("alpha.ts")
   } finally {
     await view.dispose()
   }
@@ -215,7 +216,7 @@ test("a removed hunk does not resume when the same path gets its second hunk bac
 test("only the current hash is revealed on activation; clearing it preserves selection and scroll", async () => {
   const view = await navigationFixture()
   const link = (name: string) => view.setHash(createHash("sha256").update(name).digest("hex"))
-  const header = () => view.captureCharFrame().split("\n")[0]
+  const selected = () => selectedFile(view.captureCharFrame())
   try {
     view.mockInput.pressKey(".")
     await view.settle()
@@ -224,18 +225,18 @@ test("only the current hash is revealed on activation; clearing it preserves sel
     view.setActive(false)
     link("settings.ts")
     await view.settle()
-    expect(header()).toContain("beta.ts")
+    expect(selected()).toBe("beta.ts")
     view.setHash(undefined)
     view.setActive(true)
     await view.settle()
-    expect(header()).toContain("beta.ts")
+    expect(selected()).toBe("beta.ts")
     expect(view.scroll.scrollTop).toBe(top)
     view.setActive(false)
     link("settings.ts")
     link("review.ts")
     view.setActive(true)
     await view.settle()
-    expect(header()).toContain("review.ts")
+    expect(selected()).toBe("review.ts")
     expect(view.captureCharFrame()).toContain("review.ts-line-0")
   } finally {
     await view.dispose()
@@ -270,37 +271,35 @@ test("comma and period navigate bounded filtered files regardless of sidebar vis
     await setup.renderer.idle()
     await setup.flush()
   }
-  const selected = () => setup.captureCharFrame().split("\n")[0]!
+  const selected = () => selectedFile(setup.captureCharFrame())
   try {
     await settle()
     setup.mockInput.pressKey(",")
     await settle()
-    expect(selected()).toContain("alpha.ts")
+    expect(selected()).toBe("alpha.ts")
     setup.mockInput.pressKey(".")
     await settle()
-    expect(selected()).toContain("beta.ts")
-    expect(setup.captureCharFrame()).toMatch(/▌ beta\.ts\s+│/) // The mouse index follows keyboard selection.
+    expect(selected()).toBe("beta.ts")
     const pane = setup.renderer.root.findDescendantById("diff-files-pane")!
     await setup.mockMouse.click(pane.x + 4, pane.y + 3) // Mouse-select the third file.
     await settle()
-    expect(selected()).toContain("other.ts")
+    expect(selected()).toBe("other.ts")
     setup.mockInput.pressKey("s")
     setup.mockInput.pressKey(".")
     await settle()
     expect(pane.visible).toBe(false)
-    expect(selected()).toContain("gamma.ts")
     setup.mockInput.pressKey(".")
     await settle()
-    expect(selected()).toContain("gamma.ts")
     setup.mockInput.pressKey("F")
     await settle()
     expect(pane.visible).toBe(true)
+    expect(selected()).toBe("gamma.ts") // Hidden navigation reaches the last file and stops there.
     await setup.mockInput.typeText(".ts")
     setup.mockInput.pressEnter()
     await settle()
     setup.mockInput.pressKey(",")
     await settle()
-    expect(selected()).toContain("other.ts")
+    expect(selected()).toBe("other.ts")
     setup.mockInput.pressKey("F")
     await settle()
     setup.mockInput.pressKey("a", { ctrl: true })
@@ -312,22 +311,22 @@ test("comma and period navigate bounded filtered files regardless of sidebar vis
     await settle()
     setup.mockInput.pressKey(",")
     await settle()
-    expect(selected()).toContain("beta.ts") // The excluded other.ts is skipped.
+    expect(selected()).toBe("beta.ts") // The excluded other.ts is skipped.
     setup.mockInput.pressKey(",")
     await settle()
-    expect(selected()).toContain("alpha.ts")
+    expect(selected()).toBe("alpha.ts")
     setup.mockInput.pressKey(",")
     await settle()
-    expect(selected()).toContain("alpha.ts")
+    expect(selected()).toBe("alpha.ts")
     setup.mockInput.pressKey(".")
     await settle()
-    expect(selected()).toContain("beta.ts")
+    expect(selected()).toBe("beta.ts")
     setup.mockInput.pressKey(".")
     await settle()
-    expect(selected()).toContain("gamma.ts")
+    expect(selected()).toBe("gamma.ts")
     setup.mockInput.pressKey(".")
     await settle()
-    expect(selected()).toContain("gamma.ts")
+    expect(selected()).toBe("gamma.ts")
   } finally {
     setup.renderer.destroy()
     await setup.renderer.closed
