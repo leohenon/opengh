@@ -125,10 +125,12 @@ export async function createBrowserDemoData() {
     palettes: {
       dark: {
         ...appColors(resolveTheme("github", "dark")),
+        tabHeader: resolveTheme("opengh", "dark").backgroundPanel,
         ...diffColors.dark,
       },
       light: {
         ...appColors(resolveTheme("github", "light")),
+        tabHeader: resolveTheme("opengh", "light").backgroundPanel,
         ...diffColors.light,
       },
     },

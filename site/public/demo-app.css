@@ -54,13 +54,17 @@
   letter-spacing: 0;
   margin: 0;
 }
+.browser-demo .bd-repo,
+.browser-demo .bd-tabs,
+.browser-demo .bd-diff-heading {
+  background: var(--bd-tabHeader);
+}
 .browser-demo .bd-repo {
   height: 54px;
   padding: 0 2ch;
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  background: var(--bd-header);
 }
 .browser-demo .bd-repository strong {
   color: var(--bd-blue);
@@ -76,7 +80,6 @@
   flex-shrink: 0;
   overflow-x: auto;
   scrollbar-width: none;
-  background: var(--bd-header);
 }
 .browser-demo .bd-tabs button {
   position: relative;
@@ -120,7 +123,6 @@
   gap: 1ch;
   height: 18px;
   flex-shrink: 0;
-  background: var(--bd-header);
 }
 .browser-demo .bd-diff-target {
   flex-shrink: 0;

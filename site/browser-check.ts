@@ -87,6 +87,7 @@ try {
       font: style.fontSize,
       row: style.lineHeight,
       header: getComputedStyle(node.querySelector(".bd-repo")!).backgroundColor,
+      tabs: getComputedStyle(node.querySelector(".bd-tabs")!).backgroundColor,
       repoHeight: node.querySelector(".bd-repo")!.clientHeight,
       tabsHeight: node.querySelector(".bd-tabs")!.clientHeight,
       titleHeight: node.querySelector(".bd-diff-heading")!.clientHeight,
@@ -98,6 +99,7 @@ try {
       font: geometry.font,
       row: geometry.row,
       header: geometry.header,
+      tabs: geometry.tabs,
       repoHeight: geometry.repoHeight,
       tabsHeight: geometry.tabsHeight,
       titleHeight: geometry.titleHeight,
@@ -105,7 +107,8 @@ try {
     {
       font: "12px",
       row: "18px",
-      header: "rgb(1, 4, 9)",
+      header: "rgb(16, 22, 30)",
+      tabs: "rgb(16, 22, 30)",
       repoHeight: 54,
       tabsHeight: 36,
       titleHeight: 18,
@@ -463,6 +466,10 @@ try {
   themed.on("pageerror", (error: Error) => themeErrors.push(error.message))
   const theme = () => themed.evaluate(() => document.documentElement.dataset.theme)
   const demoCanvas = () => themed.locator(".browser-demo").evaluate((node: HTMLElement) => getComputedStyle(node).backgroundColor)
+  const headerBackgrounds = () =>
+    themed
+      .locator(".bd-tabs, .bd-diff-heading")
+      .evaluateAll((nodes: Element[]) => nodes.map((node) => getComputedStyle(node).backgroundColor))
   const token = () =>
     themed
       .locator(".bd-tok")
@@ -477,6 +484,7 @@ try {
   await themed.locator(".bd-diff-table").waitFor()
   assert.equal(await theme(), "light", "follows the system setting by default")
   assert.equal(await demoCanvas(), "rgb(255, 255, 255)")
+  assert.deepEqual(await headerBackgrounds(), ["rgb(246, 248, 250)", "rgb(246, 248, 250)"])
   let tok = await token()
   assert.equal(tok.color, rgb(tok.light), "light syntax colors")
   assert(await themed.locator(".header .logo-on-light").isVisible())
@@ -488,6 +496,7 @@ try {
   await toggle.click()
   assert.equal(await theme(), "dark")
   assert.equal(await demoCanvas(), "rgb(13, 17, 23)")
+  assert.deepEqual(await headerBackgrounds(), ["rgb(16, 22, 30)", "rgb(16, 22, 30)"])
   tok = await token()
   assert.equal(tok.color, rgb(tok.dark), "dark syntax colors")
   assert.equal(await pane.evaluate((node: HTMLElement) => node.scrollTop), 120)
