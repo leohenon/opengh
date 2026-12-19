@@ -62,8 +62,8 @@ In a Unix shell with job control, `ctrl+z` suspends opengh and returns to the sh
 | `navigation.pageDown`     | `pagedown`, `f`, `space`     |
 | `navigation.first`        | `g`                          |
 | `navigation.last`         | `G`                          |
-| `navigation.previousTab`  | `left`, `h`                  |
-| `navigation.nextTab`      | `right`, `l`                 |
+| `navigation.previousTab`  | `H`, `shift+left`            |
+| `navigation.nextTab`      | `L`, `shift+right`           |
 | `navigation.tab1`         | `1`                          |
 | `navigation.tab2`         | `2`                          |
 | `navigation.tab3`         | `3`                          |
@@ -80,6 +80,8 @@ In a Unix shell with job control, `ctrl+z` suspends opengh and returns to the sh
 | `view.refresh`            | `r`                          |
 
 ### Repository pages
+
+On Code, `left`/`h` and `right`/`l` pan overflowing source when the preview is focused. Otherwise they focus the file tree (left) or preview (right)
 
 | Action                  | Keys               |
 | ----------------------- | ------------------ |
@@ -142,6 +144,8 @@ Type `@` in a comment editor.
 | `dialog.togglePreview`   | `ctrl+p`                                      |
 | `dialog.nextField`       | `tab`                                         |
 | `dialog.previousField`   | `shift+tab`                                   |
+| `dialog.previousChoice`  | `left`, `h`                                   |
+| `dialog.nextChoice`      | `right`, `l`                                  |
 | `references.switchTab`   | `tab`, `shift+tab`, `left`, `right`, `h`, `l` |
 | `settings.previousValue` | `left`                                        |
 | `settings.nextValue`     | `right`                                       |

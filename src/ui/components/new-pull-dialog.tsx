@@ -459,14 +459,14 @@ export function NewPullDialog(props: {
         top={{
           label: "branches",
           keys: {
-            "navigation.previousTab": () => move(-1),
-            "navigation.nextTab": () => move(1),
+            "dialog.previousChoice": () => move(-1),
+            "dialog.nextChoice": () => move(1),
             "navigation.activate": () => activate(),
             "item.diff": viewDiff,
           },
           next,
           hints: () => [
-            [["navigation.previousTab", "navigation.nextTab"], "base/head"],
+            [["dialog.previousChoice", "dialog.nextChoice"], "base/head"],
             [
               "navigation.activate",
               selected() === "existing"

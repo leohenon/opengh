@@ -19,8 +19,8 @@ export const keybindingDefinitions = {
   "navigation.pageDown": binding(["pagedown", "f", "space"], "Page down"),
   "navigation.first": binding(["g"], "First item / top"),
   "navigation.last": binding(["G"], "Last item / bottom"),
-  "navigation.previousTab": binding(["left", "h"], "Previous tab"),
-  "navigation.nextTab": binding(["right", "l"], "Next tab"),
+  "navigation.previousTab": binding(["H", "shift+left"], "Previous tab"),
+  "navigation.nextTab": binding(["L", "shift+right"], "Next tab"),
   "navigation.tab1": binding(["1"], "First visible tab"),
   "navigation.tab2": binding(["2"], "Second visible tab"),
   "navigation.tab3": binding(["3"], "Third visible tab"),
@@ -37,8 +37,8 @@ export const keybindingDefinitions = {
   "view.refresh": binding(["r"], "Refresh / retry"),
   "commits.chooseBranch": binding(["B"], "Choose branch"),
   "code.toggleWrap": binding(["w"], "Toggle source line wrapping"),
-  "code.panLeft": binding(["left", "h"], "Pan source left"),
-  "code.panRight": binding(["right", "l"], "Pan source right"),
+  "code.panLeft": binding(["left", "h"], "Pan source left / focus files"),
+  "code.panRight": binding(["right", "l"], "Pan source right / focus preview"),
   "code.repositoryActions": binding(["a"], "Repository actions"),
   "code.filterFiles": binding(["F"], "Filter visible tree paths"),
   "code.toggleFiles": binding(["s"], "Show / hide file sidebar"),
@@ -80,6 +80,8 @@ export const keybindingDefinitions = {
   "dialog.togglePreview": binding(["ctrl+p"], "Toggle write / preview"),
   "dialog.nextField": binding(["tab"], "Next field"),
   "dialog.previousField": binding(["shift+tab"], "Previous field"),
+  "dialog.previousChoice": binding(["left", "h"], "Previous choice"),
+  "dialog.nextChoice": binding(["right", "l"], "Next choice"),
   "references.switchTab": binding(["tab", "shift+tab", "left", "right", "h", "l"], "Switch reference tabs"),
   "settings.previousValue": binding(["left"], "Previous setting value"),
   "settings.nextValue": binding(["right"], "Next setting value"),
@@ -387,12 +389,12 @@ export const keybindingContexts: Record<string, KeyAction[]> = {
     "dialog.externalEditor",
     "dialog.nextField",
     "navigation.down",
-    "navigation.previousTab",
-    "navigation.nextTab",
+    "dialog.previousChoice",
+    "dialog.nextChoice",
     "navigation.activate",
     "item.diff",
   ],
-  newPullConfirmation: [...dialogs, "dialog.confirm", "navigation.previousTab", "navigation.nextTab", "dialog.nextField"],
+  newPullConfirmation: [...dialogs, "dialog.confirm", "dialog.previousChoice", "dialog.nextChoice", "dialog.nextField"],
   mergeConfirmation: [...dialogs, "dialog.confirm"],
   reviewMenu: [...dialogs, "navigation.up", "navigation.down", "navigation.activate"],
   reviewWriter: [
@@ -452,12 +454,6 @@ export function validateKeybindingConflicts(bindings: ResolvedKeybindings) {
       for (const key of bindings[action]) {
         const canonical = canonicalKey(key)
         const previous = seen.get(canonical)
-        if (
-          context === "code" &&
-          ((["left", "h"].includes(canonical) && previous === "navigation.previousTab" && action === "code.panLeft") ||
-            (["right", "l"].includes(canonical) && previous === "navigation.nextTab" && action === "code.panRight"))
-        )
-          continue
         if (previous && previous !== action)
           throw new TypeError(`Key ${formatKey(key)} is assigned to both ${previous} and ${action} in ${context}; remap or disable one`)
         seen.set(canonical, action)

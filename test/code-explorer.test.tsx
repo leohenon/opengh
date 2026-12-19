@@ -307,6 +307,9 @@ for (const width of [71, 72, 120]) {
     const press = async (key: string) => {
       if (key === "tab") view.mockInput.pressTab()
       else if (key === "shift+tab") view.mockInput.pressTab({ shift: true })
+      else if (key === "left" || key === "right") view.mockInput.pressArrow(key)
+      else if (key === "shift+left" || key === "shift+right")
+        view.mockInput.pressArrow(key === "shift+left" ? "left" : "right", { shift: true })
       else if (key === "enter") view.mockInput.pressEnter()
       else if (key === "escape") {
         view.mockInput.pressEscape()
@@ -399,8 +402,10 @@ for (const width of [71, 72, 120]) {
       await view.flush()
       expect(code.scrollX).toBe(0)
       expect(view.captureCharFrame()).toMatch(/1\s+const explorerValue = 42/)
-      view.mockInput.pressArrow("right", { shift: true })
-      await view.flush()
+      await press("shift+right")
+      expect(view.captureCharFrame()).toContain("4 of 4 commits")
+      await press("shift+left")
+      expect(view.captureCharFrame()).toContain("/main.ts")
       expect(code.scrollX).toBe(0)
       await press("l")
       expect(code.scrollX).toBeGreaterThan(0)
@@ -410,32 +415,33 @@ for (const width of [71, 72, 120]) {
       for (let i = 0; i < 16; i++) view.mockInput.pressArrow("right")
       await view.flush()
       expect(view.captureCharFrame()).toContain("wrapEnd")
+      await press("L")
+      expect(view.captureCharFrame()).toContain("4 of 4 commits")
+      await press("h")
+      expect(view.captureCharFrame()).toContain("4 of 4 commits")
+      await press("H")
+      expect(view.captureCharFrame()).toContain("/main.ts")
       await press("w")
       expect(view.captureCharFrame()).toMatch(/1\s+const explorerValue = 42/)
       expect(view.captureCharFrame()).toContain("wrapEnd")
+
+      await press("h")
       expect(explorer.state().selected).toBe("docs")
+      await press("j")
+      expect(explorer.state().selected).toBe("main.ts")
       await press("l")
-      expect(view.captureCharFrame()).toContain("4 of 4 commits")
-      view.mockInput.pressArrow("left")
-      await view.flush()
       expect(view.captureCharFrame()).toContain("wrapEnd")
+
       view.resize(200, 24)
       await press("w")
+      expect(code.wrapMode).toBe("none")
       expect(code.maxScrollX).toBe(0)
-      view.mockInput.pressArrow("right")
-      await view.flush()
-      expect(view.captureCharFrame()).toContain("4 of 4 commits")
-      await press("h")
-      expect(view.captureCharFrame()).toContain("wrapEnd")
-      view.resize(width, 24)
-      await view.flush()
-      await press("tab")
-      await press("l") // The file list retains the normal tab-navigation aliases.
-      expect(view.captureCharFrame()).not.toContain("/main.ts")
-      await press("h")
-      expect(view.captureCharFrame()).toContain("docs/")
-      if (width < 72) await press("tab")
-      expect(view.captureCharFrame()).toContain("/main.ts")
+      await press("left")
+      await press("k")
+      expect(explorer.state().selected).toBe("docs")
+      await press("right")
+      await press("w")
+      expect(code.wrapMode).toBe("char")
     } finally {
       view.renderer.destroy()
     }
@@ -537,10 +543,10 @@ for (const width of [71, 72, 120]) {
       expect(frame()).toContain("The repository description")
       expect(frame().trimEnd().split("\n").at(-1)).toContain("s toggle files")
       for (const [key, heading] of [
-        ["l", "4 of 4 commits"],
-        ["h", "The repository description"],
-        ["h", "4 workflow runs"],
-        ["l", "The repository description"],
+        ["L", "4 of 4 commits"],
+        ["H", "The repository description"],
+        ["H", "4 workflow runs"],
+        ["L", "The repository description"],
       ] as const) {
         view.mockInput.pressKey(key)
         await settle()

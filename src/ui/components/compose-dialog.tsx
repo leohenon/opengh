@@ -158,7 +158,7 @@ export function ComposeDialog(props: {
           : confirming()
             ? props.choices
               ? keys.hints(
-                  [["navigation.previousTab", "navigation.nextTab"], "choose"],
+                  [["dialog.previousChoice", "dialog.nextChoice"], "choose"],
                   ["dialog.confirm", props.choices[choice()]?.hint ?? "confirm"],
                   ["dialog.close", "back"],
                 )
@@ -186,8 +186,8 @@ export function ComposeDialog(props: {
     {
       "dialog.close": () => setConfirming(false),
       "dialog.confirm": confirm,
-      "navigation.previousTab": () => moveChoice(-1),
-      "navigation.nextTab": () => moveChoice(1),
+      "dialog.previousChoice": () => moveChoice(-1),
+      "dialog.nextChoice": () => moveChoice(1),
       "dialog.nextField": () => moveChoice(1, true),
     },
     { when: () => confirming() && !pending(), priority: 150, modal: true },

@@ -97,7 +97,7 @@ export function Help(props: {
           entry("code.toggleFiles", "show / hide file sidebar"),
           entry("code.switchFocus", "switch files / preview focus"),
           entry("code.toggleWrap", "toggle source line wrapping"),
-          entry(["code.panLeft", "code.panRight"], "pan overflowing source; otherwise switch tabs"),
+          entry(["code.panLeft", "code.panRight"], "pan overflowing source; otherwise focus files / preview"),
           entry("commits.chooseBranch", "choose branch"),
           entry("item.open", "open on GitHub"),
           entry("item.copy", "copy GitHub URL"),

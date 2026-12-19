@@ -293,11 +293,22 @@ export function CodeScreen(props: {
   const pan = (delta: number) => {
     if (!source || wrap() || source.maxScrollX <= 0) return false
     source.scrollX = Math.max(0, Math.min(source.maxScrollX, source.scrollX + delta))
+    return true
+  }
+  const panOrFocus = (delta: number, pane: "files" | "preview") => {
+    if (previewActive() && pan(delta)) return
+    if (props.wide && !props.showFiles) return false
+    props.onFocus(pane)
   }
   useKeyActions(
     {
-      "code.panLeft": () => pan(-4),
-      "code.panRight": () => pan(4),
+      "code.panLeft": () => panOrFocus(-4, "files"),
+      "code.panRight": () => panOrFocus(4, "preview"),
+    },
+    { when: () => props.interactive },
+  )
+  useKeyActions(
+    {
       "navigation.up": () => move(-1),
       "navigation.down": () => move(1),
       "navigation.halfPageUp": () => move(-1, 0.5),

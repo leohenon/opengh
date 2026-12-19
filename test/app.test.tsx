@@ -1028,7 +1028,7 @@ describe("opengh TUI", () => {
     expect(view.captureCharFrame()).not.toContain("Loading")
   })
 
-  test("tab highlight follows h/l after a complex README finishes loading", async () => {
+  test("tab highlight follows H/L after a complex README finishes loading", async () => {
     const content = Array.from(
       { length: 24 },
       (_, index) =>
@@ -1070,10 +1070,10 @@ describe("opengh TUI", () => {
     setData((current) => ({ ...current, workCounts: githubDataFixture.workCounts }))
     await view.flush()
     for (const [key, label] of [
-      ["l", "3 Issues"],
-      ["l", "4 Pull requests"],
-      ["h", "3 Issues"],
-      ["h", "2 Commits"],
+      ["L", "3 Issues"],
+      ["L", "4 Pull requests"],
+      ["H", "3 Issues"],
+      ["H", "2 Commits"],
     ]) {
       view.mockInput.pressKey(key!)
       await view.flush()
