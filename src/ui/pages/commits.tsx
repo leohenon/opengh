@@ -93,33 +93,21 @@ export function CommitsScreen(props: {
             {(commit, active) => (
               <>
                 <box height={2} flexGrow={1} flexBasis={0} minWidth={0} flexDirection="column" overflow="hidden">
-                  <box height={1} flexShrink={0} flexDirection="row" overflow="hidden">
-                    <text
-                      height={1}
-                      minWidth={0}
-                      flexShrink={1}
-                      wrapMode="none"
-                      truncate
-                      fg={colors.text}
-                      attributes={active() ? TextAttributes.BOLD : TextAttributes.NONE}
-                    >
-                      {commit().message}
-                    </text>
-                    <Show when={commit().checks}>
-                      {(checks) => {
-                        const badge = () => checkBadge[checks().state]()
-                        const label = () => {
-                          const result = checks()
-                          return result.state === "unavailable" ? "? CI" : `${badge()[0]} ${result.passed}/${result.total}`
-                        }
-                        return (
-                          <text height={1} marginLeft={1} flexShrink={0} wrapMode="none" fg={badge()[1]}>
-                            {label()}
-                          </text>
-                        )
-                      }}
-                    </Show>
-                  </box>
+                  <ListLine fg={colors.text} attributes={active() ? TextAttributes.BOLD : TextAttributes.NONE}>
+                    {(width) => {
+                      const { message, checks } = commit()
+                      if (!checks) return fitText(message, width)
+                      const [icon, color] = checkBadge[checks.state]()
+                      const label = checks.state === "unavailable" ? "? CI" : `${icon} ${checks.passed}/${checks.total}`
+                      const title = fitText(message, width - Bun.stringWidth(label) - 1)
+                      return (
+                        <>
+                          {title}
+                          <span style={{ fg: color }}>{`${title ? " " : ""}${fitText(label, width)}`}</span>
+                        </>
+                      )
+                    }}
+                  </ListLine>
                   <ListLine fg={colors.muted}>{(width) => fitText(`${commit().author} committed ${ago(commit().date)}`, width)}</ListLine>
                 </box>
                 <Show when={dimensions().width >= 60}>

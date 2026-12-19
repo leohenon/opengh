@@ -59,9 +59,11 @@ test("the commits list shows CI results, keeps them on narrow screens, and updat
   expect(view.captureCharFrame()).toContain("Running commit passed 3/3")
   expect(view.captureCharFrame()).not.toContain("ccccccc")
 
-  setCommits(([first, ...rest]) => [{ ...first!, message: `Long commit ${"subject ".repeat(15)}` }, ...rest])
+  setCommits(([first, ...rest]) => [{ ...first!, message: `Long commit ${"subject ".repeat(15)}OFFSCREEN_END` }, ...rest])
   await view.flush()
-  expect(view.captureCharFrame()).toMatch(/Long commit .* passed 3\/3/)
+  const narrow = view.captureCharFrame()
+  expect(narrow).toMatch(/Long commit .*\.\.\. passed 3\/3/)
+  expect(narrow).not.toContain("OFFSCREEN_END")
 })
 
 test("abbreviated startup commits copy the resolved full SHA through remapped bindings", async () => {

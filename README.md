@@ -13,7 +13,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-57606a?labelColor=24292f&amp;style=flat-square" alt="MIT License" /></a>
 </p>
 
-<p align="center">Browse code, review pull requests, manage issues, and monitor GitHub Actions from your terminal.</p>
+<p align="center">Read diffs, leave inline comments, submit reviews, browse source code, triage issues, and monitor GitHub Actions.</p>
 
 ## Install · [Guide](https://leohenon.github.io/opengh/docs/installation/)
 
