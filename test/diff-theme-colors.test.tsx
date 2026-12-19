@@ -121,17 +121,20 @@ test("transparent themes leave neutral diff cells transparent but keep changes d
   expect(colors.added).not.toBe(colors.removed)
 })
 
-test.each(["terminal-minimal", "terminal-native"])("%s inherits the terminal background on neutral diff cells", async (name) => {
-  const colors = await backgrounds(name, "dark", undefined, {
-    defaultForeground: "#ecd4b7",
-    defaultBackground: "#232f46",
-    palette: [],
-  })
-  expect(colors).toMatchObject({ list: "transparent", context: "transparent" })
-  expect(colors.added).not.toBe("transparent")
-  expect(colors.removed).not.toBe("transparent")
-  expect(colors.added).not.toBe(colors.removed)
-})
+test.each(["terminal-minimal", "terminal-native", "terminal-opengh"])(
+  "%s inherits the terminal background on neutral diff cells",
+  async (name) => {
+    const colors = await backgrounds(name, "dark", undefined, {
+      defaultForeground: "#ecd4b7",
+      defaultBackground: "#232f46",
+      palette: [],
+    })
+    expect(colors).toMatchObject({ list: "transparent", context: "transparent" })
+    expect(colors.added).not.toBe("transparent")
+    expect(colors.removed).not.toBe("transparent")
+    expect(colors.added).not.toBe(colors.removed)
+  },
+)
 
 test("every bundled theme maps to colors Hunk accepts", () => {
   for (const mode of ["dark", "light"] as const)

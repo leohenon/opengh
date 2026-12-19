@@ -38,7 +38,7 @@ const required = [
 
 describe("themes", () => {
   test("includes the OpenCode built-in themes and custom bundled themes", () => {
-    expect(themeNames).toHaveLength(38)
+    expect(themeNames).toHaveLength(40)
     expect(themeNames).toContain("opengh")
     expect(themeNames).toContain("lucent-blue")
     expect(themeNames).not.toContain("github-light")
@@ -140,6 +140,28 @@ describe("themes", () => {
       diffRemovedBg: "#2a2028",
     })
     expect(resolveTheme("opengh-navy", "light")).toEqual(resolveTheme(defaultTheme, "light"))
+  })
+
+  test.each(["dark", "light"] as const)("terminal-opengh keeps the OpenGH palette on a transparent %s canvas", (mode) => {
+    expect(resolveTheme("terminal-opengh", mode)).toEqual({
+      ...resolveTheme("opengh", mode),
+      background: "#00000000",
+      backgroundPanel: "#00000000",
+      diffContextBg: "#00000000",
+    })
+  })
+
+  test.each([
+    ["dark", "#b3b3b3", "#1e1e1e", "#353535"],
+    ["light", "#555555", "#f1f1f1", "#e4e4e4"],
+  ] as const)("terminal-opengh-mono uses grey highlights and popup surfaces in %s mode", (mode, primary, panel, hover) => {
+    expect(resolveTheme("terminal-opengh-mono", mode)).toEqual({
+      ...resolveTheme("terminal-opengh", mode),
+      primary,
+      borderActive: primary,
+      backgroundElement: panel,
+      backgroundMenu: hover,
+    })
   })
 
   test("gives GitHub, opengh, and terminal themes distinct dark and light variants", () => {

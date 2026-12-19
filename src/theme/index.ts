@@ -77,6 +77,8 @@ export const themeNames = [
   "synthwave84",
   "terminal-minimal",
   "terminal-native",
+  "terminal-opengh",
+  "terminal-opengh-mono",
   "tokyonight",
   "vercel",
   "vesper",
@@ -196,6 +198,16 @@ const openghNavyTheme: ThemeJson = {
   },
 }
 
+const terminalOpenGHTheme: ThemeJson = {
+  ...opengh,
+  theme: {
+    ...opengh.theme,
+    background: "transparent",
+    backgroundPanel: "transparent",
+    diffContextBg: "transparent",
+  },
+}
+
 const themes: Record<ThemeName, ThemeJson> = {
   aura: aura as ThemeJson,
   ayu: ayu as ThemeJson,
@@ -231,6 +243,17 @@ const themes: Record<ThemeName, ThemeJson> = {
   synthwave84: synthwave84 as ThemeJson,
   "terminal-minimal": terminal as ThemeJson,
   "terminal-native": terminalNativeTheme,
+  "terminal-opengh": terminalOpenGHTheme,
+  "terminal-opengh-mono": {
+    ...terminalOpenGHTheme,
+    theme: {
+      ...terminalOpenGHTheme.theme,
+      primary: { dark: "#b3b3b3", light: "#555555" },
+      borderActive: "primary",
+      backgroundElement: { dark: "#1e1e1e", light: "#f1f1f1" },
+      backgroundMenu: { dark: "#353535", light: "#e4e4e4" },
+    },
+  },
   tokyonight: tokyonight as ThemeJson,
   vercel: vercel as ThemeJson,
   vesper: vesper as ThemeJson,
