@@ -1,4 +1,4 @@
-import { createContext, createEffect, createMemo, createSignal, onCleanup, Show, untrack, useContext, type JSX } from "solid-js"
+import { createContext, createEffect, createSignal, onCleanup, Show, untrack, useContext, type JSX } from "solid-js"
 import { useKeyActions } from "./keybindings"
 import { SearchBar } from "./components/search-bar"
 import { wrapSearchIndex } from "./search"
@@ -11,8 +11,6 @@ export type SearchTarget = {
   fallback?: boolean
   id(): string
   active(): boolean
-  // A visible diff pane may keep its accepted scope after keyboard focus moves.
-  retain?(): boolean
   search(query: string): SearchResult[]
   truncated?(): boolean
   highlight(activeId?: string): void
@@ -39,7 +37,6 @@ export function useSearchTarget(target: SearchTarget) {
 
 export function SearchProvider(props: { identity: string; enabled: boolean; scope?: string; footer?: JSX.Element; children: JSX.Element }) {
   const [targets, setTargets] = createSignal<SearchTarget[]>([])
-  const [ownerVersion, setOwnerVersion] = createSignal(0)
   const [draft, setDraft] = createSignal<Draft>()
   const [session, setSession] = createSignal<Session>({ query: "" })
   const [results, setResults] = createSignal<SearchResult[]>([])
@@ -51,7 +48,6 @@ export function SearchProvider(props: { identity: string; enabled: boolean; scop
   let identity = ""
   let viewIdentity = ""
   const query = () => draft()?.query ?? session().query
-  const retaining = createMemo(() => !!query())
   const currentIndex = () => results().findIndex((result) => result.id === session().current)
   const active = () => targets().findLast((target) => target.scope === props.scope && target.active())
   const targetIdentity = (target?: SearchTarget) => JSON.stringify([props.identity, props.scope, target?.id() ?? "empty"])
@@ -91,19 +87,13 @@ export function SearchProvider(props: { identity: string; enabled: boolean; scop
     if (pending && target) setDraft({ query: pending.query, restore: target.snapshot(), anchor: target.position?.() ?? 0 })
     setResults([])
     refresh(false)
-    setOwnerVersion((version) => version + 1)
   }
   createEffect(() => {
-    ownerVersion()
     if (!props.enabled) {
       untrack(cancel)
       return
     }
-    const focused = active()
-    const target =
-      retaining() && viewIdentity === props.identity && owner?.scope === props.scope && owner?.retain?.() && targets().includes(owner)
-        ? owner
-        : focused
+    const target = active()
     const key = targetIdentity(target)
     untrack(() => switchTarget(target, key))
   })

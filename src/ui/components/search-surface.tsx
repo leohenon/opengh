@@ -1,19 +1,19 @@
 import { RGBA, type BoxRenderable } from "@opentui/core"
-import { onCleanup, type JSX } from "solid-js"
+import { onCleanup, useContext, type JSX } from "solid-js"
 import { createRenderedSearch } from "../rendered-search"
 import { useSearchTarget } from "../search-context"
 import { PaneVisible } from "./retained-pane"
 import { useTheme } from "../theme"
 
-// The page subtree is the source of truth: collapsed content, hidden retained
-// views and concealed link destinations must never enter the index.
-export function SearchSurface(props: { active: boolean; children: JSX.Element }) {
+export function SearchSurface(props: { active: boolean; searchActive?: boolean; searchId?: string; children: JSX.Element }) {
   const { colors } = useTheme()
+  const parentVisible = useContext(PaneVisible)
+  const visible = () => parentVisible() && props.active
   let adapter: ReturnType<typeof createRenderedSearch> | undefined
   useSearchTarget({
-    fallback: true,
-    id: () => "page",
-    active: () => props.active,
+    fallback: props.searchId === undefined,
+    id: () => props.searchId ?? "page",
+    active: () => visible() && props.searchActive !== false,
     search: (query) => adapter?.search(query) ?? [],
     highlight: (id) => adapter?.highlight(id),
     clear: () => adapter?.clear(),
@@ -22,7 +22,7 @@ export function SearchSurface(props: { active: boolean; children: JSX.Element })
   })
   onCleanup(() => adapter?.dispose())
   return (
-    <PaneVisible.Provider value={() => props.active}>
+    <PaneVisible.Provider value={visible}>
       <box
         ref={(root: BoxRenderable) => {
           adapter = createRenderedSearch(root, {

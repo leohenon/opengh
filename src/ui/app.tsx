@@ -2758,6 +2758,7 @@ function AppContent(props: AppProps) {
         [["diff.previousHunk", "diff.nextHunk"], "hunks"],
         ...common,
         ["diff.toggleFiles", "toggle files"],
+        ["diff.switchFocus", "focus"],
         ["diff.filterFiles", "filter files"],
         ...comments,
         ...(replyThreads().length ? [["pull.reply", "reply"] as const] : []),
@@ -3376,7 +3377,7 @@ function AppContent(props: AppProps) {
                             <LoadingText text="Loading Actions…" />
                           </box>
                         </Show>
-                        <SearchSurface active={!diffTarget() && !initialPagePending()}>
+                        <SearchSurface active={!diffTarget() && !initialPagePending()} searchActive={page() !== "code"}>
                           <Show when={!props.code && !initialPagePending() && mountList("overview")}>
                             <RetainedPane visible={page() === "overview"}>
                               <RepositoryOverview />

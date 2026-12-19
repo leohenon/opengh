@@ -99,13 +99,17 @@ describe("keybindings", () => {
   test("diff file filtering is distinct from sidebar toggling and repository switching", () => {
     const bindings = resolveKeybindings()
     expect(bindings["diff.toggleFiles"]).toEqual(["s"])
+    expect(bindings["diff.switchFocus"]).toEqual(["tab", "shift+tab"])
     expect(bindings["diff.filterFiles"]).toEqual(["F"])
     expect(bindings["diff.previousFile"]).toEqual([","])
     expect(bindings["diff.nextFile"]).toEqual(["."])
     expect(bindings["global.switchRepository"]).toEqual(["S"])
     expect(bindings["navigation.pageDown"]).toEqual(["pagedown", "f", "space"])
     expect(bindings["navigation.pageUp"]).toEqual(["pageup", "b", "shift+space"])
-    for (const scope of ["diffFiles", "diffBody"] as const) expect(keybindingContexts[scope]).toContain("diff.filterFiles")
+    for (const scope of ["diffFiles", "diffBody"] as const) {
+      expect(keybindingContexts[scope]).toContain("diff.filterFiles")
+      expect(keybindingContexts[scope]).toContain("diff.switchFocus")
+    }
     expect(() => normalizeKeybindings({ "diff.filterFiles": ["s"] })).toThrow("diff.toggleFiles")
     expect(() => normalizeKeybindings({ "diff.filterFiles": ["S"] })).toThrow("global.switchRepository")
     expect(() => normalizeKeybindings({ "diff.filterFiles": ["f"] })).toThrow("navigation.pageDown")

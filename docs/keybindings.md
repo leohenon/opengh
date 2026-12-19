@@ -26,9 +26,9 @@ If your terminal intercepts right-click, use keyboard shortcuts (`?` lists them)
 
 ## Search and find
 
-`/` (`search.start`) searches loaded, visible content; `enter` confirms, `n`/`N` (`search.next`/`search.previous`) moves next/previous. Search is literal, case-insensitive unless uppercase is used, and does not filter lists.
+`/` (`search.start`) searches loaded, visible content; `enter` confirms, `n`/`N` (`search.next`/`search.previous`) moves next/previous. `/` searches only the focused pane. Search is literal, case-insensitive unless uppercase is used, and does not filter lists.
 
-`F` depends on the page. On issue and PR lists, `F` (`work.find`) finds on GitHub, e.g. `label:bug author:@me`, or `review-requested:@me -is:draft` for PRs. In diffs, `F` (`diff.filterFiles`) filters files by path. In both, `esc` clears it.
+`F` depends on the page. On issue and PR lists, `F` (`work.find`) finds on GitHub, e.g. `label:bug author:@me`, or `review-requested:@me -is:draft` for PRs. In diffs, `F` (`diff.filterFiles`) filters files by path. `esc` clears it.
 
 ## Defaults
 
@@ -101,21 +101,22 @@ In a Unix shell with job control, `ctrl+z` suspends opengh and returns to the sh
 
 ### Diffs
 
-| Action                | Keys         |
-| --------------------- | ------------ |
-| `diff.openViewer`     | `v`          |
-| `diff.previousFile`   | `,`          |
-| `diff.nextFile`       | `.`          |
-| `diff.toggleFiles`    | `s`          |
-| `diff.filterFiles`    | `F`          |
-| `diff.previousHunk`   | `[`          |
-| `diff.nextHunk`       | `]`          |
-| `diff.toggleLayout`   | `t`          |
-| `diff.toggleWrap`     | `w`          |
-| `diff.toggleComments` | `z`          |
-| `pull.reply`          | `R`          |
-| `diff.panLeft`        | `left`, `h`  |
-| `diff.panRight`       | `right`, `l` |
+| Action                | Keys               |
+| --------------------- | ------------------ |
+| `diff.openViewer`     | `v`                |
+| `diff.previousFile`   | `,`                |
+| `diff.nextFile`       | `.`                |
+| `diff.toggleFiles`    | `s`                |
+| `diff.switchFocus`    | `tab`, `shift+tab` |
+| `diff.filterFiles`    | `F`                |
+| `diff.previousHunk`   | `[`                |
+| `diff.nextHunk`       | `]`                |
+| `diff.toggleLayout`   | `t`                |
+| `diff.toggleWrap`     | `w`                |
+| `diff.toggleComments` | `z`                |
+| `pull.reply`          | `R`                |
+| `diff.panLeft`        | `left`, `h`        |
+| `diff.panRight`       | `right`, `l`       |
 
 ### Username suggestions
 

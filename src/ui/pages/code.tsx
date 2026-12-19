@@ -23,6 +23,7 @@ import { GitHubMarkdown } from "../components/github-markdown"
 import { ListLine } from "../components/list-line"
 import { ResourceStateView } from "../components/resource-state"
 import { PaneVisible } from "../components/retained-pane"
+import { SearchSurface } from "../components/search-surface"
 import { SelectableList } from "../components/selectable-list"
 import { fitMiddle, fitText } from "../format"
 import { useIcons } from "../icon-style"
@@ -170,6 +171,9 @@ export function CodeScreen(props: {
   }
   const [branchSelected, setBranchSelected] = createSignal(false)
   const branchActive = () => props.filesFocused && props.canOpenBranches && branchSelected()
+  const filesActive = () => props.interactive && props.filesFocused
+  const previewActive = () => props.interactive && !props.filesFocused
+  const previewVisible = () => props.wide || !props.filesFocused
   createEffect(() => {
     if (!props.filesFocused || !props.canOpenBranches) setBranchSelected(false)
   })
@@ -192,7 +196,7 @@ export function CodeScreen(props: {
         props.onOpenBranches()
       },
     },
-    { when: () => props.interactive && props.filesFocused && props.canOpenBranches && !editingFilter(), priority: 2 },
+    { when: () => filesActive() && props.canOpenBranches && !editingFilter(), priority: 2 },
   )
   let originalSelection: string | undefined
   const resetFilter = (restore: boolean) =>
@@ -309,7 +313,7 @@ export function CodeScreen(props: {
         scroll.scrollTo(Math.max(0, scroll.scrollHeight - scroll.viewport.height))
       },
     },
-    { when: () => props.interactive && !props.filesFocused && !!file() && !props.sharedReadme },
+    { when: () => previewActive() && !!file() && !props.sharedReadme },
   )
 
   const PathHeader = () => (
@@ -375,7 +379,8 @@ export function CodeScreen(props: {
                   selectedItemKey={selectedName()}
                   resetKey={directoryKey()}
                   rowHeight={1}
-                  active={props.interactive && props.filesFocused && !branchActive()}
+                  active={filesActive() && !branchActive()}
+                  searchActive={filesActive()}
                   hideSelection={branchActive()}
                   dimSelection={!props.filesFocused}
                   onMouseFocus={() => {
@@ -385,7 +390,10 @@ export function CodeScreen(props: {
                   mouseActive={props.interactive}
                   showScrollbar={props.showScrollbar}
                   empty={needle() ? "No matching files." : truncated() ? "No files returned" : "No files"}
-                  onSelect={props.onSelect}
+                  onSelect={(entry) => {
+                    setBranchSelected(false)
+                    props.onSelect(entry)
+                  }}
                   onActivate={(entry) => {
                     if (entry.kind === "directory") resetFilter(false)
                     props.onOpen(entry)
@@ -417,7 +425,7 @@ export function CodeScreen(props: {
       <Show when={!file() || props.sharedReadme}>
         <box
           id="code-overview"
-          visible={props.wide || !props.filesFocused}
+          visible={previewVisible()}
           flexGrow={1}
           minWidth={0}
           minHeight={0}
@@ -431,14 +439,16 @@ export function CodeScreen(props: {
           <Show when={props.sharedReadme}>
             <PathHeader />
           </Show>
-          {props.overview}
+          <SearchSurface active={previewVisible()} searchActive={previewActive()} searchId="code-overview">
+            {props.overview}
+          </SearchSurface>
         </box>
       </Show>
       <Show when={!props.sharedReadme && file()?.entry} keyed>
         {(entry) => (
           <box
             id="code-preview"
-            visible={props.wide || !props.filesFocused}
+            visible={previewVisible()}
             onMouseDown={() => {
               if (props.interactive) props.onFocus("preview")
             }}
@@ -473,42 +483,44 @@ export function CodeScreen(props: {
                   </Match>
                   <Match when={preview().kind === "text" && preview()}>
                     {(value) => (
-                      <scrollbox
-                        ref={(value) => {
-                          scroll = value
-                          bindScrollbar(value)
-                        }}
-                        marginX={renderMarkdown() ? 2 : 0}
-                        viewportOptions={{ onMouseScroll: previewWheel }}
-                        focusable={false}
-                        onMouseScroll={(event) => {
-                          if (props.interactive) props.onFocus("preview")
-                          event.stopPropagation()
-                        }}
-                        flexGrow={1}
-                        minWidth={0}
-                        minHeight={0}
-                        scrollY
-                        contentOptions={{ paddingX: renderMarkdown() ? 2 : 1, alignItems: "stretch" }}
-                      >
-                        <Show
-                          when={renderMarkdown()}
-                          fallback={
-                            <SourcePreview
-                              path={entry.name}
-                              content={previewText(value())}
-                              sourceRef={(value) => (source = value)}
-                              wrap={wrap()}
-                              active={props.interactive && !props.filesFocused}
-                              onToggleWrap={() => setWrap((enabled) => !enabled)}
-                            />
-                          }
+                      <SearchSurface active={previewVisible()} searchActive={previewActive()} searchId="code-file">
+                        <scrollbox
+                          ref={(value) => {
+                            scroll = value
+                            bindScrollbar(value)
+                          }}
+                          marginX={renderMarkdown() ? 2 : 0}
+                          viewportOptions={{ onMouseScroll: previewWheel }}
+                          focusable={false}
+                          onMouseScroll={(event) => {
+                            if (props.interactive) props.onFocus("preview")
+                            event.stopPropagation()
+                          }}
+                          flexGrow={1}
+                          minWidth={0}
+                          minHeight={0}
+                          scrollY
+                          contentOptions={{ paddingX: renderMarkdown() ? 2 : 1, alignItems: "stretch" }}
                         >
-                          <ReadingColumn id="file-reading-column" pageWidth={props.pageWidth}>
-                            <GitHubMarkdown content={previewText(value())} syntaxStyle={markdownStyle()} context={markdownContext()} />
-                          </ReadingColumn>
-                        </Show>
-                      </scrollbox>
+                          <Show
+                            when={renderMarkdown()}
+                            fallback={
+                              <SourcePreview
+                                path={entry.name}
+                                content={previewText(value())}
+                                sourceRef={(value) => (source = value)}
+                                wrap={wrap()}
+                                active={previewActive()}
+                                onToggleWrap={() => setWrap((enabled) => !enabled)}
+                              />
+                            }
+                          >
+                            <ReadingColumn id="file-reading-column" pageWidth={props.pageWidth}>
+                              <GitHubMarkdown content={previewText(value())} syntaxStyle={markdownStyle()} context={markdownContext()} />
+                            </ReadingColumn>
+                          </Show>
+                        </scrollbox>
+                      </SearchSurface>
                     )}
                   </Match>
                 </Switch>

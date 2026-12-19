@@ -375,6 +375,10 @@ test("keyboard file navigation reveals the selected row beyond the sidebar viewp
     for (let i = 0; i < 21; i++) setup.mockInput.pressKey(",")
     await settle()
     expect(setup.captureCharFrame()).toContain("▌ file0.ts")
+    setup.mockInput.pressTab()
+    setup.mockInput.pressKey("j")
+    await settle()
+    expect(setup.captureCharFrame()).toContain("▌ file1.ts")
   } finally {
     setup.renderer.destroy()
     await setup.renderer.closed

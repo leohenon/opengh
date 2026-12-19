@@ -1,4 +1,4 @@
-import { MouseButton, RGBA, type BoxRenderable, type Renderable, type ScrollBoxRenderable } from "@opentui/core"
+import { MouseButton, RGBA, type BoxRenderable, type MouseEvent, type Renderable, type ScrollBoxRenderable } from "@opentui/core"
 import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { useKeyActions } from "../keybindings"
 import { createEffect, createMemo, createSignal, Index, on, onCleanup, Show, useContext, type Accessor, type JSX } from "solid-js"
@@ -26,9 +26,9 @@ export function SelectableList<T>(props: {
   dimSelection?: boolean
   // For lists that can arrive thousands of rows long at once.
   windowed?: boolean
-  searchRetain?: () => boolean
+  searchActive?: boolean
   mouseActive?: boolean
-  onMouseFocus?: () => void
+  onMouseFocus?: (event: MouseEvent) => void
   showScrollbar?: boolean
   backgroundColor?: string
   resetKey?: string | number
@@ -112,12 +112,7 @@ export function SelectableList<T>(props: {
   const revealSelection = () => {
     const index = indexOfSelection()
     let top: number | undefined
-    if (
-      followSelection &&
-      (props.active || props.selectedItemKey !== undefined || (searchSelection() && props.searchRetain?.())) &&
-      list &&
-      index >= 0
-    ) {
+    if (followSelection && (props.active || props.selectedItemKey !== undefined) && list && index >= 0) {
       top = scrollRowIntoView(list, index, rowHeight())
       // Selection-driven scrolling emits the same native change event as the mouse.
       followSelection = true
@@ -163,8 +158,7 @@ export function SelectableList<T>(props: {
 
   useSearchTarget({
     id: () => `list:${props.resetKey ?? ""}`,
-    active: () => props.active,
-    retain: () => props.searchRetain?.() ?? false,
+    active: () => props.searchActive ?? props.active,
     position: () => Math.max(0, indexOfSelection()),
     selection: () => (indexOfSelection() < 0 ? undefined : String(props.selectedItemKey ?? selectedKey())),
     search: (query) => {
@@ -356,7 +350,7 @@ export function SelectableList<T>(props: {
           if (!mouseActive() || (event.button !== MouseButton.LEFT && (event.button !== MouseButton.RIGHT || !props.onContextMenu))) return
           event.preventDefault()
           event.stopPropagation()
-          props.onMouseFocus?.()
+          props.onMouseFocus?.(event)
           mousePress = { key: props.itemKey(row.item()), x: event.x, y: event.y, button: event.button }
         }}
         onMouseUp={(event) => {
@@ -415,7 +409,7 @@ export function SelectableList<T>(props: {
             onMouse: (event) => {
               if (event.type === "down" && event.button === MouseButton.LEFT && mouseActive()) {
                 setSearchSelection(false)
-                props.onMouseFocus?.()
+                props.onMouseFocus?.(event)
               }
             },
           },
@@ -428,7 +422,7 @@ export function SelectableList<T>(props: {
         }}
         onMouseScroll={(event) => {
           setSearchSelection(false)
-          if (mouseActive()) props.onMouseFocus?.()
+          if (mouseActive()) props.onMouseFocus?.(event)
           event.stopPropagation()
           // An underfilled list or a wheel at the bottom may not emit a position change.
           if (

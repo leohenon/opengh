@@ -201,6 +201,7 @@ export function DiffScreen(props: {
   })
   const [sidebarHidden, setSidebarHidden] = createSignal(false)
   const [narrowSidebarShown, setNarrowSidebarShown] = createSignal(false)
+  const [fileFocus, setFileFocus] = createSignal(false)
   const [fileFilter, setFileFilter] = createSignal("")
   const [filterOpen, setFilterOpen] = createSignal(false)
   // Match Hunk's live path filter, not rendered-text search (which truncates paths).
@@ -257,6 +258,7 @@ export function DiffScreen(props: {
   const narrow = () => dimensions().width < 80
   const filesByDefault = () => dimensions().width >= 100
   const showFiles = () => !sidebarHidden() && (filesByDefault() || narrowSidebarShown())
+  const filesFocused = () => showFiles() && fileFocus()
   const loadingFiles = () => props.resource.status === "loading"
   const fileLoadingDots = useLoadingDots(() => active() && showFiles() && loadingFiles())
   const currentLayout = () => layout() ?? props.defaultLayout ?? (narrow() ? "unified" : "split")
@@ -616,7 +618,10 @@ export function DiffScreen(props: {
   createEffect(
     on(draftKey, (key) => {
       closeComposer()
-      if (key !== undefined && key !== lastDraftKey) setDraftFocused(true)
+      if (key !== undefined && key !== lastDraftKey) {
+        setFileFocus(false)
+        setDraftFocused(true)
+      }
       if (key !== undefined) lastDraftKey = key
       const draft = untrack(() => props.draft)
       if (!key || !draft) return
@@ -750,7 +755,7 @@ export function DiffScreen(props: {
   let paintedColors = ""
   let lastSearchQuery = ""
   const searchLayoutKey = () => JSON.stringify([width(), currentLayout(), wrap(), theme()])
-  const bodySearchVisible = () => active()
+  const bodySearchVisible = () => active() && !filesFocused()
   const diffSearchId = () => JSON.stringify(["diff", props.repositoryUrl, props.target.kind, targetKey()])
   const bodySearchId = () => JSON.stringify([diffSearchId(), streaming() ? "stream" : selected()?.path, filterQuery(), "body"])
   // Invalidate deferred work even if a view leaves and re-enters before idle.
@@ -777,7 +782,6 @@ export function DiffScreen(props: {
   useSearchTarget({
     id: bodySearchId,
     active: bodySearchVisible,
-    retain: bodySearchVisible,
     position: () => scroll?.scrollTop ?? 0,
     truncated: () => sourceTruncated,
     search(query) {
@@ -1249,7 +1253,7 @@ export function DiffScreen(props: {
     renderer.requestRender()
   }
   const scrollBody = (callback: (body: ScrollBoxRenderable) => void) => {
-    if (!scroll) return false
+    if (!scroll || filesFocused()) return false
     cancelScroll()
     bodyMouse.onMouseDrag()
     callback(scroll)
@@ -1273,11 +1277,15 @@ export function DiffScreen(props: {
     const hide = showFiles()
     setFilterOpen(false)
     setSidebarHidden(hide)
+    if (hide) setFileFocus(false)
     if (!filesByDefault() && !hide) setNarrowSidebarShown(true)
   }
-  const showFileSidebar = () => {
+  const focusFiles = () => {
     setSidebarHidden(false)
     if (!filesByDefault()) setNarrowSidebarShown(true)
+    setFileFocus(true)
+    setDraftFocused(false)
+    props.reply?.comment.onFocusChange(false)
   }
   const navigateFile = (delta: number) => {
     const files = filteredFiles()
@@ -1435,6 +1443,7 @@ export function DiffScreen(props: {
   }
   const focusBody = (event: MouseEvent) => {
     if (event.button !== MouseButton.LEFT || !interactive()) return
+    setFileFocus(false)
     cancelScroll()
     setFilterOpen(false)
   }
@@ -1471,9 +1480,10 @@ export function DiffScreen(props: {
       "item.open": () => (props.onOpenGitHub ? props.onOpenGitHub() : false),
       "diff.openViewer": () => props.onOpenExternal?.(),
       "diff.toggleFiles": toggleSidebar,
+      "diff.switchFocus": () => (filesFocused() ? setFileFocus(false) : focusFiles()),
       // Reopening edits the retained filter, like `/` reopening its retained query.
       "diff.filterFiles": () => {
-        showFileSidebar()
+        focusFiles()
         setFilterOpen(true)
       },
       // A retained filter clears on Escape before Escape means back, like a retained search.
@@ -1514,7 +1524,7 @@ export function DiffScreen(props: {
       "diff.panLeft": () => pan(-4),
       "diff.panRight": () => pan(4),
     },
-    { when: () => interactive() && Boolean(scroll), priority: 10 },
+    { when: () => interactive() && !filesFocused() && Boolean(scroll), priority: 10 },
   )
 
   return (
@@ -1594,10 +1604,12 @@ export function DiffScreen(props: {
           minWidth={0}
           flexDirection="column"
           onMouseDown={(event) => {
-            if (event.button === MouseButton.LEFT && interactive() && !filterOpen()) event.preventDefault()
+            if (event.button !== MouseButton.LEFT || !interactive()) return
+            focusFiles()
+            if (!filterOpen()) event.preventDefault()
           }}
         >
-          <text height={1} fg={colors.muted}>
+          <text height={1} fg={filesFocused() ? colors.blue : colors.muted}>
             Files{loadingFiles() ? fileLoadingDots() : ""}
             {props.resource.value !== undefined && !parsed().error
               ? ` (${fileFilter().trim() ? `${filteredFiles().length}/` : ""}${parsed().files.length})`
@@ -1608,10 +1620,12 @@ export function DiffScreen(props: {
             itemKey={(file) => file.path}
             selectedItemKey={selected()?.path}
             resetKey={`${diffSearchId()}:files`}
-            searchRetain={() => active() && showFiles()}
-            active={false}
+            active={interactive() && filesFocused()}
             mouseActive={interactive() && showFiles() && !error()}
-            onMouseFocus={() => contextMouse.onMouseDrag()}
+            onMouseFocus={(event) => {
+              contextMouse.onMouseDrag()
+              if (event.type === "down" && event.button === MouseButton.LEFT) focusFiles()
+            }}
             showScrollbar={props.showScrollbar}
             rowHeight={1}
             empty={props.resource.status === "ready" && !error() ? (fileFilter().trim() ? "No matching files." : "No changed files.") : ""}

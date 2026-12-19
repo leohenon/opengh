@@ -1159,6 +1159,68 @@ test("refresh in Files shows progress and accepts a new tree after moving the cu
   }
 })
 
+test("Code searches only the focused pane even when both panes are visible", async () => {
+  const { client } = fixture({
+    [`/git/trees/${root}`]: tree(root, [item("main.ts", source), item("sidebar-only.txt", other)]),
+    [`/git/blobs/${source}`]: blob(source, 'const first = "preview-only"\nconst second = "preview-only"'),
+  })
+  const explorer = createCodeExplorer(client)
+  const view = await testRender(
+    () => <App data={githubDataFixture} operations={repositoryOperationsFixture} code={explorer} initialPage="code" />,
+    { width: 110, height: 28 },
+  )
+  const key = async (key: string) => {
+    if (key === "enter") view.mockInput.pressEnter()
+    else if (key === "tab") view.mockInput.pressTab()
+    else if (key === "escape") {
+      view.mockInput.pressEscape()
+      await Bun.sleep(25)
+    } else view.mockInput.pressKey(key)
+    await view.flush()
+  }
+  const footer = () => view.captureCharFrame().trimEnd().split("\n").at(-1)!
+  const search = async (query: string) => {
+    await key("/")
+    await view.mockInput.typeText(query)
+    await key("enter")
+  }
+  try {
+    await view.flush()
+    await search("sidebar-only")
+    expect(footer()).toContain("No matches")
+    await key("escape")
+    await key("tab")
+    await key("enter")
+    await view.waitForFrame((frame) => frame.includes("preview-only"))
+    expect(view.captureCharFrame()).toContain("sidebar-only.txt")
+
+    await search("main.ts")
+    expect(footer()).toContain("No matches")
+    await key("escape")
+    await search("preview-only")
+    expect(footer()).toContain("1/2")
+    await key("n")
+    expect(footer()).toContain("2/2")
+
+    await key("tab")
+    expect(footer()).not.toContain("preview-only")
+    await key("k")
+    await search("preview-only")
+    expect(footer()).toContain("No matches")
+    await key("escape")
+    await search("sidebar-only")
+    expect(footer()).toContain("1/1")
+    expect(explorer.state().selected).toBe("sidebar-only.txt")
+    expect(explorer.state().file?.entry.path).toBe("main.ts")
+
+    await key("tab")
+    expect(footer()).toContain("/ preview-only")
+    expect(footer()).toContain("2/2")
+  } finally {
+    view.renderer.destroy()
+  }
+})
+
 test("a long code tree windows its rows but still searches offscreen paths", async () => {
   const names = Array.from({ length: 530 }, (_, i) => `dir-${String(i).padStart(4, "0")}`)
   const { client } = fixture({
