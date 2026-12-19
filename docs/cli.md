@@ -49,6 +49,7 @@ Uses the current repository unless `--repo` is specified:
 ```sh
 opengh issues
 opengh pulls
+opengh commits
 opengh actions
 opengh issues --repo owner/repo
 opengh issues --repo ../
@@ -112,7 +113,9 @@ opengh -if                      # Page menu + focus
 
 Press `ctrl+o` to open the full app.
 
-## Print a page without launching the app
+## Print an item without launching the app
+
+`--inline` requires one issue, pull request, commit, or workflow run.
 
 Output is rendered in terminals and plain Markdown when piped. `--diff` always
 prints plain Markdown.

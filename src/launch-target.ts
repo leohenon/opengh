@@ -40,7 +40,7 @@ export const launchUsage = `Usage:
   opengh --resume                         Restore the last repository and page
   opengh update                           Update using your installation method
   opengh <owner/repo|path>                Open a repository
-  opengh issues|pulls|actions             Open a repository page (current directory)
+  opengh issues|pulls|commits|actions     Open a repository page (current directory)
   opengh issues --repo <owner/repo|path>  Open a page in an explicit repository
   opengh <github-url>                     Open a repository, page, or detail
   opengh [repo|path] <number|hash>        Open an issue, PR, or commit
@@ -81,12 +81,14 @@ Options:
   -i, --interactive                       Choose a page before opening the app
   --resume                                Restore the last interactive page (no repository or target)
   -f, --focus                             Hide global navigation; Ctrl+O opens the full app
-  --inline                                Print a bounded page snapshot to stdout and exit
+  --inline                                Print one issue, PR, commit, or workflow run and exit
   --diff                                  Add the patch to --inline (PR or commit)
   --file <path>                           Limit --diff to one changed file
   -h, --help                              Show this help
   -v, --version                           Show version
 `
+
+export const inlineTargetRequired = "--inline requires an issue, PR, commit, or workflow run. Omit --inline to open a repository page."
 
 export const updateUsage = `Usage:
   opengh update                           Update using your installation method
@@ -352,10 +354,11 @@ export function parseLaunchArguments(args: readonly string[]): LaunchOptions {
     if (file !== undefined && !diff) throw new Error("--file requires --diff.")
     if (diff && !["pull", "commit", "number"].includes(launch.initialDetail?.kind ?? ""))
       throw new Error("--diff requires a PR or commit target.")
+    if (inlineMode && !launch.initialDetail) throw new Error(inlineTargetRequired)
     return launch
   }
   const page = positional[0]
-  if (page === "issues" || page === "pulls" || page === "actions") {
+  if (page === "issues" || page === "pulls" || page === "commits" || page === "actions") {
     if (interactive) throw new Error("--interactive cannot be combined with an explicit page.")
     if (positional.length > 1 || explicitDetail)
       throw new Error(`opengh ${page} selects a page; use --repo to select a repository and do not specify a target.`)

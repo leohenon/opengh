@@ -3,7 +3,7 @@ import { loadGitHubDiff } from "./github/diff"
 import { githubTransport } from "./github/transport"
 import { createRequestBudget, isRequestInterrupted, RequestBudgetLimitError } from "./github/request-budget"
 import { resolveRepository } from "./github/repository"
-import type { LaunchOptions } from "./launch-target"
+import { inlineTargetRequired, type LaunchDetail, type LaunchOptions } from "./launch-target"
 import { loadCommitReview, loadPullReview, truncationWarning, type DiffLoader } from "./review"
 
 const defaultClient = createGitHubClient(githubTransport)
@@ -84,7 +84,7 @@ export function safeOutput(value: string): string {
   return value.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "")
 }
 
-export async function inlinePage(repository: string, launch: LaunchOptions, client = defaultClient): Promise<string> {
+export async function inlinePage(repository: string, target: LaunchDetail, client = defaultClient): Promise<string> {
   const operation = createInlineOperation()
   const options = operation.options
   const sections: string[] = []
@@ -113,9 +113,9 @@ export async function inlinePage(repository: string, launch: LaunchOptions, clie
     }
   }
   try {
-    let detail = launch.initialDetail
-    if (detail?.kind === "number") detail = { kind: await client.issueKind(repository, detail.number, options), number: detail.number }
-    if (detail?.kind === "issue" || detail?.kind === "pull") {
+    const detail: Exclude<LaunchDetail, { kind: "number" }> =
+      target.kind === "number" ? { kind: await client.issueKind(repository, target.number, options), number: target.number } : target
+    if (detail.kind === "issue" || detail.kind === "pull") {
       const number = detail.number
       const item = detail.kind === "pull" ? await client.pull(repository, number, options) : await client.issue(repository, number, options)
       const state = "merged" in item && item.merged ? "merged" : "draft" in item && item.draft ? "draft" : item.state
@@ -144,7 +144,7 @@ export async function inlinePage(repository: string, launch: LaunchOptions, clie
         }
         for (const warning of context.warnings) append(`Warning: ${warning}`)
       }
-    } else if (detail?.kind === "commit") {
+    } else if (detail.kind === "commit") {
       const sha = detail.sha
       const commit = await client.commit(repository, sha, 1, options)
       append(
@@ -160,7 +160,7 @@ export async function inlinePage(repository: string, launch: LaunchOptions, clie
       }, operation)
       append("## Files", files.map((file) => `${file.status} ${file.path} (+${file.additions} −${file.deletions})`).join("\n"))
       if (current.filesTruncated) append("GitHub truncated the file list; see the commit URL for more.")
-    } else if (detail?.kind === "run") {
+    } else {
       const run = await client.run(repository, detail.id, options)
       append(`# ${repository} · ${run.title}`, run.url, `${run.name} · ${run.conclusion || run.status} · ${run.branch} · ${run.sha}`)
       const jobs = await allPages((page) => client.runJobs(repository, run.id, run.attempt, page, options), operation)
@@ -169,37 +169,6 @@ export async function inlinePage(repository: string, launch: LaunchOptions, clie
           `## ${job.name} · ${job.conclusion || job.status}`,
           job.steps.map((step) => `${step.number}. ${step.name} · ${step.conclusion || step.status}`).join("\n"),
         )
-    } else {
-      const page = launch.initialPage ?? "overview"
-      append(`# ${repository} · ${page}`, `https://github.com/${repository}`)
-      if (page === "overview") {
-        const repo = await client.metadata(repository, options)
-        append(repo.description)
-        const [document] = await client.documents(repo, repo.defaultBranch, options)
-        if (document) append(await client.document(document, options))
-      } else if (page === "issues" || page === "pulls") {
-        const items = await allPages(
-          (index) =>
-            page === "issues" ? client.issues(repository, "open", index, options) : client.pulls(repository, "open", index, options),
-          operation,
-        )
-        append(
-          items.map((item) => `#${item.number} ${item.title} · @${item.author}`).join("\n") ||
-            (operation.incomplete ? "" : "No open items."),
-        )
-      } else if (page === "commits") {
-        const commits = await allPages((index) => client.commits(repository, "", index, options), operation)
-        append(
-          commits.map((commit) => `${commit.sha} ${commit.message} · ${commit.author} · ${commit.date}`).join("\n") ||
-            (operation.incomplete ? "" : "No commits."),
-        )
-      } else {
-        const runs = await allPages((index) => client.runs(repository, index, options), operation)
-        append(
-          runs.map((run) => `${run.id} ${run.title} · ${run.conclusion || run.status}`).join("\n") ||
-            (operation.incomplete ? "" : "No workflow runs."),
-        )
-      }
     }
   } catch (error) {
     if (!isRequestInterrupted(error, options)) throw error
@@ -267,6 +236,8 @@ export async function inlineDiffPage(
 }
 
 export async function printInline(launch: LaunchOptions, cwd: string) {
+  const detail = launch.initialDetail
+  if (!detail) throw new Error(inlineTargetRequired)
   const repository = await resolveRepository(launch.repositoryArgument ?? ".", cwd)
   if (!repository) throw new Error("No GitHub repository found. Specify owner/repo explicitly.")
   let output: string
@@ -275,12 +246,12 @@ export async function printInline(launch: LaunchOptions, cwd: string) {
     const { renderInlineScreen } = await import("./inline-screen")
     output = await renderInlineScreen(
       repository,
-      launch,
+      detail,
       defaultClient,
       process.stdout.columns || 80,
       !(process.env.NO_COLOR || process.env.TERM === "dumb"),
     )
-  } else output = await inlinePage(repository, launch)
+  } else output = await inlinePage(repository, detail)
   await new Promise<void>((resolve, reject) => {
     process.stdout.write(output, (error) => (error ? reject(error) : resolve()))
   })

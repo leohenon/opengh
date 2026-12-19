@@ -412,7 +412,6 @@ export type CommitSummary = {
   date: string
   committedAt?: string
   nodeId?: string
-  // Undefined until loaded; null means GitHub reported no checks.
   checks?: CommitChecks | null
 }
 

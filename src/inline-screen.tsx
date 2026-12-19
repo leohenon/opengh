@@ -1,8 +1,8 @@
 import { Match, Switch } from "solid-js"
 import { loadConfig, type Config } from "./config"
-import type { LaunchOptions } from "./launch-target"
-import type { CommitDetail, CommitSummary, IssueSummary, PullRequestSummary, Repo, WorkflowRunSummary } from "./models"
-import type { IssueDetailState, PullDetailState, RepositoryDocumentState, RunDetailState } from "./repository-state"
+import type { LaunchDetail } from "./launch-target"
+import type { CommitDetail } from "./models"
+import type { IssueDetailState, PullDetailState, RunDetailState } from "./repository-state"
 import type { createGitHubClient } from "./github/client"
 import { allPages, createInlineOperation, INLINE_INCOMPLETE, INLINE_MAX_BYTES, safeOutput, type InlineOperation } from "./inline"
 import { isRequestInterrupted } from "./github/request-budget"
@@ -11,10 +11,6 @@ import { IssueScreen } from "./ui/pages/issue"
 import { PullScreen } from "./ui/pages/pull"
 import { CommitScreen } from "./ui/pages/commit"
 import { RunScreen } from "./ui/pages/run"
-import { OverviewScreen } from "./ui/pages/overview"
-import { WorkScreen } from "./ui/pages/work"
-import { CommitsScreen } from "./ui/pages/commits"
-import { ActionsScreen } from "./ui/pages/actions"
 
 type Client = ReturnType<typeof createGitHubClient>
 export type InlineScreenData = InlineScreenContent & { incomplete?: boolean }
@@ -24,24 +20,20 @@ type InlineScreenContent =
   | { kind: "pull"; detail: PullDetailState; defaultBranch?: string }
   | { kind: "commit"; commit: CommitDetail }
   | { kind: "run"; detail: RunDetailState }
-  | { kind: "overview"; repo: Repo; documents: RepositoryDocumentState[] }
-  | { kind: "issues" | "pulls"; items: (IssueSummary | PullRequestSummary)[]; closedCount: string }
-  | { kind: "commits"; items: CommitSummary[]; branch: string }
-  | { kind: "actions"; items: WorkflowRunSummary[] }
 
 const ready = <T,>(value: T) => ({ status: "ready" as const, value })
 const page = <T,>(items: T[]) => ready({ items, page: 1, hasMore: false })
 
 export async function loadInlineScreen(
   repository: string,
-  launch: LaunchOptions,
+  target: LaunchDetail,
   client: Client,
   operation?: InlineOperation,
 ): Promise<InlineScreenData> {
   const owned = operation ? undefined : createInlineOperation()
   const current = operation ?? owned!
   try {
-    const data = await loadScreen(repository, launch, client, current)
+    const data = await loadScreen(repository, target, client, current)
     return current.incomplete ? { ...data, incomplete: true } : data
   } catch (error) {
     if (!isRequestInterrupted(error, current.options)) throw error
@@ -52,16 +44,11 @@ export async function loadInlineScreen(
   }
 }
 
-async function loadScreen(
-  repository: string,
-  launch: LaunchOptions,
-  client: Client,
-  operation: InlineOperation,
-): Promise<InlineScreenData> {
+async function loadScreen(repository: string, target: LaunchDetail, client: Client, operation: InlineOperation): Promise<InlineScreenData> {
   const options = operation.options
-  let detail = launch.initialDetail
-  if (detail?.kind === "number") detail = { kind: await client.issueKind(repository, detail.number, options), number: detail.number }
-  if (detail?.kind === "issue" || detail?.kind === "pull") {
+  const detail: Exclude<LaunchDetail, { kind: "number" }> =
+    target.kind === "number" ? { kind: await client.issueKind(repository, target.number, options), number: target.number } : target
+  if (detail.kind === "issue" || detail.kind === "pull") {
     const number = detail.number
     const comments = allPages((index) => client.issueComments(repository, number, index, options), operation)
     const timeline = operation.optional(() => client.issueTimeline(repository, number, options), { references: [], events: [] })
@@ -107,7 +94,7 @@ async function loadScreen(
       },
     }
   }
-  if (detail?.kind === "commit") {
+  if (detail.kind === "commit") {
     const sha = detail.sha
     const commit = await client.commit(repository, sha, 1, options)
     let current = commit
@@ -124,32 +111,9 @@ async function loadScreen(
       },
     }
   }
-  if (detail?.kind === "run") {
-    const run = await client.run(repository, detail.id, options)
-    const jobs = await allPages((index) => client.runJobs(repository, run.id, run.attempt, index, options), operation)
-    return { kind: "run", detail: { id: run.id, resource: ready(run), jobs: page(jobs) } }
-  }
-  const kind = launch.initialPage ?? "overview"
-  if (kind === "issues" || kind === "pulls") {
-    const items = await allPages(
-      (index) => (kind === "issues" ? client.issues(repository, "open", index, options) : client.pulls(repository, "open", index, options)),
-      operation,
-    )
-    // Closed counts are not part of this open-items snapshot.
-    return { kind, items, closedCount: "—" }
-  }
-  if (kind === "commits") {
-    const repo = await client.metadata(repository, options)
-    return {
-      kind,
-      branch: repo.defaultBranch,
-      items: await allPages((index) => client.commits(repository, repo.defaultBranch, index, options), operation),
-    }
-  }
-  if (kind === "actions") return { kind, items: await allPages((index) => client.runs(repository, index, options), operation) }
-  const repo = await client.metadata(repository, options)
-  const [document] = await client.documents(repo, repo.defaultBranch, options)
-  return { kind: "overview", repo, documents: document ? [{ ...document, resource: ready(await client.document(document, options)) }] : [] }
+  const run = await client.run(repository, detail.id, options)
+  const jobs = await allPages((index) => client.runJobs(repository, run.id, run.attempt, index, options), operation)
+  return { kind: "run", detail: { id: run.id, resource: ready(run), jobs: page(jobs) } }
 }
 
 export function InlineScreen(props: { data: InlineScreenData; config: Config }) {
@@ -214,67 +178,21 @@ export function InlineScreen(props: { data: InlineScreenData; config: Config }) 
           />
         )}
       </Match>
-      <Match when={props.data.kind === "overview" && props.data}>
-        {(data) => (
-          <OverviewScreen
-            repo={data().repo}
-            documents={ready(data().documents)}
-            scrollRef={() => {}}
-            interactive={false}
-            showScrollbar={false}
-            pageWidth={props.config.pageWidth}
-          />
-        )}
-      </Match>
-      <Match when={(props.data.kind === "issues" || props.data.kind === "pulls") && props.data}>
-        {(data) => (
-          <WorkScreen
-            kind={data().kind === "issues" ? "issue" : "pull"}
-            state="open"
-            counts={{ open: String(data().items.length), closed: data().closedCount }}
-            resource={page(data().items)}
-            active={false}
-            interactive={false}
-            showScrollbar={false}
-          />
-        )}
-      </Match>
-      <Match when={props.data.kind === "commits" && props.data}>
-        {(data) => (
-          <CommitsScreen
-            commits={page(data().items)}
-            commitCount={ready(data().items.length)}
-            currentBranch={data().branch}
-            active={false}
-            interactive={false}
-            showScrollbar={false}
-          />
-        )}
-      </Match>
-      <Match when={props.data.kind === "actions" && props.data}>
-        {(data) => <ActionsScreen runs={page(data().items)} active={false} interactive={false} showScrollbar={false} />}
-      </Match>
     </Switch>
   )
 }
 
-export async function renderInlineScreen(repository: string, launch: LaunchOptions, client: Client, width: number, color: boolean) {
+export async function renderInlineScreen(repository: string, target: LaunchDetail, client: Client, width: number, color: boolean) {
   const operation = createInlineOperation()
   try {
-    const [data, config] = await Promise.all([loadInlineScreen(repository, launch, client, operation), loadConfig()])
+    const [data, config] = await Promise.all([loadInlineScreen(repository, target, client, operation), loadConfig()])
     const inlineConfig: Config = { ...config, pageWidth: "wide" }
     // Bound the tree before OpenTUI/Markdown can allocate renderables for it.
     const serialized = JSON.stringify(data)
     if (Buffer.byteLength(serialized) > INLINE_MAX_BYTES) {
       // Keep the primary description without building a giant terminal tree.
       const resource = data.kind === "issue" || data.kind === "pull" ? data.detail.resource.value : undefined
-      const preview = resource
-        ? `${resource.title}\n\n${resource.body}`
-        : data.kind === "commit"
-          ? data.commit.fullMessage
-          : data.kind === "overview"
-            ? `${data.repo.description}\n\n${data.documents[0]?.resource.value ?? ""}`
-            : ""
+      const preview = resource ? `${resource.title}\n\n${resource.body}` : data.kind === "commit" ? data.commit.fullMessage : ""
       const bounded = Buffer.from(safeOutput(preview))
         .subarray(0, INLINE_MAX_BYTES)
         .toString("utf8")

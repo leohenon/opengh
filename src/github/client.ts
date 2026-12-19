@@ -663,7 +663,6 @@ export function createGitHubClient(transport: GitHubTransport, commentStorage?: 
     const results = new Map<string, CommitChecks | null>(items.map((item) => [item.sha, unavailableChecks]))
     if (!transport.graphql) return results
 
-    // Use IDs from the loaded rows so a moving branch cannot shift the check results.
     const commits = items.filter((item): item is CommitSummary & { nodeId: string } => !!item.nodeId)
     for (let start = 0; start < commits.length; start += PAGE_SIZE) {
       const batch = commits.slice(start, start + PAGE_SIZE)
@@ -691,7 +690,6 @@ export function createGitHubClient(transport: GitHubTransport, commentStorage?: 
         options?.budget?.consumeItems(nodes.length)
         batch.forEach((item, position) => results.set(item.sha, parseCommitChecks(nodes[position], item)))
       } catch {
-        // An unavailable batch does not affect the other commit rows.
         options?.budget?.signal.throwIfAborted()
       }
       options?.signal?.throwIfAborted()

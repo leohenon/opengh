@@ -31,7 +31,6 @@ describe("launch arguments", () => {
       [[], {}],
       [["."], { repositoryArgument: "." }],
       [["--focus"], { focus: true }],
-      [["--inline"], { inline: true }],
       [["--resume"], { resume: true }],
       [["--resume", "--focus"], { resume: true, focus: true }],
       [["#234", "--inline"], { inline: true, repositoryArgument: ".", initialDetail: { kind: "number", number: 234 } }],
@@ -40,8 +39,8 @@ describe("launch arguments", () => {
         { inline: true, repositoryArgument: "owner/repo", initialDetail: { kind: "pull", number: 456 } },
       ],
       [
-        ["--inline", "--focus", "https://github.com/owner/repo/issues"],
-        { focus: true, inline: true, repositoryArgument: "owner/repo", initialPage: "issues" },
+        ["--inline", "--focus", "https://github.com/owner/repo/issues/23"],
+        { focus: true, inline: true, repositoryArgument: "owner/repo", initialDetail: { kind: "number", number: 23 } },
       ],
       [["#234", "--focus"], { focus: true, repositoryArgument: ".", initialDetail: { kind: "number", number: 234 } }],
       [
@@ -126,19 +125,29 @@ describe("launch arguments", () => {
   })
 
   test("opens page commands in the current or explicitly selected repository", () => {
-    for (const page of ["issues", "pulls", "actions"] as const) {
+    for (const page of ["issues", "pulls", "commits", "actions"] as const) {
       expect(parseLaunchArguments([page])).toEqual({ repositoryArgument: ".", initialPage: page })
       expect(parseLaunchArguments([page, "--repo", "owner/repo"])).toEqual({ repositoryArgument: "owner/repo", initialPage: page })
       expect(parseLaunchArguments(["--repo=owner/repo", page])).toEqual({ repositoryArgument: "owner/repo", initialPage: page })
-      expect(parseLaunchArguments([page, "--repo", ".", "--focus", "--inline"])).toEqual({
-        repositoryArgument: ".",
-        initialPage: page,
-        focus: true,
-        inline: true,
-      })
+      expect(parseLaunchArguments([page, "--repo", ".", "--focus"])).toEqual({ repositoryArgument: ".", initialPage: page, focus: true })
       expect(parseLaunchArguments([page, "--help"])).toEqual({ help: true })
       expect(parseLaunchArguments([`owner/${page}`])).toEqual({ repositoryArgument: `owner/${page}` })
     }
+  })
+
+  test("inline requires one item instead of a repository or list", () => {
+    const message = "--inline requires an issue, PR, commit, or workflow run"
+    for (const args of [[], ["."], ["owner/repo"], ["--repo", "owner/repo"]])
+      expect(() => parseLaunchArguments([...args, "--inline"])).toThrow(message)
+    for (const page of ["issues", "pulls", "commits", "actions"]) {
+      expect(() => parseLaunchArguments([page, "--inline"])).toThrow(message)
+      expect(() => parseLaunchArguments([`https://github.com/owner/repo/${page}`, "--inline"])).toThrow(message)
+    }
+    expect(parseLaunchArguments(["owner/repo/actions/runs/789", "--inline"])).toEqual({
+      inline: true,
+      repositoryArgument: "owner/repo",
+      initialDetail: { kind: "run", id: 789 },
+    })
   })
 
   test("opens the interactive page picker with a repository but no target", () => {
@@ -154,6 +163,7 @@ describe("launch arguments", () => {
       for (const extra of [
         ["issues"],
         ["pulls"],
+        ["commits"],
         ["actions"],
         ["123"],
         ["abcd"],

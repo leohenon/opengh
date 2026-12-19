@@ -8,13 +8,7 @@ import { ThemeProvider } from "../src/ui/theme"
 import { IconProvider } from "../src/ui/icon-style"
 import { MarkdownProvider } from "../src/ui/markdown-preferences"
 import type { InlineScreenData } from "../src/inline-screen"
-import {
-  issueDetailFixture,
-  issueCommentsFixture,
-  issuePullReferenceFixture,
-  pullContextFixture,
-  githubDataFixture,
-} from "./fixtures/github-data"
+import { issueDetailFixture, issueCommentsFixture, issuePullReferenceFixture, pullContextFixture } from "./fixtures/github-data"
 
 test("static capture bounds tall pages and explicitly marks the retained prefix incomplete", async () => {
   const content = "Useful row\n".repeat(STATIC_MAX_LINES + 100) + "Beyond the limit"
@@ -129,19 +123,6 @@ test("static output uses the terminal background for Markdown, code, and comment
   expect(output).not.toContain("\x1b[?1049")
 })
 
-test("static lists expand all virtualized rows without repeating the page header", async () => {
-  const items = Array.from({ length: 70 }, (_, index) => ({ ...issueDetailFixture, number: index + 1, title: `Unique item ${index + 1}` }))
-  const output = await renderStaticPage(() => <InlineScreen config={defaultConfig} data={{ kind: "issues", items, closedCount: "0" }} />, {
-    width: 80,
-    config: defaultConfig,
-    color: false,
-  })
-  expect(output.match(/Unique item \d+/g)).toHaveLength(70)
-  expect(output).toContain("Unique item 1")
-  expect(output).toContain("Unique item 70")
-  expect(output.match(/Open \(70\)/g)).toHaveLength(1)
-})
-
 test("inline PR details stay above the description and omit empty metadata", async () => {
   const config = { ...defaultConfig, pageWidth: "wide" as const }
   const data: InlineScreenData = {
@@ -177,36 +158,4 @@ test("inline PR details stay above the description and omit empty metadata", asy
   expect(output).toContain("Branches main ← feature")
   expect(output.indexOf("Changes")).toBeLessThan(output.indexOf("The complete PR description."))
   for (const field of ["Details", "Labels", "Assignees", "Milestone", "Projects", "No reviews"]) expect(output).not.toContain(field)
-})
-
-test("inline overview puts compact About above the full-width README", async () => {
-  const config = { ...defaultConfig, pageWidth: "wide" as const }
-  const repo = { ...githubDataFixture.repo, description: "Unique repository description." }
-  const data: InlineScreenData = {
-    kind: "overview",
-    repo,
-    documents: [
-      {
-        id: "readme",
-        repository: repo.nameWithOwner,
-        ref: "main",
-        path: "README.md",
-        label: "README",
-        resource: { status: "ready", value: "# Unique README heading\n\nFull-width README content." },
-      },
-    ],
-  }
-  const output = await renderStaticPage(() => <InlineScreen config={config} data={data} />, { width: 160, config, color: false })
-  expect(output).not.toContain("About ·")
-  expect(output).toContain(repo.description)
-  const summary = output.split("\n").find((line) => line.includes("stars"))!
-  expect(summary).toContain("forks")
-  expect(summary).toContain("watching")
-  expect(summary).toContain(repo.language)
-  expect(summary).toContain(repo.license)
-  expect(output.indexOf(summary)).toBeLessThan(output.indexOf("Unique README heading"))
-  const heading = output.split("\n").find((line) => line.includes("Unique README heading"))!
-  expect(heading).not.toContain("About")
-  expect(heading).not.toContain(repo.description)
-  expect(output.match(/Unique repository description/g)).toHaveLength(1)
 })

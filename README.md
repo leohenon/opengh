@@ -35,12 +35,26 @@ nix profile install github:leohenon/opengh#opengh nixpkgs#gh
 
 ## Get started · [Usage](https://leohenon.github.io/opengh/docs/usage/)
 
+### Open a repository
+
 ```sh
-opengh .                                          # Current directory's repository
-opengh owner/repo                                 # Any repository
-opengh owner/repo --pr 123                        # Open a specific pull request
-opengh owner/repo/pull/123                        # A GitHub link
-opengh inbox                                      # Notifications across repositories
+opengh .           # Current repository
+opengh owner/repo  # GitHub repository
+```
+
+### Open a list
+
+```sh
+opengh inbox                     # Notifications across repositories
+opengh commits                   # Also: issues, pulls, actions
+opengh issues --repo owner/repo  # Issues in another repository
+```
+
+### Open a page
+
+```sh
+opengh 123                  # Issue or PR in the current repository
+opengh owner/repo/pull/123  # PR from a GitHub link
 ```
 
 ## Update

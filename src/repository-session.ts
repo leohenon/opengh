@@ -1227,11 +1227,8 @@ export function createRepositorySession(
     let checks: Map<string, CommitChecks | null> | undefined
     try {
       checks = await loaders.commitChecks(items, { ...options, background: () => visible !== "full" && visible !== "commits" })
-    } catch {
-      // A failed check lookup must not change the list's loading or error state.
-    }
+    } catch {}
     if (options.signal?.aborted) return
-    // Match the actual loaded rows as well as their SHAs so a newer list cannot inherit an old result.
     const loaded = new Set(items)
     updateReady(setState, request, generation, repository, (current) => {
       const commits = current.data.commits

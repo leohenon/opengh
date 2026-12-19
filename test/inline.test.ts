@@ -18,7 +18,7 @@ test("inline prints the full body and every comment page without UI controls", a
   const body = "A long paragraph.\n".repeat(200)
   const output = await inlinePage(
     "owner/repo",
-    { initialDetail: { kind: "number", number: 412 } },
+    { kind: "number", number: 412 },
     {
       ...unusedClient,
       issueKind: async () => "issue",
@@ -37,29 +37,10 @@ test("inline prints the full body and every comment page without UI controls", a
   expect(output).not.toContain("full app")
 })
 
-test("plain inline commits do not fetch CI results they cannot display", async () => {
-  let graphqlCalls = 0
-  const client = createGitHubClient({
-    async json<T>() {
-      return [{ sha: "a".repeat(40), node_id: "C_fixture", commit: { message: "Keep this commit", author: null } }] as T
-    },
-    async text() {
-      throw new Error("Unexpected text request")
-    },
-    async graphql<T>() {
-      graphqlCalls++
-      return {} as T
-    },
-  })
-  const output = await inlinePage("owner/repo", { initialPage: "commits" }, client)
-  expect(output).toContain("Keep this commit")
-  expect(graphqlCalls).toBe(0)
-})
-
 test("inline PR output includes its description, reviews, and review thread bodies", async () => {
   const output = await inlinePage(
     "owner/repo",
-    { initialDetail: { kind: "number", number: 412 } },
+    { kind: "number", number: 412 },
     {
       ...unusedClient,
       issueKind: async () => "pull",
@@ -131,21 +112,22 @@ test("inline stops unending pagination and preserves the bounded prefix with Git
   const budgets = new Set<unknown>()
   const output = await inlinePage(
     "owner/repo",
-    { initialPage: "issues" },
+    { kind: "issue", number: 412 },
     {
       ...unusedClient,
-      issues: async (_repository, _state, page = 1, options) => {
+      issue: async () => issueDetailFixture,
+      issueComments: async (_repository, _number, page = 1, options) => {
         pages.push(page)
         budgets.add(options?.budget)
-        return { items: [{ ...issueDetailFixture, number: page, title: `Item ${page}` }], hasMore: true }
+        return { items: [{ ...issueCommentsFixture[0]!, id: page, body: `Comment ${page}` }], hasMore: true }
       },
     },
   )
   expect(pages).toEqual([1, 2, 3, 4, 5])
   expect(budgets.size).toBe(1)
   expect(budgets.has(undefined)).toBe(false)
-  expect(output).toContain("Item 1")
-  expect(output).toContain(`Item ${INLINE_MAX_PAGES}`)
+  expect(output).toContain("Comment 1")
+  expect(output).toContain(`Comment ${INLINE_MAX_PAGES}`)
   expect(output).toContain("Output is incomplete")
   expect(output).toContain("https://github.com/owner/repo")
 })
@@ -153,7 +135,7 @@ test("inline stops unending pagination and preserves the bounded prefix with Git
 test("inline retains completed comment pages when the shared request budget is exhausted", async () => {
   const output = await inlinePage(
     "owner/repo",
-    { initialDetail: { kind: "issue", number: 412 } },
+    { kind: "issue", number: 412 },
     {
       ...unusedClient,
       issue: async () => issueDetailFixture,
@@ -172,7 +154,7 @@ test("inline bounds aggregate Unicode output and stops fetching after a large de
   let commentsCalled = false
   const output = await inlinePage(
     "owner/repo",
-    { initialDetail: { kind: "issue", number: 412 } },
+    { kind: "issue", number: 412 },
     {
       ...unusedClient,
       issue: async () => ({ ...issueDetailFixture, body: "Useful prefix\n\x1b\x07" + "界".repeat(INLINE_MAX_BYTES) }),

@@ -64,6 +64,12 @@ try {
   )
   const invalidUpdate = run("update", "--inline")
   check("update rejects page options", invalidUpdate.code === 1 && invalidUpdate.stderr.startsWith("opengh: "), invalidUpdate)
+  const inlineList = run("commits", "--inline")
+  check(
+    "inline rejects list pages before launching GitHub CLI",
+    inlineList.code === 1 && inlineList.stderr.includes("--inline requires an issue, PR, commit, or workflow run") && !existsSync(ghLog),
+    inlineList,
+  )
   const beforeUpdate = await readFile(binary)
   const update = run("update")
   check(
@@ -71,7 +77,7 @@ try {
     update.code === 1 && update.stderr.startsWith("opengh: ") && (await readFile(binary)).equals(beforeUpdate),
     update,
   )
-  const inline = run(".", "--inline")
+  const inline = run(".", "--issue", "1", "--inline")
   check(
     "the GitHub CLI runs as a subprocess and its failure is reported",
     inline.code === 1 && inline.stderr.startsWith("opengh: ") && inline.stdout === "",
