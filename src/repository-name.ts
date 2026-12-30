@@ -3,8 +3,8 @@ export function normalizeRepository(value: string): string | undefined {
     .trim()
     .replace(/^https?:\/\/github\.com\//i, "")
     .replace(/^github\.com\//i, "")
-    .replace(/\.git$/i, "")
     .replace(/^\/+|\/+$/g, "")
+    .replace(/\.git$/i, "")
 
   if (!/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/i.test(normalized) || normalized.split("/").some((part) => part === "." || part === ".."))
     return undefined
